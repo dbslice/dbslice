@@ -1,8 +1,7 @@
 import { Context as bbContext } from 'board-box';
 import { Observable } from 'board-box';
-import { getComponentFromType } from '../plot/getComponentFromType.js';
-import { Box } from './Box.js';
 import { Board } from './Board.js';
+import { createBoxFromJson } from './composition/createBoxFromJson.js';
 import * as d3 from 'd3v7';
 import * as THREE from 'three';
 
@@ -130,22 +129,6 @@ class Context extends bbContext {
     }
 
     addBoardFromJson(boardJson) {
-        /*
-        const createBoxFromJson = (boxJson) => { 
-            const position = boxJson.position;
-            const options = boxJson.options;
-            const comp = boxJson.component;
-            const layout = comp.layout;
-            const data = comp.data;
-            const fetchData = comp.fetchData;
-            const type = comp.type;
-            const ctrl = comp.ctrl;
-            const componentClass = getComponentFromType(type);
-            const component = new componentClass({layout, data, fetchData, type, ctrl});
-            const box = new Box({...position, ...options, component});
-            return box;
-        }*/
-
         const addBoxesToBox = (parentBox, boxesJson) => {
             boxesJson.forEach( boxJson => {
                 const box = createBoxFromJson(boxJson);
@@ -173,19 +156,4 @@ class Context extends bbContext {
    
 }
 
-function createBoxFromJson(boxJson) { 
-    const position = boxJson.position || {x:0, y:0, width:250, height:250};
-    const options = boxJson.options || {};
-    const comp = boxJson.component;
-    const layout = comp.layout || {};
-    const data = comp.data || null;
-    const fetchData = comp.fetchData || null;
-    const type = comp.type;
-    const ctrl = comp.ctrl || null;
-    const componentClass = getComponentFromType(type);
-    const component = new componentClass({layout, data, fetchData, type, ctrl});
-    const box = new Box({...position, ...options, component});
-    return box;
-}
-
-export { Context, createBoxFromJson };
+export { Context };

@@ -31,8 +31,7 @@ class ExtractTilesViewer extends WebGLPlotBase {
     if (filterId && this.contextState?.filters) {
       this.filter = this.contextState.filters.find(f => f.id === filterId) || null;
       if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        const obsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-        this.subscriptions.push({ observable: this.filter.highlightItemIds, id: obsId });
+        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
       }
     }
 
@@ -42,11 +41,12 @@ class ExtractTilesViewer extends WebGLPlotBase {
       const dimensionNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
 
       dimensionNames.forEach(dimName => {
-        requestCreateDimension?.(requestCreateDimension.state = { name: dimName, value: null });
+        if (requestCreateDimension) {
+          requestCreateDimension.state = { name: dimName, value: null };
+        }
         const dimension = dimensions?.find(d => d.name == dimName);
         if (dimension) {
-          const obsId = dimension.subscribe(this.handleDimensionChange.bind(this));
-          this.subscriptions.push({ observable: dimension, id: obsId });
+          this.subscribe(dimension, this.handleDimensionChange);
         }
       });
     }
@@ -193,11 +193,12 @@ class ExtractTilesViewer extends WebGLPlotBase {
       if (typeof n === "string") names.add(n);
     });
     names.forEach(name => {
-      requestCreateDimension?.(requestCreateDimension.state = { name, value: null });
+      if (requestCreateDimension) {
+        requestCreateDimension.state = { name, value: null };
+      }
       const dim = dims.find(d => d.name === name);
       if (!dim) return;
-      const id = dim.subscribe(this.applyCameraDimensions.bind(this));
-      this.subscriptions.push({ observable: dim, id });
+      this.subscribe(dim, this.applyCameraDimensions);
     });
     this.applyCameraDimensions();
   }
@@ -352,7 +353,7 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   remove() {
-    this.removeSubscriptions();
+    super.remove();
     this.controls?.dispose?.();
     this.tileManager?.dispose?.();
     if (this._controlsDom && this._domHandlers) {

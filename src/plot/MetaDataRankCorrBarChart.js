@@ -17,8 +17,7 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
     this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
     if (!this.filter) return;
     this.dimId = this.filter.continuousProperties.indexOf(this.data.outputProperty);
-    const filterObsId = this.filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-    this.subscriptions.push({ observable: this.filter.itemIdsInFilter, id: filterObsId });
+    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
   }
 
   async doUpdate() {

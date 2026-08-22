@@ -173,6 +173,15 @@ class GLTFViewer extends WebGLPlotBase {
       }
     });
   }
+
+  remove() {
+    this.clearModel();
+    this.controls?.dispose?.();
+    this.controls = null;
+    this.camera = null;
+    this.scene = null;
+    super.remove();
+  }
 }
 
 export { GLTFViewer };

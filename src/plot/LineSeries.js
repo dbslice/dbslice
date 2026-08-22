@@ -25,16 +25,14 @@ class LineSeries extends SvgPlotBase {
       const filterId = this.layout.filterId;
       this.filter = this.contextState?.filters?.find(f => f.id === filterId);
       if (this.filter?.highlightItemIds) {
-        const obsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-        this.subscriptions.push({ observable: this.filter.highlightItemIds, id: obsId });
+        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
       }
     }
 
     if (this.fetchData?.urlTemplate && this.fetchData.filterId) {
       const filter = this.contextState?.filters?.find(fl => fl.id === this.fetchData.filterId);
       if (filter?.itemIdsInFilter) {
-        const obsId = filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-        this.subscriptions.push({ observable: filter.itemIdsInFilter, id: obsId });
+        this.subscribe(filter.itemIdsInFilter, this.handleFilterChange);
         if (this.fetchData.getItemIdsFromFilter) {
           this.fetchData.itemIds = filter.itemIdsInFilter.state.itemIds;
         }
@@ -59,8 +57,7 @@ class LineSeries extends SvgPlotBase {
         store = (this.contextState?.derivedData || []).find(d => d.name === this.fetchData.derivedDataName);
       }
       if (store?.newData) {
-        const obsId = store.newData.subscribe(this.handleDerivedDataChange.bind(this));
-        this.subscriptions.push({ observable: store.newData, id: obsId });
+        this.subscribe(store.newData, this.handleDerivedDataChange);
       }
     }
 
@@ -69,11 +66,12 @@ class LineSeries extends SvgPlotBase {
       const dimensions = this.contextState?.dimensions;
       const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
       dimNames.forEach((dimName) => {
-        requestCreateDimension?.(requestCreateDimension.state = { name: dimName, value: null });
+        if (requestCreateDimension) {
+          requestCreateDimension.state = { name: dimName, value: null };
+        }
         const dim = dimensions?.find((d) => d.name === dimName);
         if (dim) {
-          const obsId = dim.subscribe(this.handleDimensionChange.bind(this));
-          this.subscriptions.push({ observable: dim, id: obsId });
+          this.subscribe(dim, this.handleDimensionChange);
         }
       });
     }
@@ -504,9 +502,7 @@ class LineSeries extends SvgPlotBase {
     this.requestUpdate();
   }
 
-  async handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    await this.requestUpdate();
+  handleDerivedDataChange() {
     this.fetchDataNow = true;
     this.requestUpdate();
   }
@@ -528,18 +524,19 @@ class LineSeries extends SvgPlotBase {
       }
       const initValue = cut.value || avgValue;
       const dimensionName = cut.dimensionName;
-      requestCreateDimension?.(requestCreateDimension.state = { name: dimensionName, value: initValue });
+      if (requestCreateDimension) {
+        requestCreateDimension.state = { name: dimensionName, value: initValue };
+      }
       const dimension = dimensions?.find(d => d.name == dimensionName);
       const dimValue = dimension?.state?.value ?? initValue;
       cutToAdd.value = dimValue;
       if (dimension) {
-        cutToAdd.dimensionObserverId = dimension.subscribe((data) => {
+        cutToAdd.dimensionObserverId = this.subscribe(dimension, (data) => {
           const c = this.cuts.find(d => d.dimensionName == dimensionName);
           if (!c) return;
           c.value = data.value;
           this.setCutLinePosition(dimensionName);
         });
-        this.subscriptions.push({ observable: dimension, id: cutToAdd.dimensionObserverId });
       }
       this.cuts.push(cutToAdd);
     });

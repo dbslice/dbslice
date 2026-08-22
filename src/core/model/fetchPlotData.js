@@ -1,4 +1,4 @@
-import { getDataFilterFunc } from '../filters/getDataFilterFunc.js';
+import { getDataFilterFunc } from '../../filters/getDataFilterFunc.js';
 import * as d3 from 'd3';
 
 function selectTransform(fetchData) {
@@ -13,9 +13,22 @@ function applyTransform(transform, payload, context) {
     return transform(payload, context);
 }
 
+function resolveUrlAsData(fetchData, payload, context) {
+    const transform = selectTransform(fetchData);
+    return Promise.resolve(applyTransform(transform, payload, context));
+}
+
 function fetchPlotData( fetchData, derivedData, dimensions ) {
 
     if ( fetchData.url !== undefined ) {
+
+        if ( fetchData.dataMode === "url" ) {
+            return resolveUrlAsData(
+                fetchData,
+                { url: fetchData.url },
+                { itemsOnPlot: null, config: fetchData.dataFilterConfig }
+            );
+        }
 
         let itemPromise = fetch(fetchData.url)
 
@@ -67,7 +80,6 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
 
     if ( fetchData.urlTemplate !== undefined ) {
 
-        const allItemPromises = [];
         const itemsOnPlot = [];
 
         //if ( fetchData.tasksByFilter ) {
@@ -84,6 +96,32 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
 	    let nItems = fetchData.itemIds.length;
 
 	    if ( fetchData.maxItems !== undefined ) nItems = Math.min( nItems, fetchData.maxItems );
+
+        if ( fetchData.dataMode === "url" ) {
+
+            const urls = [];
+
+	        for ( let index = 0; index < nItems; ++index ) {
+
+                const itemId = fetchData.itemIds[ index ];
+                itemsOnPlot.push( itemId );
+                urls.push( fetchData.urlTemplate.replace( "${itemId}", itemId ) );
+
+            }
+
+            const payload = urls.length === 1
+                ? { url: urls[0], itemId: itemsOnPlot[0] }
+                : { urls, itemIds: itemsOnPlot.slice() };
+
+            return resolveUrlAsData(
+                fetchData,
+                payload,
+                { itemsOnPlot, config: fetchData.dataFilterConfig }
+            );
+
+        }
+
+        const allItemPromises = [];
 
 	    for ( let index = 0; index < nItems; ++index ) {
 
@@ -205,6 +243,13 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
             return Promise.resolve({ __noUpdate: true });
         }
         getUrlFromDimensions.lastUrl = url;
+        if ( fetchData.dataMode === "url" ) {
+            return resolveUrlAsData(
+                fetchData,
+                { url },
+                { itemsOnPlot: null, config: fetchData.dataFilterConfig }
+            );
+        }
         let itemPromise = fetch(url).then(function( response ) {
             if (!response.ok) {
                 throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);

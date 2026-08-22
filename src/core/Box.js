@@ -1,8 +1,5 @@
 import { Box as bbBox, Observable } from 'board-box';
-import { MetaDataHistogram } from '../plot/MetaDataHistogram.js';
-import { MetaDataScatter } from '../plot/MetaDataScatter.js';
-import { MetaDataBarChart } from '../plot/MetaDataBarChart.js';
-import { MetaDataRankCorrBarChart } from '../plot/MetaDataRankCorrBarChart.js';
+import { createFilterPlotBox } from './composition/filterPlotRegistry.js';
 import * as d3 from 'd3v7';
 
 
@@ -27,6 +24,9 @@ class Box extends bbBox {
             },
             services: {},
             events: {
+                boxes: {
+                    update: this.sharedState.requestUpdateBoxes
+                },
                 data: {
                     fetchByItemIds: requestFetchDataByItemIds,
                     fetchByFilter: requestFetchDataByFilter
@@ -97,31 +97,14 @@ class Box extends bbBox {
     }
 
     addFilterPlot(data) {
-        //console.log(data);
-        const plotType = data.plotType;
-        const filterId = data.filterId;
-        const dataProperties = data.dataProperties;
-        if (plotType == "Histogram") {
-            const title = dataProperties.property;
-            const box = new Box({x:0,y:0, width:250, height:200, component: new MetaDataHistogram({data:{filterId, ...dataProperties}, layout:{title,icons:["remove"]}  })});
-            this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
-        }
-        if (plotType == "Scatter plot") {
-            const title = dataProperties.yProperty;
-            const box = new Box({x:0,y:0, width:250, height:200, component: new MetaDataScatter({data:{filterId, ...dataProperties}, layout:{title,icons:["remove"]}  })});
-            this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
-        }
-        if (plotType == "Bar chart") {
-            const title = dataProperties.property;
-            const box = new Box({x:0,y:0, width:250, height:200, component: new MetaDataBarChart({data:{filterId, ...dataProperties}, layout:{title,icons:["remove"]}  })});
-            //console.log(box);
-            this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
-        }
-        if (plotType == "Rank correlation") {
-            const title = `Correlation for ${dataProperties.outputProperty}`;
-            const box = new Box({x:0,y:0, width:250, height:200, component: new MetaDataRankCorrBarChart({data:{filterId, ...dataProperties}, layout:{title,icons:["remove"]}  })});
-            this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
-        }
+        const box = createFilterPlotBox({
+            BoxClass: this.constructor,
+            plotType: data.plotType,
+            filterId: data.filterId,
+            dataProperties: data.dataProperties
+        });
+        if (!box) return;
+        this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
     }
 
     removePlot(data) {
@@ -132,7 +115,7 @@ class Box extends bbBox {
     }
 
     customOnUpdateEnd() {
-        const requestWebGLRender = this.sharedStateByAncestorId[this.boardId].requestWebGLRender;
+        const requestWebGLRender = this.sharedStateByAncestorId?.[this.boardId]?.events?.webgl?.render;
         if (requestWebGLRender) requestWebGLRender.state = true;
     }
     

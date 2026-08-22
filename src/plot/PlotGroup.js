@@ -1,7 +1,6 @@
 import { Plot } from './Plot.js';
 import { Box } from '../core/Box.js';
 //import { TriMesh3D } from './TriMesh3D.js';
-import { Observable } from 'board-box';
 import { getComponentFromType } from './getComponentFromType.js';
 import * as d3 from 'd3v7'
 
@@ -25,18 +24,7 @@ class PlotGroup extends Plot {
     }
 
     initBindings() {
-        this.sharedState = {
-            state: {
-                boxes: [],
-                sharedCamera: {position:null, rotation:null, zoom:null}
-            },
-            services: {},
-            events: {
-                boxes: {
-                    update: new Observable({flag: false, state: {boxesToAdd:[], boxesToRemove:[]}})
-                }
-            }
-        };
+        this.boxState.sharedCamera ??= {position:null, rotation:null, zoom:null};
         this.checkForCtrl();
     }
 
@@ -55,7 +43,8 @@ class PlotGroup extends Plot {
                 fetchData.itemIds = filter?.itemIdsInFilter.state.itemIds;
             }
             if (fetchData.autoFetchOnFilterChange) {
-                this.contextState.filters.find( f => f.id == fetchData.filterId )?.itemIdsInFilter.subscribe( this.refreshItemIds.bind(this) );
+                const filterItems = this.contextState.filters.find( f => f.id == fetchData.filterId )?.itemIdsInFilter;
+                this.subscribe(filterItems, this.refreshItemIds);
             }
             this.refreshItemIds({itemIds:fetchData.itemIds, brushing:false});
         }
@@ -69,7 +58,7 @@ class PlotGroup extends Plot {
         if (fetchData.getItemIdsFromFilter) {
             itemIds = data.itemIds;
         }
-        const currentBoxes = this.sharedState.state.boxes;
+        const currentBoxes = this.boxState?.boxes || [];
         const currentItemIds = currentBoxes.map( box => box.itemId );
         const itemIdsToAdd = itemIds.filter( itemId => !currentItemIds.includes( itemId ) );
         const itemIdsToRemove = currentItemIds.filter( itemId => !itemIds.includes( itemId ) );
@@ -90,7 +79,7 @@ class PlotGroup extends Plot {
             const box = new Box({x:0, y:0, width:ctrl.layout.width, height:ctrl.layout.height, component: plot });
             boxesToAdd.push(box);
         });
-        this.sharedState.events.boxes.update.state = {boxesToRemove, boxesToAdd};
+        this.boxEvents?.boxes?.update && (this.boxEvents.boxes.update.state = {boxesToRemove, boxesToAdd});
     }
 
     handleScroll() {

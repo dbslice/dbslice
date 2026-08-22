@@ -8889,6 +8889,8 @@ Transform$2.prototype = {
   }
 };
 
+new Transform$2(1, 0, 0);
+
 Transform$2.prototype;
 
 // threejs.org/license
@@ -9355,7 +9357,7 @@ const MathUtils$1 = {
 
 };
 
-let Vector2$1 = class Vector2 {
+class Vector2$1 {
 
 	constructor( x = 0, y = 0 ) {
 
@@ -9829,9 +9831,9 @@ let Vector2$1 = class Vector2 {
 
 	}
 
-};
+}
 
-let Matrix3$1 = class Matrix3 {
+class Matrix3$1 {
 
 	constructor() {
 
@@ -10167,7 +10169,7 @@ let Matrix3$1 = class Matrix3 {
 
 	}
 
-};
+}
 
 let _canvas$1;
 
@@ -10585,7 +10587,7 @@ function serializeImage$1( image ) {
 
 }
 
-let Vector4$1 = class Vector4 {
+class Vector4$1 {
 
 	constructor( x = 0, y = 0, z = 0, w = 1 ) {
 
@@ -11226,7 +11228,7 @@ let Vector4$1 = class Vector4 {
 
 	}
 
-};
+}
 
 /*
  In options, we can specify:
@@ -11342,7 +11344,7 @@ WebGLMultisampleRenderTarget.prototype = Object.assign( Object.create( WebGLRend
 
 } );
 
-let Quaternion$1 = class Quaternion {
+class Quaternion$1 {
 
 	constructor( x = 0, y = 0, z = 0, w = 1 ) {
 
@@ -11976,9 +11978,9 @@ let Quaternion$1 = class Quaternion {
 
 	_onChangeCallback() {}
 
-};
+}
 
-let Vector3$1 = class Vector3 {
+class Vector3$1 {
 
 	constructor( x = 0, y = 0, z = 0 ) {
 
@@ -12690,12 +12692,12 @@ let Vector3$1 = class Vector3 {
 
 	}
 
-};
+}
 
 const _vector$1 = /*@__PURE__*/ new Vector3$1();
 const _quaternion = /*@__PURE__*/ new Quaternion$1();
 
-let Box3$1 = class Box3 {
+class Box3$1 {
 
 	constructor( min, max ) {
 
@@ -13185,7 +13187,7 @@ let Box3$1 = class Box3 {
 
 	}
 
-};
+}
 
 function satForAxes$1( axes, v0, v1, v2, extents ) {
 
@@ -13247,7 +13249,7 @@ const _testAxis$1 = /*@__PURE__*/ new Vector3$1();
 
 const _box$1$1 = /*@__PURE__*/ new Box3$1();
 
-let Sphere$1 = class Sphere {
+class Sphere$1 {
 
 	constructor( center, radius ) {
 
@@ -13426,7 +13428,7 @@ let Sphere$1 = class Sphere {
 
 	}
 
-};
+}
 
 const _vector$2 = /*@__PURE__*/ new Vector3$1();
 const _segCenter$1 = /*@__PURE__*/ new Vector3$1();
@@ -13437,7 +13439,7 @@ const _edge1$1 = /*@__PURE__*/ new Vector3$1();
 const _edge2$1 = /*@__PURE__*/ new Vector3$1();
 const _normal = /*@__PURE__*/ new Vector3$1();
 
-let Ray$1 = class Ray {
+class Ray$1 {
 
 	constructor( origin, direction ) {
 
@@ -13933,9 +13935,9 @@ let Ray$1 = class Ray {
 
 	}
 
-};
+}
 
-let Matrix4$1 = class Matrix4 {
+class Matrix4$1 {
 
 	constructor() {
 
@@ -13988,7 +13990,7 @@ let Matrix4$1 = class Matrix4 {
 
 	clone() {
 
-		return new Matrix4().fromArray( this.elements );
+		return new Matrix4$1().fromArray( this.elements );
 
 	}
 
@@ -14790,7 +14792,7 @@ let Matrix4$1 = class Matrix4 {
 
 	}
 
-};
+}
 
 const _v1$1 = /*@__PURE__*/ new Vector3$1();
 const _m1$5 = /*@__PURE__*/ new Matrix4$1();
@@ -14800,9 +14802,9 @@ const _x$1 = /*@__PURE__*/ new Vector3$1();
 const _y$1 = /*@__PURE__*/ new Vector3$1();
 const _z$1 = /*@__PURE__*/ new Vector3$1();
 
-let Euler$1 = class Euler {
+class Euler$1 {
 
-	constructor( x = 0, y = 0, z = 0, order = Euler.DefaultOrder ) {
+	constructor( x = 0, y = 0, z = 0, order = Euler$1.DefaultOrder ) {
 
 		Object.defineProperty( this, 'isEuler', { value: true } );
 
@@ -15112,7 +15114,7 @@ let Euler$1 = class Euler {
 
 	_onChangeCallback() {}
 
-};
+}
 
 Euler$1.DefaultOrder = 'XYZ';
 Euler$1.RotationOrders = [ 'XYZ', 'YZX', 'ZXY', 'XZY', 'YXZ', 'ZYX' ];
@@ -15120,7 +15122,7 @@ Euler$1.RotationOrders = [ 'XYZ', 'YZX', 'ZXY', 'XZY', 'YXZ', 'ZYX' ];
 const _matrix$1 = /*@__PURE__*/ new Matrix4$1();
 const _quaternion$1 = /*@__PURE__*/ new Quaternion$1();
 
-let Layers$2 = class Layers {
+class Layers$2 {
 
 	constructor() {
 
@@ -15170,7 +15172,7 @@ let Layers$2 = class Layers {
 
 	}
 
-};
+}
 
 let _object3DId$1 = 0;
 
@@ -16078,7 +16080,7 @@ const _vector1$1 = /*@__PURE__*/ new Vector3$1();
 const _vector2$2 = /*@__PURE__*/ new Vector3$1();
 const _normalMatrix$1 = /*@__PURE__*/ new Matrix3$1();
 
-let Plane$1 = class Plane {
+class Plane$1 {
 
 	constructor( normal, constant ) {
 
@@ -16294,7 +16296,7 @@ let Plane$1 = class Plane {
 
 	}
 
-};
+}
 
 const _v0$1$1 = /*@__PURE__*/ new Vector3$1();
 const _v1$3$1 = /*@__PURE__*/ new Vector3$1();
@@ -16308,7 +16310,7 @@ const _vap$1 = /*@__PURE__*/ new Vector3$1();
 const _vbp$1 = /*@__PURE__*/ new Vector3$1();
 const _vcp$1 = /*@__PURE__*/ new Vector3$1();
 
-let Triangle$1 = class Triangle {
+class Triangle$1 {
 
 	constructor( a, b, c ) {
 
@@ -16474,7 +16476,7 @@ let Triangle$1 = class Triangle {
 
 	getNormal( target ) {
 
-		return Triangle.getNormal( this.a, this.b, this.c, target );
+		return Triangle$1.getNormal( this.a, this.b, this.c, target );
 
 	}
 
@@ -16493,25 +16495,25 @@ let Triangle$1 = class Triangle {
 
 	getBarycoord( point, target ) {
 
-		return Triangle.getBarycoord( point, this.a, this.b, this.c, target );
+		return Triangle$1.getBarycoord( point, this.a, this.b, this.c, target );
 
 	}
 
 	getUV( point, uv1, uv2, uv3, target ) {
 
-		return Triangle.getUV( point, this.a, this.b, this.c, uv1, uv2, uv3, target );
+		return Triangle$1.getUV( point, this.a, this.b, this.c, uv1, uv2, uv3, target );
 
 	}
 
 	containsPoint( point ) {
 
-		return Triangle.containsPoint( point, this.a, this.b, this.c );
+		return Triangle$1.containsPoint( point, this.a, this.b, this.c );
 
 	}
 
 	isFrontFacing( direction ) {
 
-		return Triangle.isFrontFacing( this.a, this.b, this.c, direction );
+		return Triangle$1.isFrontFacing( this.a, this.b, this.c, direction );
 
 	}
 
@@ -16615,7 +16617,7 @@ let Triangle$1 = class Triangle {
 
 	}
 
-};
+}
 
 const _colorKeywords$1 = { 'aliceblue': 0xF0F8FF, 'antiquewhite': 0xFAEBD7, 'aqua': 0x00FFFF, 'aquamarine': 0x7FFFD4, 'azure': 0xF0FFFF,
 	'beige': 0xF5F5DC, 'bisque': 0xFFE4C4, 'black': 0x000000, 'blanchedalmond': 0xFFEBCD, 'blue': 0x0000FF, 'blueviolet': 0x8A2BE2,
@@ -16668,7 +16670,7 @@ function LinearToSRGB$1( c ) {
 
 }
 
-let Color$3 = class Color {
+class Color$3 {
 
 	constructor( r, g, b ) {
 
@@ -17208,7 +17210,7 @@ let Color$3 = class Color {
 
 	}
 
-};
+}
 
 Color$3.NAMES = _colorKeywords$1;
 Color$3.prototype.r = 1;
@@ -21355,7 +21357,7 @@ DataTexture$1.prototype.isDataTexture = true;
 const _sphere$1$1 = /*@__PURE__*/ new Sphere$1();
 const _vector$5 = /*@__PURE__*/ new Vector3$1();
 
-let Frustum$1 = class Frustum {
+class Frustum$1 {
 
 	constructor( p0, p1, p2, p3, p4, p5 ) {
 
@@ -21515,7 +21517,7 @@ let Frustum$1 = class Frustum {
 
 	}
 
-};
+}
 
 function WebGLAnimation$1() {
 
@@ -34144,7 +34146,7 @@ WebGL1Renderer.prototype = Object.assign( Object.create( WebGLRenderer$1.prototy
 
 } );
 
-let Scene$1 = class Scene extends Object3D$1 {
+class Scene$1 extends Object3D$1 {
 
 	constructor() {
 
@@ -34199,7 +34201,7 @@ let Scene$1 = class Scene extends Object3D$1 {
 
 	}
 
-};
+}
 
 function InterleavedBuffer$1( array, stride ) {
 
@@ -53661,6 +53663,7 @@ function number$3(x) {
 const ascendingBisect = bisector(ascending$2);
 const bisectRight = ascendingBisect.right;
 bisector(number$3).center;
+var bisect$1 = bisectRight;
 
 function count(values, valueof) {
   let count = 0;
@@ -54034,7 +54037,7 @@ function bin() {
     } else {
       for (i = 0; i < n; ++i) {
         if ((x = values[i]) != null && x0 <= x && x <= x1) {
-          bins[bisectRight(tz, x, 0, m)].push(data[i]);
+          bins[bisect$1(tz, x, 0, m)].push(data[i]);
         }
       }
     }
@@ -58978,7 +58981,7 @@ function polymap(domain, range, interpolate) {
   }
 
   return function(x) {
-    var i = bisectRight(domain, x, 1, j) - 1;
+    var i = bisect$1(domain, x, 1, j) - 1;
     return r[i](d[i](x));
   };
 }
@@ -59531,6 +59534,8 @@ function ticker(year, month, week, day, hour, minute) {
 
   return [ticks, tickInterval];
 }
+
+ticker(utcYear, utcMonth, utcSunday, unixDay, utcHour, utcMinute);
 const [timeTicks, timeTickInterval] = ticker(timeYear, timeMonth, timeSunday, timeDay, timeHour, timeMinute);
 
 function localDate(d) {
@@ -65660,7 +65665,7 @@ function collideRectCenter(radius) {
   return force;
 }
 
-let Box$1 = class Box {
+class Box$1 {
     constructor(options) {
         this.className = options.className || "";
         this.sharedState = {};
@@ -66415,7 +66420,7 @@ let Box$1 = class Box {
         return json;
     }
 
-};
+}
 
 const boxMakeForD3Each = function( d, i ) {
 
@@ -66429,7 +66434,7 @@ const boxUpdateForD3Each = function( d, i ) {
 
 };
 
-let Board$1 = class Board {
+class Board$1 {
     constructor(options) {
         if (!options) { options={}; }        this.targetId = options.targetId || "target";
         this.sharedState = {};
@@ -66625,9 +66630,9 @@ let Board$1 = class Board {
         a.remove();
     }
 
-};
+}
 
-let Context$1 = class Context {
+class Context$1 {
     constructor() {
         this.boards = [];
         this.maxBoard = 0;
@@ -66653,7 +66658,7 @@ let Context$1 = class Context {
         return this.boards.find( (board) => board.id == id );
     }
 
-};
+}
 
 class Component{
     constructor(options){
@@ -69713,13 +69718,41 @@ var faXmark = {
   icon: [384, 512, [128473, 10005, 10006, 10060, 215, "close", "multiply", "remove", "times"], "f00d", "M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"]
 };
 
+function selectTransform(fetchData) {
+    if (fetchData.formatDataFunc) return fetchData.formatDataFunc;
+    if (fetchData.dataFilterFunc) return fetchData.dataFilterFunc;
+    if (fetchData.dataFilterType) return getDataFilterFunc(fetchData.dataFilterType);
+    return null;
+}
+
+function applyTransform(transform, payload, context) {
+    if (!transform) return payload;
+    return transform(payload, context);
+}
+
+function resolveUrlAsData(fetchData, payload, context) {
+    const transform = selectTransform(fetchData);
+    return Promise.resolve(applyTransform(transform, payload, context));
+}
+
 function fetchPlotData( fetchData, derivedData, dimensions ) {
 
     if ( fetchData.url !== undefined ) {
 
+        if ( fetchData.dataMode === "url" ) {
+            return resolveUrlAsData(
+                fetchData,
+                { url: fetchData.url },
+                { itemsOnPlot: null, config: fetchData.dataFilterConfig }
+            );
+        }
+
         let itemPromise = fetch(fetchData.url)
 
         .then(function( response ) {
+            if (!response.ok) {
+                throw new Error(`Failed to fetch ${fetchData.url}: ${response.status} ${response.statusText}`);
+            }
 
             if ( fetchData.csv === undefined && fetchData.text === undefined && fetchData.buffer === undefined ) {
     
@@ -69727,16 +69760,16 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
     
             }
     
-            if ( fetchData.csv == true || fetchData.text == true ) {
-    
+            if ( fetchData.csv === true || fetchData.text === true ) {
+
                 return response.text() ;
-    
+
             }
-    
-            if ( fetchData.buffer == true ) {
-    
+
+            if ( fetchData.buffer === true ) {
+
                 return response.arrayBuffer() ;
-    
+
             }
     
         });
@@ -69747,43 +69780,14 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
                 return { __noUpdate: true };
             }
 
-            if ( fetchData.csv == true ) {
-    
+            if ( fetchData.csv === true ) {
+
                 responseJson = csvParse$1( responseJson );
-    
+
             }
             
-            let dataFilterFunc;
-    
-            if (fetchData.dataFilterFunc !== undefined) {
-    
-                dataFilterFunc = fetchData.dataFilterFunc;
-    
-            }
-    
-            if (fetchData.formatDataFunc !== undefined) {
-    
-                dataFilterFunc = fetchData.formatDataFunc;
-                
-            }
-    
-            if (fetchData.dataFilterType !== undefined) {
-    
-                dataFilterFunc = getDataFilterFunc(fetchData.dataFilterType);
-    
-            }
-
-            let data;
-    
-            if (dataFilterFunc !== undefined ) {
-    
-                data = dataFilterFunc( responseJson, null, fetchData.dataFilterConfig ); 
-    
-            } else {
-    
-                data = responseJson;
-    
-            }
+            const transform = selectTransform(fetchData);
+            const data = applyTransform(transform, responseJson, { itemsOnPlot: null, config: fetchData.dataFilterConfig });
     
             return data;
     
@@ -69793,7 +69797,6 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
 
     if ( fetchData.urlTemplate !== undefined ) {
 
-        const allItemPromises = [];
         const itemsOnPlot = [];
 
         //if ( fetchData.tasksByFilter ) {
@@ -69803,14 +69806,39 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
         //    
         //}
 
-        if ( fetchData.itemIds == undefined ) {
-            console.log("no itemIds yet");
+        if ( fetchData.itemIds === undefined ) {
             return null;
         }
 
 	    let nItems = fetchData.itemIds.length;
 
 	    if ( fetchData.maxItems !== undefined ) nItems = Math.min( nItems, fetchData.maxItems );
+
+        if ( fetchData.dataMode === "url" ) {
+
+            const urls = [];
+
+	        for ( let index = 0; index < nItems; ++index ) {
+
+                const itemId = fetchData.itemIds[ index ];
+                itemsOnPlot.push( itemId );
+                urls.push( fetchData.urlTemplate.replace( "${itemId}", itemId ) );
+
+            }
+
+            const payload = urls.length === 1
+                ? { url: urls[0], itemId: itemsOnPlot[0] }
+                : { urls, itemIds: itemsOnPlot.slice() };
+
+            return resolveUrlAsData(
+                fetchData,
+                payload,
+                { itemsOnPlot, config: fetchData.dataFilterConfig }
+            );
+
+        }
+
+        const allItemPromises = [];
 
 	    for ( let index = 0; index < nItems; ++index ) {
 
@@ -69819,6 +69847,9 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
     		let url = fetchData.urlTemplate.replace( "${itemId}", fetchData.itemIds[ index ] );
 
 			let itemPromise = fetch(url).then( function( response ) {
+                if (!response.ok) {
+                    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+                }
 
 				if ( fetchData.csv === undefined && fetchData.text === undefined && fetchData.buffer === undefined ) {
 
@@ -69826,13 +69857,13 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
 
                 }
 
-                if ( fetchData.csv == true || fetchData.text == true ) {
+                if ( fetchData.csv === true || fetchData.text === true ) {
 
                     return response.text() ;
 
                 }
 
-                if ( fetchData.buffer == true ) {
+                if ( fetchData.buffer === true ) {
     
                     return response.arrayBuffer() ;
         
@@ -69846,7 +69877,7 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
 
         return Promise.all( allItemPromises ).then( function ( responseJson ) {
 
-        if ( fetchData.csv == true ) {
+        if ( fetchData.csv === true ) {
 
             const responseCsv = [];
 
@@ -69856,45 +69887,14 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
 
             });
 
-            responseJson = responseCsv;
+                responseJson = responseCsv;
 
         }
 
-        let dataFilterFunc;
+        const transform = selectTransform(fetchData);
+        const data = applyTransform(transform, responseJson, { itemsOnPlot, config: fetchData.dataFilterConfig });
 
-        if (fetchData.dataFilterFunc !== undefined) {
-
-            dataFilterFunc = fetchData.dataFilterFunc;
-
-        }
-
-        if (fetchData.formatDataFunc !== undefined) {
-
-            dataFilterFunc = fetchData.formatDataFunc;
-            
-        }
-
-        if (fetchData.dataFilterType !== undefined) {
-
-            dataFilterFunc = getDataFilterFunc(fetchData.dataFilterType);
-
-        }
-
-        let data;
-
-    	if (dataFilterFunc !== undefined ) {
-
-            let dataFilterConfig = fetchData.dataFilterConfig;
-
-    		data = dataFilterFunc( responseJson, itemsOnPlot, dataFilterConfig );
-
-    	} else {
-
-    		data = responseJson;
-
-    	}
-
-    	return data;
+        return data;
 
     });
 
@@ -69912,37 +69912,8 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
 
         }
 
-        let dataFilterFunc;
-    
-        if (fetchData.dataFilterFunc !== undefined) {
-    
-            dataFilterFunc = fetchData.dataFilterFunc;
-    
-        }
-    
-        if (fetchData.formatDataFunc !== undefined) {
-    
-            dataFilterFunc = fetchData.formatDataFunc;
-                
-        }
-    
-        if (fetchData.dataFilterType !== undefined) {
-    
-            dataFilterFunc = getDataFilterFunc(fetchData.dataFilterType);
-    
-        }
-
-        let data;
-    
-        if (dataFilterFunc !== undefined ) {
-    
-            data = dataFilterFunc( derivedDataStore.data, null, fetchData.dataFilterConfig ); 
-    
-        } else {
-    
-            data = derivedDataStore.data;
-    
-        }
+        const transform = selectTransform(fetchData);
+        const data = applyTransform(transform, derivedDataStore.data, { itemsOnPlot: null, config: fetchData.dataFilterConfig });
 
         return Promise.resolve( data );
 
@@ -69959,9 +69930,9 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
             const step = (getUrlFromDimensions.steps && getUrlFromDimensions.steps[i] !== undefined) ? getUrlFromDimensions.steps[i] : 1;
             const minVal = (getUrlFromDimensions.min && getUrlFromDimensions.min[i] !== undefined) ? getUrlFromDimensions.min[i] : null;
             const maxVal = (getUrlFromDimensions.max && getUrlFromDimensions.max[i] !== undefined) ? getUrlFromDimensions.max[i] : null;
-            const dim = dimensions.find( d => d.name == dimName );
+            const dim = dimensions.find( d => d.name === dimName );
             const value = dim.state.value;
-            if ( value == null || value == undefined ) {
+            if ( value === null || value === undefined ) {
                 dimsNotSet = true;
             }
             let indexVal = (value + offset) * multiplier;
@@ -69978,7 +69949,6 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
             return index;
         });
         if (dimsNotSet) {
-            console.log("One or more dimensions not set");
             return Promise.resolve( undefined ); // return empty data
         }
         let url = getUrlFromDimensions.urlTemplate;
@@ -69990,7 +69960,17 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
             return Promise.resolve({ __noUpdate: true });
         }
         getUrlFromDimensions.lastUrl = url;
+        if ( fetchData.dataMode === "url" ) {
+            return resolveUrlAsData(
+                fetchData,
+                { url },
+                { itemsOnPlot: null, config: fetchData.dataFilterConfig }
+            );
+        }
         let itemPromise = fetch(url).then(function( response ) {
+            if (!response.ok) {
+                throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+            }
 
             if ( fetchData.csv === undefined && fetchData.text === undefined && fetchData.buffer === undefined ) {
     
@@ -70004,53 +69984,24 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
     
             }
     
-            if ( fetchData.buffer == true ) {
+        if ( fetchData.buffer === true ) {
     
                 return response.arrayBuffer() ;
     
             }
-    
+
         });
 
         return itemPromise.then(function( responseJson ) {
 
-            if ( fetchData.csv == true ) {
+            if ( fetchData.csv === true ) {
     
                 responseJson = csvParse$1( responseJson );
     
             }
             
-            let dataFilterFunc;
-    
-            if (fetchData.dataFilterFunc !== undefined) {
-    
-                dataFilterFunc = fetchData.dataFilterFunc;
-    
-            }
-    
-            if (fetchData.formatDataFunc !== undefined) {
-    
-                dataFilterFunc = fetchData.formatDataFunc;
-                
-            }
-    
-            if (fetchData.dataFilterType !== undefined) {
-    
-                dataFilterFunc = getDataFilterFunc(fetchData.dataFilterType);
-    
-            }
-
-            let data;
-    
-            if (dataFilterFunc !== undefined ) {
-    
-                data = dataFilterFunc( responseJson, fetchData.dataFilterConfig ); 
-    
-            } else {
-    
-                data = responseJson;
-    
-            }
+            const transform = selectTransform(fetchData);
+            const data = applyTransform(transform, responseJson, { itemsOnPlot: null, config: fetchData.dataFilterConfig });
     
             return data;
     
@@ -70059,20 +70010,6 @@ function fetchPlotData( fetchData, derivedData, dimensions ) {
     }
 
 }
-
-const filterPlots = [];
-
-const histogramDataNeeded = [ {name:"property", type:"continuous"}];
-filterPlots.push( {name:"Histogram", dataNeeded:histogramDataNeeded} );
-
-const barChartDataNeeded = [ {name:"property", type:"categorical"}];
-filterPlots.push( {name:"Bar chart", dataNeeded:barChartDataNeeded} );
-
-const scatterDataNeeded = [ {name:"xProperty", type:"continuous"}, {name:"yProperty", type:"continuous"}, {name:"cProperty", type:"categorical"}];
-filterPlots.push( {name:"Scatter plot", dataNeeded:scatterDataNeeded} );
-
-const rankCorrDataNeeded = [ {name:"outputProperty", type:"continuous"}, {name:"inputProperties", type:"continuous", array:true}];
-filterPlots.push( {name:"Rank correlation", dataNeeded:rankCorrDataNeeded} );
 
 class Plot extends Component {
   constructor(options = {}) {
@@ -70103,6 +70040,21 @@ class Plot extends Component {
   // ---- Structured shared state convenience ----
   get contextRaw() {
     return this.sharedStateByAncestorId?.context;
+  }
+  captureBoxSharedState() {
+    this._boxRaw = this.sharedState;
+  }
+  get boxRaw() {
+    return this._boxRaw ?? this.sharedState;
+  }
+  get boxState() {
+    return this.boxRaw?.state ?? this.boxRaw;
+  }
+  get boxEvents() {
+    return this.boxRaw?.events ?? {};
+  }
+  get boxServices() {
+    return this.boxRaw?.services ?? this.boxRaw ?? {};
   }
   get contextState() {
     return this.contextRaw?.state ?? this.contextRaw;
@@ -70140,6 +70092,9 @@ class Plot extends Component {
   }
   get plotGroupServices() {
     return this.plotGroupStateRaw?.services ?? this.plotGroupStateRaw ?? {};
+  }
+  get plotInteractionController() {
+    return this.boardServices?.plotInteractions ?? null;
   }
 
   // ---- Geometry helpers ----
@@ -70197,6 +70152,7 @@ class Plot extends Component {
     this.updateHeader();
     this.createPlotArea();
     this.setLasts();
+    this.captureBoxSharedState();
     this.initBindings();
     this.update();
   }
@@ -70307,216 +70263,16 @@ class Plot extends Component {
 
   // ---- Item selection modal ----
   selectItemIds() {
-    const boardId = this.boardId;
-    if (!boardId) return;
-    const modal = select$1(`#${boardId}-modal`);
-    const modalContent = select$1(`#${boardId}-modal-content`);
-    const dataset = this.contextState?.datasets?.[0];
-    const allItemIds = dataset?.data?.map((d) => d.itemId) || [];
-    const showFilters = this.contextState?.showFilters;
-    modalContent.selectAll("*").remove();
-
-    modalContent.append("h4").html("Select items");
-    modalContent.append("hr");
-
-    if (showFilters) {
-      modalContent.append("h4").html("Filters:");
-      const filtersContainer = modalContent.append("div").attr("class", "button-container");
-      const filterIds = (this.contextState?.filters || []).map((f) => f.id);
-      const buttonGrid = filtersContainer.append("div");
-      buttonGrid
-        .selectAll(".button")
-        .data(filterIds)
-        .enter()
-        .append("button")
-        .attr("class", "button")
-        .text((d) => d)
-        .on("click", (event, d) => {
-          this.handleFilterSelected(d);
-          modal.style("display", "none");
-          modalContent.selectAll("*").remove();
-        });
-      modalContent.append("hr");
-    }
-
-    modalContent.append("h4").html("Items:");
-    const currentItemIds = this.itemIds || [];
-    const checkboxContainer = modalContent.append("div").attr("class", "checkbox-container");
-    allItemIds.forEach((id) => {
-      const checkboxDiv = checkboxContainer.append("div").attr("class", "checkbox");
-      const checkboxInput = checkboxDiv.append("input").attr("type", "checkbox").attr("id", `checkbox-${id}`).attr("value", id);
-      if (currentItemIds.includes(id)) checkboxInput.attr("checked", true);
-      checkboxDiv.append("label").attr("for", `checkbox-${id}`).text(` ${id}`);
-    });
-
-    const buttonContainer = modalContent.append("div").attr("class", "button-container");
-    buttonContainer
-      .append("button")
-      .attr("class", "button")
-      .html("Apply")
-      .on("click", () => this.handleCheckboxesApply());
-
-    modal.node().scrollTop = 0;
-    modalContent.node().scrollTop = 0;
-    modal.style("display", "block");
-  }
-
-  handleCheckboxesApply() {
-    const boardId = this.boardId;
-    if (!boardId) return;
-    const modal = select$1(`#${boardId}-modal`);
-    const modalContent = select$1(`#${boardId}-modal-content`);
-    const checkedBoxes = modalContent.selectAll("input:checked");
-    const itemIds = checkedBoxes.nodes().map((cb) => cb.value);
-    modal.style("display", "none");
-    modalContent.selectAll("*").remove();
-    this.itemIds = itemIds;
-    const fetchByItems = this.boxEvents?.data?.fetchByItemIds || this.boardEvents?.data?.fetchByItemIds || this.sharedState?.requestFetchDataByItemIds;
-    fetchByItems && (fetchByItems.state = { itemIds });
-  }
-
-  handleFilterSelected(filterSelected) {
-    const fetchByFilter = this.boxEvents?.data?.fetchByFilter || this.boardEvents?.data?.fetchByFilter || this.sharedState?.requestFetchDataByFilter;
-    fetchByFilter && (fetchByFilter.state = { filterId: filterSelected });
+    this.plotInteractionController?.openItemSelector(this);
   }
 
   // ---- Add new filter plot flow ----
   addPlot() {
-    const boardId = this.boardId;
-    if (!boardId) return;
-    const modal = select$1(`#${boardId}-modal`);
-    const modalContent = select$1(`#${boardId}-modal-content`);
-    const buttonHandler = (plotType) => this.addNewFilterPlot(plotType);
-
-    modalContent.selectAll("*").remove();
-    modalContent
-      .append("a")
-      .attr("class", "cancel")
-      .style("text-decoration", "none")
-      .style("position", "absolute")
-      .style("top", "0")
-      .style("right", "10px")
-      .style("cursor", "pointer")
-      .html("cancel")
-      .on("click", () => {
-        modal.style("display", "none");
-        modalContent.selectAll("*").remove();
-      });
-    modalContent.append("h4").html("Select plot type");
-    modalContent.append("hr");
-    const plotTypes = filterPlots.map((p) => p.name);
-    const buttonGrid = modalContent.append("div").attr("class", "button-container");
-    buttonGrid
-      .selectAll(".button")
-      .data(plotTypes)
-      .enter()
-      .append("button")
-      .attr("class", "button")
-      .text((d) => d)
-      .on("click", (event, d) => {
-        event.stopPropagation();
-        buttonHandler(d);
-      });
-    modal.style("display", "block");
-  }
-
-  addNewFilterPlot(plotType) {
-    const requestAddFilterPlot =
-      this.boxEvents?.plots?.addFilterPlot || this.boardEvents?.plots?.addFilterPlot || this.sharedState?.requestAddFilterPlot;
-    if (!requestAddFilterPlot) return;
-
-    const filterId = "filter-0"; // legacy default
-    const filters = this.contextState?.filters || [];
-    const filter = filters.find((f) => f.id === filterId);
-    const continuousProperties = filter?.continuousProperties || [];
-    const categoricalProperties = filter?.categoricalProperties || [];
-    const propertyOptions = {
-      continuous: [...continuousProperties].sort(),
-      categorical: [...categoricalProperties].sort(),
-    };
-
-    const boardId = this.boardId;
-    const modal = boardId ? select$1(`#${boardId}-modal`) : null;
-    const modalContent = boardId ? select$1(`#${boardId}-modal-content`) : null;
-    modalContent?.on("click", (event) => event.stopPropagation());
-
-    const dataNeeded = filterPlots.find((p) => p.name === plotType)?.dataNeeded || [];
-    const dataNeededProps = dataNeeded.filter((d) => !d.array);
-    const dataNeededArrays = dataNeeded.filter((d) => d.array);
-
-    modalContent?.append("hr");
-    modalContent?.select(".dropdown-container").remove();
-    const dropdownContainer = modalContent?.append("div").attr("class", "dropdown-container");
-    const dropdowns = dropdownContainer
-      ?.selectAll(".dropdown")
-      .data(dataNeededProps)
-      .enter()
-      .append("div");
-
-    dropdowns
-      ?.append("label")
-      .text((d) => d.name);
-    dropdowns
-      ?.append("select")
-      .on("click", (event) => {
-        event.stopPropagation();
-      })
-      .on("change input drag", (event) => {
-        event.stopPropagation();
-      })
-      .selectAll("option")
-      .data((d) => propertyOptions[d.type] || [])
-      .enter()
-      .append("option")
-      .text((d) => d);
-
-    dataNeededArrays.forEach((d) => {
-      const checkboxContainer = dropdowns?.append("div");
-      checkboxContainer?.append("p").html(d.name);
-      const propOptions = propertyOptions[d.type] || [];
-      propOptions.forEach((p) => {
-        const checkboxDiv = checkboxContainer?.append("div").attr("class", "checkbox");
-        checkboxDiv?.append("input").attr("type", "checkbox").attr("id", `checkbox-${d.name}-${p}`).attr("value", p);
-        checkboxDiv?.append("label").attr("for", `checkbox-${d.name}-${p}`).text(` ${p}`);
-      });
-    });
-
-    dropdownContainer
-      ?.append("button")
-      .attr("class", "button")
-      .text("Make plot")
-      .on("click", () => {
-        const dropdownValues = {};
-        dropdowns?.each(function (d, i) {
-          const dropdown = select$1(this).select("select");
-          const selectedValue = dropdown.property("value");
-          dropdownValues[dataNeededProps[i].name] = selectedValue;
-        });
-        dataNeededArrays.forEach((d) => {
-          const propOptions = propertyOptions[d.type] || [];
-          const selectedValues = [];
-          propOptions.forEach((p) => {
-            const checkbox = select$1(`#checkbox-${d.name}-${p}`);
-            if (checkbox.property("checked")) {
-              selectedValues.push(p);
-            }
-          });
-          dropdownValues[d.name] = selectedValues;
-        });
-
-        requestAddFilterPlot.state = { plotType, filterId, dataProperties: dropdownValues };
-        modal?.style("display", "none");
-        modalContent?.selectAll("*").remove();
-        if (this.boardStateRaw) {
-          this.boardStateRaw.preventZoom = false;
-        }
-      });
+    this.plotInteractionController?.openFilterPlotSelector(this);
   }
 
   removePlot() {
-    const parentId = this.boardId;
-    const updateBoxes =
-      this.boardEvents?.boxes?.update || this.sharedStateByAncestorId?.[parentId]?.requestUpdateBoxes || this.sharedState?.requestUpdateBoxes;
+    const updateBoxes = this.plotGroupEvents?.boxes?.update || this.boardEvents?.boxes?.update;
     if (updateBoxes) {
       updateBoxes.state = { boxesToAdd: [], boxesToRemove: [this.boxId] };
     }
@@ -70613,1334 +70369,6 @@ class Plot extends Component {
   remove() {
     this.removeSubscriptions();
   }
-}
-
-// Base for SVG/D3 plots in the v3.1 architecture. Unused until wiring is added.
-class SvgPlotBase extends Plot {
-  createPlotArea() {
-    this.addPlotAreaSvg();
-    if (this.layout.enableTips === false) return;
-    const container = select$1(`#${this.id}`);
-    container.select(".tool-tip").remove();
-    container
-      .append("div")
-      .attr("class", "tool-tip")
-      .style("opacity", 0);
-  }
-}
-
-class MetaDataHistogram extends SvgPlotBase {
-
-    constructor(options) {
-        if (!options) { options={}; }
-        options.layout = options.layout || {};
-		options.layout.margin = options.layout.margin || {top:5, right:20, bottom:30, left:53};
-        options.layout.highlightItems = options.layout.highlightItems ?? true;
-        options.layout.xTickNumber = options.layout.xTickNumber || 5;
-        super(options);
-        this.brushInitialised = false;
-        this.componentType = options.componentType || "MetaDataHistogram";
-        this.filter = null;
-        this.dimId = null;
-    }
-
-    initBindings() {
-        const filterId = this.data.filterId;
-        this.filter = this.contextState.filters.find(f => f.id === filterId);
-        if (!this.filter) return;
-
-        this.dimId = this.filter.continuousProperties.indexOf(this.data.property);
-
-        const filterObsId = this.filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-        this.subscriptions.push({observable: this.filter.itemIdsInFilter, id: filterObsId});
-        if (this.layout.highlightItems && this.filter.highlightItemIds) {
-            const highlightObsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-            this.subscriptions.push({observable: this.filter.highlightItemIds, id: highlightObsId});
-        }
-    }
-
-    async doUpdate() {
-        if (!this.filter) return;
-        const plotArea = this.plotAreaSel;
-        const width = this.plotAreaWidth;
-        const height = this.plotAreaHeight;
-        const layout = this.layout;
-        const margin = layout.margin;
-
-        if (width <= 0 || height <= 0) {
-            plotArea.selectAll("*").remove();
-            return;
-        }
-
-        const property = this.data.property;
-        const filter = this.filter;
-        const dimId = this.dimId;
-        const dim = this.filter.continuousDims?.[dimId];
-        const currentFilterSetting = this.filter.continuousExtents?.[property];
-        if (!dim || !currentFilterSetting) return;
-
-        let brushInit = false;
-        format( ",.0f" );
-
-        const items = dim.top( Infinity );
-        let itemExtent = extent( items, d => d[property]);
-
-        if (!this.brushInitialised || this.layout.reBin ) {
-
-            let axisExtent = itemExtent;
-            if ( !this.brushInitialised ) {
-                axisExtent = filter.continuousExtents[property];
-            }
-
-            let axisRange = axisExtent[1] - axisExtent[0];
-            let xDomMax = axisExtent[1] + 0.05*axisRange; 
-            let xDomMin = axisExtent[0] - 0.05*axisRange;
-            this.xDomMax = xDomMax;
-            this.xDomMin = xDomMin;
-
-        }
-
-        let xDomMin = this.xDomMin;
-        let xDomMax = this.xDomMax;
-
-        const x = linear$1()
-            .domain( [ xDomMin, xDomMax ] )
-            .rangeRound( [ 0, width ] );
-
-        const xAxis = axisBottom( x );
-        xAxis.ticks(this.layout.xTickNumber);
-        if ( this.layout.xTickFormat !== undefined ) { xAxis.tickFormat(format(this.layout.xTickFormat)); }
-
-
-        let gX = plotArea.select(".x-axis");
-        if ( gX.empty() ) {
-            gX = plotArea.append( "g" )
-                .attr( "class", "x-axis")
-                .attr( "transform", `translate(0,${height})`)
-                .call( xAxis );
-        } else {
-            gX.call( xAxis )
-            .attr( "transform", `translate(0,${height})`);
-        }
-
-
-
-        const bins = bin()
-            .value( d => d[ property ] )
-            .domain( x.domain() )
-            .thresholds( x.ticks( 20 ) )(items);
-
-        const y = linear$1()
-            .domain( [ 0, max$1( bins, d => d.length ) ] )
-            .range( [ height, 0 ] );
-
-        
-        let gBars = plotArea.select(".gbars");
-        if ( gBars.empty() ) {
-            gBars = plotArea.append("g")
-                .attr("class", "gbars");
-        }
-
-        const bars = gBars.selectAll( ".bar" )
-            .data( bins );
-
-        const colour = ( this.layout.colour === undefined ) ? "cornflowerblue" : this.layout.colour;
-        
-        bars.enter()
-            .append( "rect" )
-                .attr( "class", "bar" )
-                .attr( "transform", d => `translate(${x( d.x0 )},${y( d.length )})` )
-                .attr( "x", 1 )
-                .attr( "width", d => x(d.x1)-x(d.x0)-1 )
-                .attr( "height", d => height - y( d.length ) )
-                .style( "fill", colour )
-                .attr( "opacity", "1" );
-
-        bars
-            .attr( "transform", d => `translate(${x( d.x0 )},${y( d.length )})` )
-            .attr( "x", 1 )
-            .attr( "width", d => x(d.x1)-x(d.x0)-1 )
-            .attr( "height", d => height - y( d.length ) );
-
-        bars.exit().remove();
-
-
-        const brush = brushX()
-            .extent( [
-                [ 0, 0 ],
-                [ width, height ]
-            ] )
-            .on( "start brush", brushMoved )
-            .on( "end", brushEnd );
-        
-        let gBrush = plotArea.select(".gbrush");
-        if ( gBrush.empty() ) {
-            gBrush = plotArea.append( "g" )
-                .attr( "class", "gbrush" );
-            brushInit = true;
-            gBrush.call(brush);
-            gBrush.call( brush.move, currentFilterSetting.map( x ) );
-            brushInit = false;
-            this.brushInitialised = true;            
-        } else {
-            brushInit = true;
-            gBrush.call(brush);
-            gBrush.call( brush.move, currentFilterSetting.map( x ) );
-            brushInit = false;
-        }
-
-        const yAxis = axisLeft( y );
-        if ( this.layout.yTickNumber !== undefined ) { yAxis.ticks(this.layout.yTickNumber); }
-        if ( this.layout.yTickFormat !== undefined ) { yAxis.tickFormat(format(this.layout.yTickFormat)); }
-
-        let gY = plotArea.select(".y-axis");
-        if ( gY.empty() ) {
-            plotArea.append("g")
-                .attr( "class", "y-axis")
-                .call( yAxis );
-        } else {
-            gY.call( yAxis );
-        }
-
-        let yAxisLabel = plotArea.select(".y-axis").select(".y-axis-label");
-        if ( yAxisLabel.empty() ) {
-            let axisLabel = "Number of Items";
-            //if (dbsliceData.session.uiConfig.replaceTasksNameWith !== undefined) {
-            //    axisLabel = `Number of ${dbsliceData.session.uiConfig.replaceTasksNameWith}`;
-            //}
-             plotArea.select(".y-axis").append("text")
-                .attr("class", "y-axis-label")
-                .attr("fill", "#000")
-                .attr("transform", "rotate(-90)")
-                .attr("x", 0)
-                .attr("y", -margin.left + 15)
-                .attr("text-anchor", "end")
-                .text(axisLabel);
-            }
-
-        let xAxisLabel = plotArea.select(".x-axis").select(".x-axis-label");
-        if ( xAxisLabel.empty() ) {
-            plotArea.select(".x-axis").append("text")
-                .attr("class", "x-axis-label")
-                .attr("fill", "#000")
-                .attr("x", width)
-                .attr("y", height+margin.bottom-2)
-                .attr("text-anchor", "end")
-                .text(property);
-        } else {
-            xAxisLabel.attr("x",width);
-        }
-
-
-        function brushMoved(event) {
-            const s = event.selection;
-            if ( s == null ) {
-                //handle.attr( "display", "none" );
-                const [mx] = pointer$1(event, this);
-                select$1(this).call(brush.move, [mx, mx]);
-                if (!brushInit) {
-                    filter.requestSetContinuousFilterRange.state = {dimId, range:[], brushing:true};
-                }
-            } else {
-                const sx = s.map( x.invert );
-                //handle.attr( "display", null ).attr( "transform", function( d, i ) {
-                //    return "translate(" + [ s[ i ], -height / 4 ] + ")";
-                //} );
-                currentFilterSetting[0] = sx[0];
-                currentFilterSetting[1] = sx[1];
-                if (!brushInit) {
-                    filter.requestSetContinuousFilterRange.state = {dimId, range:sx, brushing:true};
-                }
-            }
-            if (brushInit==false) event.sourceEvent.stopPropagation();
-        }
-
-        function brushEnd(event) {
-            const sx = currentFilterSetting;
-            if (!brushInit) {
-                filter.requestSetContinuousFilterRange.state = {dimId, range:sx, brushing:false};
-            }
-        }
-
-        if (layout.highlightItems) {
-            this.highlightItems();
-        }
-
-    }
-
-    highlightItems() {
-        if (!this.filter) return;
-        const plotArea = this.plotAreaSel;
-        const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
-        const bars = plotArea.selectAll( ".bar" );
-        const property = this.data.property;
-        const dim = this.filter.continuousDims?.[ this.dimId ];
-
-        if (!dim || !highlightItemIds || highlightItemIds.length === 0) {
-            bars.style( "stroke-width", "0px" );
-            return;
-        }
-
-        bars
-            .style( "stroke-width", "0px" )
-            .style( "stroke", "red" ); 
-        highlightItemIds.forEach( (itemId) => {
-            const valueNow = dim.top(Infinity).find(d => d.itemId==itemId)?.[property];
-            if (valueNow === undefined) return;
-            bars.filter( (d) => (d.x0 <= valueNow && d.x1 > valueNow) )
-                .style( "stroke-width", "4px" );
-        });
-    }
-
-    handleFilterChange() {
-        this.fetchDataNow = true;
-        this.requestUpdate();
-    }
-}
-
-class MetaDataScatter extends SvgPlotBase {
-  constructor(options = {}) {
-    options.layout = options.layout || {};
-    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
-    options.layout.highlightItems = options.layout.highlightItems ?? true;
-    options.layout.xTickNumber = options.layout.xTickNumber || 5;
-    options.layout.yTickNumber = options.layout.yTickNumber || 5;
-    super(options);
-    this.componentType = options.componentType || "MetaDataScatter";
-    this.filter = null;
-    this.dimId = null;
-  }
-
-  initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find(f => f.id === filterId);
-    if (!this.filter) return;
-
-    this.dimId = this.filter.continuousProperties.indexOf(this.data.xProperty);
-
-    const filterObsId = this.filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-    this.subscriptions.push({ observable: this.filter.itemIdsInFilter, id: filterObsId });
-    if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      const highlightObsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-      this.subscriptions.push({ observable: this.filter.highlightItemIds, id: highlightObsId });
-    }
-  }
-
-  async doUpdate() {
-    if (!this.filter) return;
-    const plotArea = this.plotAreaSel;
-    const layout = this.layout;
-    const margin = layout.margin;
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
-      plotArea.selectAll("*").remove();
-      return;
-    }
-
-    const xProperty = this.data.xProperty;
-    const yProperty = this.data.yProperty;
-    const cProperty = this.data.cProperty;
-    const highlightItemsFlag = layout.highlightItems;
-    const highlightItemIds = this.filter.highlightItemIds;
-    const dimId = this.dimId;
-    const dim = this.filter.continuousDims[dimId];
-    const pointData = dim.top(Infinity);
-
-    let xRange, yRange;
-    if (!layout.xRange) {
-      if (!layout.noAxesAutoScale) {
-        let xMin = min$1(pointData, d => d[xProperty]);
-        let xMax = max$1(pointData, d => d[xProperty]);
-        let xDiff = xMax - xMin;
-        xMin -= 0.1 * xDiff;
-        xMax += 0.1 * xDiff;
-        xRange = [xMin, xMax];
-      } else {
-        let extent = this.filter.continuousExtents[xProperty];
-        let xMin = extent[0];
-        let xMax = extent[1];
-        let xDiff = xMax - xMin;
-        xMin -= 0.1 * xDiff;
-        xMax += 0.1 * xDiff;
-        xRange = [xMin, xMax];
-      }
-    } else {
-      xRange = layout.xRange;
-    }
-
-    if (!layout.yRange) {
-      if (!layout.noAxesAutoScale) {
-        let yMin = min$1(pointData, d => d[yProperty]);
-        let yMax = max$1(pointData, d => d[yProperty]);
-        let yDiff = yMax - yMin;
-        yMin -= 0.1 * yDiff;
-        yMax += 0.1 * yDiff;
-        yRange = [yMin, yMax];
-      } else {
-        let extent = this.filter.continuousExtents[yProperty];
-        let yMin = extent[0];
-        let yMax = extent[1];
-        let yDiff = yMax - yMin;
-        yMin -= 0.1 * yDiff;
-        yMax += 0.1 * yDiff;
-        yRange = [yMin, yMax];
-      }
-    } else {
-      yRange = layout.yRange;
-    }
-
-    const xscale = linear$1().range([0, width]).domain(xRange);
-    const xscale0 = linear$1().range([0, width]).domain(xRange);
-    const yscale = linear$1().range([height, 0]).domain(yRange);
-    const yscale0 = linear$1().range([height, 0]).domain(yRange);
-
-    const colour = layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(layout.colourMap);
-    colour.domain(this.filter.categoricalUniqueValues[cProperty]);
-    const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
-
-    const clipId = `${this.id}-clip`;
-    const clipRect = plotArea.select(".clip-rect");
-    if (clipRect.empty()) {
-      plotArea.append("defs").append("clipPath")
-        .attr("id", clipId)
-        .append("rect")
-        .attr("class", "clip-rect")
-        .attr("width", width)
-        .attr("height", height);
-    } else {
-      clipRect.attr("width", width).attr("height", height);
-    }
-
-    const zoom = zoom$1()
-      .scaleExtent([0.01, Infinity])
-      .on("zoom", zoomed);
-
-    plotArea.call(zoom.transform, identity$2);
-    plotArea.call(zoom);
-
-    let focus = plotArea.select(".focus");
-    if (focus.empty()) {
-      plotArea.append("circle")
-        .attr("class", "focus")
-        .attr("fill", "none")
-        .attr("r", 1);
-    }
-
-    const points = plotArea.selectAll(".point").data(pointData);
-
-    points.enter()
-      .append("circle")
-      .attr("class", "point")
-      .attr("r", 5)
-      .attr("cx", d => xscale(d[xProperty]))
-      .attr("cy", d => yscale(d[yProperty]))
-      .style("fill", d => colour(d[cProperty]))
-      .style("opacity", opacity)
-      .attr("clip-path", `url(#${clipId})`)
-      .attr("item-id", d => d.itemId)
-      .on("mouseover", tipOn)
-      .on("mouseout", tipOff);
-
-    points
-      .attr("r", 5)
-      .attr("cx", d => xscale(d[xProperty]))
-      .attr("cy", d => yscale(d[yProperty]))
-      .style("fill", d => colour(d[cProperty]))
-      .attr("item-id", d => d.itemId);
-
-    points.exit().remove();
-
-    const line$1 = line()
-      .x(d => xscale(d[xProperty]))
-      .y(d => yscale(d[yProperty]));
-
-    if (layout.groupBy !== undefined) {
-      const keys = layout.groupBy.map(v => (d => d[v]));
-      const group$1 = group(pointData, ...keys);
-      const joiningLines = getLines(group$1);
-      const sortedJoiningLines = layout.orderBy !== undefined
-        ? joiningLines.map(d => sort(d, d => d[layout.orderBy]))
-        : joiningLines.map(d => sort(d, d => d[xProperty]));
-      plotArea.selectAll(".joining-line").remove();
-      const lines = plotArea.selectAll(".joining-lines").data(sortedJoiningLines);
-
-      lines.enter()
-        .append("path")
-        .attr("class", "joining-line")
-        .attr("d", d => line$1(d))
-        .style("stroke", "#848484")
-        .style("fill", "none")
-        .style("stroke-width", "2.5px")
-        .attr("clip-path", `url(#${clipId})`)
-        .lower();
-    }
-
-    const xAxis = axisBottom(xscale);
-    xAxis.ticks(layout.xTickNumber);
-    if (layout.xTickFormat) { xAxis.tickFormat(format(layout.xTickFormat)); }
-
-    const yAxis = axisLeft(yscale);
-    yAxis.ticks(layout.yTickNumber);
-    if (layout.yTickFormat) { yAxis.tickFormat(format(layout.yTickFormat)); }
-
-    let gX = plotArea.select(".axis-x");
-    if (gX.empty()) {
-      gX = plotArea.append("g")
-        .attr("transform", `translate(0,${height})`)
-        .attr("class", "axis-x")
-        .call(xAxis);
-      gX.append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", width)
-        .attr("y", margin.bottom - 2)
-        .attr("text-anchor", "end")
-        .text(xProperty);
-    } else {
-      gX.attr("transform", `translate(0,${height})`);
-      gX.call(xAxis);
-      gX.select(".x-axis-text").attr("x", width);
-    }
-
-    let gY = plotArea.select(".axis-y");
-    if (gY.empty()) {
-      gY = plotArea.append("g")
-        .attr("class", "axis-y")
-        .call(yAxis);
-      gY.append("text")
-        .attr("fill", "#000")
-        .attr("transform", "rotate(-90)")
-        .attr("x", 0)
-        .attr("y", -margin.left + 15)
-        .attr("text-anchor", "end")
-        .text(yProperty);
-    } else {
-      gY.call(yAxis);
-    }
-
-    const zoomed = (event) => {
-      const t = event.transform;
-      xscale.domain(t.rescaleX(xscale0).domain());
-      yscale.domain(t.rescaleY(yscale0).domain());
-      gX.call(xAxis);
-      gY.call(yAxis);
-      plotArea.selectAll(".point")
-        .attr("cx", d => xscale(d[xProperty]))
-        .attr("cy", d => yscale(d[yProperty]));
-      plotArea.selectAll(".joining-line").attr("d", d => line$1(d));
-    };
-
-    const tipOn = (event, d) => {
-      plotArea.selectAll(".point").style("opacity", 0.2);
-      const target = select$1(event.target);
-      target
-        .style("opacity", 1.0)
-        .attr("r", 7);
-
-      let toolTipText, xVal, yVal;
-      xVal = layout.toolTipXFormat === undefined ? d[xProperty] : format(layout.toolTipXFormat)(d[xProperty]);
-      yVal = layout.toolTipYFormat === undefined ? d[yProperty] : format(layout.toolTipYFormat)(d[yProperty]);
-      const valsText = `${xProperty}=${xVal}, ${yProperty}=${yVal}`;
-
-      if (layout.toolTipProperties === undefined) {
-        toolTipText = `${d.label}: ${valsText}`;
-      } else {
-        const props = layout.toolTipProperties.map(prop => d[prop]);
-        toolTipText = props.join("; ");
-        toolTipText += `: ${valsText}`;
-      }
-
-      const container = select$1(`#${this.id}`);
-      container.select(".tool-tip")
-        .style("opacity", 1.0)
-        .html(`<span>${toolTipText}</span>`)
-        .style("left", target.attr("cx") + "px")
-        .style("top", target.attr("cy") - 30 + "px");
-
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [d.itemId] };
-      }
-    };
-
-    const tipOff = (event) => {
-      plotArea.selectAll(".point").style("opacity", opacity);
-      select$1(event.target).attr("r", 5);
-      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
-
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [] };
-      }
-    };
-
-    function getLines(map) {
-      let lines = [];
-      map.forEach(d => {
-        if (d instanceof Map) {
-          lines = [...lines, ...getLines(d)];
-        } else {
-          if (d.length > 1) {
-            lines.push(d);
-          }
-        }
-      });
-      return lines;
-    }
-  }
-
-  highlightItems() {
-    if (!this.filter) return;
-    const layout = this.layout;
-    const plotArea = this.plotAreaSel;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
-    const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
-    const cProperty = this.data.cProperty;
-    const colour = layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(layout.colourMap);
-    colour.domain(this.filter.categoricalUniqueValues[cProperty]);
-    const points = plotArea.selectAll(".point");
-
-    if (!highlightItemIds || highlightItemIds.length === 0) {
-      points
-        .style("opacity", opacity)
-        .style("stroke-width", "0px")
-        .style("fill", d => colour(d[cProperty]));
-    } else {
-      points
-        .style("opacity", 0.2)
-        .style("fill", "#d3d3d3")
-        .style("stroke-width", "0px");
-      highlightItemIds.forEach((itemId) => {
-        points.filter(d => d.itemId == itemId)
-          .style("fill", d => colour(d[cProperty]))
-          .style("opacity", opacity)
-          .style("stroke", "red")
-          .style("stroke-width", "2px")
-          .raise();
-      });
-    }
-  }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-}
-
-class MetaDataBarChart extends SvgPlotBase {
-  constructor(options = {}) {
-    options.layout = options.layout || {};
-    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
-    options.layout.highlightItems = options.layout.highlightItems ?? true;
-    super(options);
-    this.componentType = options.componentType || "MetaDataBarChart";
-    this.filter = null;
-    this.dimId = null;
-  }
-
-  initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
-    if (!this.filter) return;
-
-    this.dimId = this.filter.categoricalProperties.indexOf(this.data.property);
-
-    const filterObsId = this.filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-    this.subscriptions.push({ observable: this.filter.itemIdsInFilter, id: filterObsId });
-    if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      const highlightObsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-      this.subscriptions.push({ observable: this.filter.highlightItemIds, id: highlightObsId });
-    }
-  }
-
-  async doUpdate() {
-    if (!this.filter) return;
-    const plotArea = this.plotAreaSel;
-    const layout = this.layout;
-    const margin = layout.margin;
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
-      plotArea.selectAll("*").remove();
-      return;
-    }
-
-    const property = this.data.property;
-    const dimId = this.dimId;
-    const dim = this.filter.categoricalDims[dimId];
-    const group = dim.group();
-    let items = group.all();
-    const selected = this.filter.categoricalFilterSelected[dimId];
-
-    const removeZeroBar = layout.removeZeroBar ?? false;
-    if (removeZeroBar) {
-      items = items.filter((item) => item.value > 0);
-    }
-
-    const x = linear$1().range([0, width]).domain([0, max$1(items, (v) => v.value) || 0]);
-
-    const y = band()
-      .range([0, height])
-      .domain(items.map((d) => d.key))
-      .padding([0.2])
-      .align([0.5]);
-
-    let colour;
-    if (!layout.colourByProperty) {
-      if (!layout.colour) {
-        colour = ordinal(["cornflowerblue"]);
-      } else {
-        colour = ordinal([layout.colour]);
-      }
-    } else {
-      if (!layout.colourMap) {
-        colour = ordinal(Tableau10);
-      } else {
-        colour = ordinal(layout.colourMap);
-      }
-    }
-    colour.domain(this.filter.categoricalUniqueValues[property]);
-
-    const bars = plotArea.selectAll("rect").data(items, (v) => v.key);
-
-    const barsEnter = bars
-      .enter()
-      .append("rect")
-      .on("click", (event, selectedItem) => {
-        this.filter.requestSetCategoricalFilter.state = { dimId, value: selectedItem.key, brushing: false };
-      })
-      .attr("height", y.bandwidth())
-      .attr("y", (v) => y(v.key))
-      .style("fill", (v) => colour(v.key))
-      .style("cursor", "pointer");
-
-    barsEnter.merge(bars)
-      .attr("width", (v) => x(v.value))
-      .attr("y", (v) => y(v.key))
-      .attr("height", y.bandwidth())
-      .attr("opacity", (v) => {
-        if (!selected || selected.length === 0) {
-          return 1;
-        }
-        return selected.indexOf(v.key) === -1 ? 0.2 : 1;
-      });
-
-    bars.exit().remove();
-
-    const xAxis = axisBottom(x);
-    if (layout.xTickNumber !== undefined) xAxis.ticks(layout.xTickNumber);
-    if (layout.xTickFormat !== undefined) xAxis.tickFormat(format(layout.xTickFormat));
-
-    let gX = plotArea.select(".x-axis");
-    if (gX.empty()) {
-      let axisLabel = "Number of Items";
-      plotArea
-        .append("g")
-        .attr("transform", `translate(0, ${height})`)
-        .attr("class", "x-axis")
-        .call(xAxis)
-        .append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", width)
-        .attr("y", margin.bottom - 2)
-        .attr("text-anchor", "end")
-        .text(axisLabel);
-    } else {
-      gX.attr("transform", `translate(0, ${height})`).call(xAxis);
-      gX.select(".x-axis-text").attr("x", width);
-    }
-
-    let yAxis = plotArea.select(".y-axis");
-    if (yAxis.empty()) {
-      plotArea.append("g").attr("class", "y-axis").call(axisLeft(y).tickValues([]));
-    } else {
-      yAxis.call(axisLeft(y).tickValues([]));
-    }
-
-    const keyLabels = plotArea.selectAll(".key-label").data(items, (v) => v.key);
-
-    keyLabels
-      .enter()
-      .append("text")
-      .attr("class", "key-label")
-      .attr("x", 0)
-      .attr("y", (v) => y(v.key) + 0.5 * y.bandwidth())
-      .attr("dx", 5)
-      .attr("dy", ".35em")
-      .attr("text-anchor", "start")
-      .text((v) => v.key);
-
-    keyLabels.attr("y", (v) => y(v.key) + 0.5 * y.bandwidth()).text((v) => v.key);
-
-    keyLabels.exit().remove();
-  }
-
-  highlightItems() {
-    if (!this.filter) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
-    const plotArea = this.plotAreaSel;
-    const bars = plotArea.selectAll("rect");
-    const property = this.data.property;
-    const dim = this.filter.categoricalDims[this.dimId];
-
-    if (!highlightItemIds || highlightItemIds.length === 0) {
-      bars.style("stroke-width", "0px");
-      return;
-    }
-
-    bars.style("stroke-width", "0px").style("stroke", "red");
-    highlightItemIds.forEach((itemId) => {
-      const record = dim.top(Infinity).find((d) => d.itemId === itemId);
-      const keyNow = record ? record[property] : undefined;
-      bars
-        .filter((d) => d.key === keyNow)
-        .style("stroke-width", "4px");
-    });
-  }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-}
-
-/**
- * [Simple linear regression](http://en.wikipedia.org/wiki/Simple_linear_regression)
- * is a simple way to find a fitted line
- * between a set of coordinates. This algorithm finds the slope and y-intercept of a regression line
- * using the least sum of squares.
- *
- * @param {Array<Array<number>>} data an array of two-element of arrays,
- * like `[[0, 1], [2, 3]]`
- * @returns {Object} object containing slope and intersect of regression line
- * @example
- * linearRegression([[0, 0], [1, 1]]); // => { m: 1, b: 0 }
- */
-
-/**
- * Our default sum is the [Kahan-Babuska algorithm](https://pdfs.semanticscholar.org/1760/7d467cda1d0277ad272deb2113533131dc09.pdf).
- * This method is an improvement over the classical
- * [Kahan summation algorithm](https://en.wikipedia.org/wiki/Kahan_summation_algorithm).
- * It aims at computing the sum of a list of numbers while correcting for
- * floating-point errors. Traditionally, sums are calculated as many
- * successive additions, each one with its own floating-point roundoff. These
- * losses in precision add up as the number of numbers increases. This alternative
- * algorithm is more accurate than the simple way of calculating sums by simple
- * addition.
- *
- * This runs in `O(n)`, linear time, with respect to the length of the array.
- *
- * @param {Array<number>} x input
- * @return {number} sum of all input numbers
- * @example
- * sum([1, 2, 3]); // => 6
- */
-function sum(x) {
-    // If the array is empty, we needn't bother computing its sum
-    if (x.length === 0) {
-        return 0;
-    }
-
-    // Initializing the sum as the first number in the array
-    var sum = x[0];
-
-    // Keeping track of the floating-point error correction
-    var correction = 0;
-
-    var transition;
-
-    if (typeof sum !== "number") {
-        return NaN;
-    }
-
-    for (var i = 1; i < x.length; i++) {
-        if (typeof x[i] !== "number") {
-            return NaN;
-        }
-        transition = sum + x[i];
-
-        // Here we need to update the correction in a different fashion
-        // if the new absolute value is greater than the absolute sum
-        if (Math.abs(sum) >= Math.abs(x[i])) {
-            correction += sum - transition + x[i];
-        } else {
-            correction += x[i] - transition + sum;
-        }
-
-        sum = transition;
-    }
-
-    // Returning the corrected sum
-    return sum + correction;
-}
-
-/**
- * The mean, _also known as average_,
- * is the sum of all values over the number of values.
- * This is a [measure of central tendency](https://en.wikipedia.org/wiki/Central_tendency):
- * a method of finding a typical or central value of a set of numbers.
- *
- * This runs in `O(n)`, linear time, with respect to the length of the array.
- *
- * @param {Array<number>} x sample of one or more data points
- * @throws {Error} if the length of x is less than one
- * @returns {number} mean
- * @example
- * mean([0, 10]); // => 5
- */
-function mean(x) {
-    if (x.length === 0) {
-        throw new Error("mean requires at least one data point");
-    }
-
-    return sum(x) / x.length;
-}
-
-/**
- * The sum of deviations to the Nth power.
- * When n=2 it's the sum of squared deviations.
- * When n=3 it's the sum of cubed deviations.
- *
- * @param {Array<number>} x
- * @param {number} n power
- * @returns {number} sum of nth power deviations
- *
- * @example
- * var input = [1, 2, 3];
- * // since the variance of a set is the mean squared
- * // deviations, we can calculate that with sumNthPowerDeviations:
- * sumNthPowerDeviations(input, 2) / input.length;
- */
-function sumNthPowerDeviations(x, n) {
-    var meanValue = mean(x);
-    var sum = 0;
-    var tempValue;
-    var i;
-
-    // This is an optimization: when n is 2 (we're computing a number squared),
-    // multiplying the number by itself is significantly faster than using
-    // the Math.pow method.
-    if (n === 2) {
-        for (i = 0; i < x.length; i++) {
-            tempValue = x[i] - meanValue;
-            sum += tempValue * tempValue;
-        }
-    } else {
-        for (i = 0; i < x.length; i++) {
-            sum += Math.pow(x[i] - meanValue, n);
-        }
-    }
-
-    return sum;
-}
-
-/**
- * [Sample covariance](https://en.wikipedia.org/wiki/Sample_mean_and_covariance) of two datasets:
- * how much do the two datasets move together?
- * x and y are two datasets, represented as arrays of numbers.
- *
- * @param {Array<number>} x a sample of two or more data points
- * @param {Array<number>} y a sample of two or more data points
- * @throws {Error} if x and y do not have equal lengths
- * @throws {Error} if x or y have length of one or less
- * @returns {number} sample covariance
- * @example
- * sampleCovariance([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1]); // => -3.5
- */
-function sampleCovariance(x, y) {
-    // The two datasets must have the same length which must be more than 1
-    if (x.length !== y.length) {
-        throw new Error("sampleCovariance requires samples with equal lengths");
-    }
-
-    if (x.length < 2) {
-        throw new Error(
-            "sampleCovariance requires at least two data points in each sample"
-        );
-    }
-
-    // determine the mean of each dataset so that we can judge each
-    // value of the dataset fairly as the difference from the mean. this
-    // way, if one dataset is [1, 2, 3] and [2, 3, 4], their covariance
-    // does not suffer because of the difference in absolute values
-    var xmean = mean(x);
-    var ymean = mean(y);
-    var sum = 0;
-
-    // for each pair of values, the covariance increases when their
-    // difference from the mean is associated - if both are well above
-    // or if both are well below
-    // the mean, the covariance increases significantly.
-    for (var i = 0; i < x.length; i++) {
-        sum += (x[i] - xmean) * (y[i] - ymean);
-    }
-
-    // this is Bessels' Correction: an adjustment made to sample statistics
-    // that allows for the reduced degree of freedom entailed in calculating
-    // values from samples rather than complete populations.
-    var besselsCorrection = x.length - 1;
-
-    // the covariance is weighted by the length of the datasets.
-    return sum / besselsCorrection;
-}
-
-/**
- * The [sample variance](https://en.wikipedia.org/wiki/Variance#Sample_variance)
- * is the sum of squared deviations from the mean. The sample variance
- * is distinguished from the variance by the usage of [Bessel's Correction](https://en.wikipedia.org/wiki/Bessel's_correction):
- * instead of dividing the sum of squared deviations by the length of the input,
- * it is divided by the length minus one. This corrects the bias in estimating
- * a value from a set that you don't know if full.
- *
- * References:
- * * [Wolfram MathWorld on Sample Variance](http://mathworld.wolfram.com/SampleVariance.html)
- *
- * @param {Array<number>} x a sample of two or more data points
- * @throws {Error} if the length of x is less than 2
- * @return {number} sample variance
- * @example
- * sampleVariance([1, 2, 3, 4, 5]); // => 2.5
- */
-function sampleVariance(x) {
-    if (x.length < 2) {
-        throw new Error("sampleVariance requires at least two data points");
-    }
-
-    var sumSquaredDeviationsValue = sumNthPowerDeviations(x, 2);
-
-    // this is Bessels' Correction: an adjustment made to sample statistics
-    // that allows for the reduced degree of freedom entailed in calculating
-    // values from samples rather than complete populations.
-    var besselsCorrection = x.length - 1;
-
-    // Find the mean value of that list
-    return sumSquaredDeviationsValue / besselsCorrection;
-}
-
-/**
- * The [sample standard deviation](http://en.wikipedia.org/wiki/Standard_deviation#Sample_standard_deviation)
- * is the square root of the sample variance.
- *
- * @param {Array<number>} x input array
- * @returns {number} sample standard deviation
- * @example
- * sampleStandardDeviation([2, 4, 4, 4, 5, 5, 7, 9]).toFixed(2);
- * // => '2.14'
- */
-function sampleStandardDeviation(x) {
-    var sampleVarianceX = sampleVariance(x);
-    return Math.sqrt(sampleVarianceX);
-}
-
-/**
- * The [correlation](http://en.wikipedia.org/wiki/Correlation_and_dependence) is
- * a measure of how correlated two datasets are, between -1 and 1
- *
- * @param {Array<number>} x first input
- * @param {Array<number>} y second input
- * @returns {number} sample correlation
- * @example
- * sampleCorrelation([1, 2, 3, 4, 5, 6], [2, 2, 3, 4, 5, 60]).toFixed(2);
- * // => '0.69'
- */
-function sampleCorrelation(x, y) {
-    var cov = sampleCovariance(x, y);
-    var xstd = sampleStandardDeviation(x);
-    var ystd = sampleStandardDeviation(y);
-
-    return cov / xstd / ystd;
-}
-
-/**
- * The [rank correlation](https://en.wikipedia.org/wiki/Rank_correlation) is
- * a measure of the strength of monotonic relationship between two arrays
- *
- * @param {Array<number>} x first input
- * @param {Array<number>} y second input
- * @returns {number} sample rank correlation
- */
-function sampleRankCorrelation(x, y) {
-    var xIndexes = x
-        .map(function (value, index) { return [value, index]; })
-        .sort(function (a, b) { return a[0] - b[0]; })
-        .map(function (pair) { return pair[1]; });
-    var yIndexes = y
-        .map(function (value, index) { return [value, index]; })
-        .sort(function (a, b) { return a[0] - b[0]; })
-        .map(function (pair) { return pair[1]; });
-
-    // At this step, we have an array of indexes
-    // that map from sorted numbers to their original indexes. We reverse
-    // that so that it is an array of the sorted destination index.
-    var xRanks = Array(xIndexes.length);
-    var yRanks = Array(xIndexes.length);
-    for (var i = 0; i < xIndexes.length; i++) {
-        xRanks[xIndexes[i]] = i;
-        yRanks[yIndexes[i]] = i;
-    }
-
-    return sampleCorrelation(xRanks, yRanks);
-}
-
-class MetaDataRankCorrBarChart extends SvgPlotBase {
-  constructor(options = {}) {
-    options.layout = options.layout || {};
-    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
-    super(options);
-    this.componentType = options.componentType || "MetaDataRankCorrBarChart";
-    this.filter = null;
-    this.dimId = null;
-  }
-
-  initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
-    if (!this.filter) return;
-    this.dimId = this.filter.continuousProperties.indexOf(this.data.outputProperty);
-    const filterObsId = this.filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-    this.subscriptions.push({ observable: this.filter.itemIdsInFilter, id: filterObsId });
-  }
-
-  async doUpdate() {
-    if (!this.filter) return;
-    const plotArea = this.plotAreaSel;
-    const layout = this.layout;
-    const margin = layout.margin;
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
-      plotArea.selectAll("*").remove();
-      return;
-    }
-
-    const dim = this.filter.continuousDims[this.dimId];
-    const pointData = dim.top(Infinity);
-    const inputProperties = this.data.inputProperties || [];
-    const outputPropertyName = this.data.outputProperty;
-    const outputValues = pointData.map((d) => d[outputPropertyName]);
-
-    let rankCorrelation = inputProperties.map((name) => ({
-      name,
-      rankCorr: sampleRankCorrelation(pointData.map((t) => t[name]), outputValues),
-    }));
-    rankCorrelation = rankCorrelation.sort((a, b) => ascending$2(Math.abs(a.rankCorr), Math.abs(b.rankCorr)));
-
-    const removeZeroBar = layout.removeZeroBar ?? false;
-    if (removeZeroBar) {
-      rankCorrelation = rankCorrelation.filter((item) => Math.abs(item.rankCorr) > 0);
-    }
-
-    const x = linear$1().range([0, width]).domain([-1, 1]);
-    const y = band()
-      .range([0, height])
-      .domain(rankCorrelation.map((d) => d.name))
-      .padding([0.2])
-      .align([0.5]);
-
-    const colour = layout.colourMap === undefined ? ordinal().range(["cornflowerblue"]) : ordinal(layout.colourMap);
-    colour.domain(inputProperties);
-
-    const bars = plotArea.selectAll("rect").data(rankCorrelation, (d) => d.name);
-
-    bars
-      .enter()
-      .append("rect")
-      .attr("height", y.bandwidth())
-      .attr("y", (d) => y(d.name))
-      .attr("x", (d) => x(Math.min(d.rankCorr, 0)))
-      .style("fill", (d) => colour(d.name))
-      .merge(bars)
-      .attr("x", (d) => x(Math.min(d.rankCorr, 0)))
-      .attr("width", (d) => Math.abs(x(d.rankCorr) - x(0)))
-      .attr("y", (d) => y(d.name))
-      .attr("height", y.bandwidth());
-
-    bars.exit().remove();
-
-    let xAxis = plotArea.select(".x-axis");
-    if (xAxis.empty()) {
-      plotArea
-        .append("g")
-        .attr("transform", `translate(0,${height})`)
-        .attr("class", "x-axis")
-        .call(axisBottom(x))
-        .append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", width)
-        .attr("y", margin.bottom - 2)
-        .attr("text-anchor", "end")
-        .text("Rank correlation");
-    } else {
-      xAxis.attr("transform", `translate(0,${height})`).call(axisBottom(x));
-      xAxis.select(".x-axis-text").attr("x", width);
-    }
-
-    let yAxis = plotArea.select(".y-axis");
-    if (yAxis.empty()) {
-      plotArea
-        .append("g")
-        .attr("class", "y-axis")
-        .attr("transform", `translate(${x(0)},0)`)
-        .call(axisLeft(y).tickValues([]));
-    } else {
-      yAxis.attr("transform", `translate(${x(0)},0)`).call(axisLeft(y).tickValues([]));
-    }
-
-    const keyLabels = plotArea.selectAll(".keyLabel").data(rankCorrelation, (d) => d.name);
-
-    keyLabels
-      .enter()
-      .append("text")
-      .attr("class", "keyLabel")
-      .attr("x", 0)
-      .attr("y", (d) => y(d.name) + 0.5 * y.bandwidth())
-      .attr("dx", 5)
-      .attr("dy", ".35em")
-      .attr("text-anchor", "start")
-      .attr("font-size", "0.8em")
-      .text((d) => d.name);
-
-    keyLabels.attr("y", (d) => y(d.name) + 0.5 * y.bandwidth()).text((d) => d.name);
-
-    keyLabels.exit().remove();
-  }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-}
-
-class Box extends Box$1 {
-    constructor(options) {
-        if (!options) { options={}; }
-        options.boxesSharedStateKeys = ["boxId", "itemId"];
-        super(options);
-        const requestFetchDataByItemIds = new Observable({flag: false, state: {}});
-        requestFetchDataByItemIds.subscribe( this.fetchDataByItemIds.bind(this) );   
-        const requestFetchDataByFilter = new Observable({flag: false, state: {}});
-        requestFetchDataByFilter.subscribe( this.fetchDataByFilter.bind(this) );
-        const requestAddFilterPlot = new Observable({flag: false, state: {}});
-        requestAddFilterPlot.subscribe( this.addFilterPlot.bind(this) );
-        const requestRemovePlot = new Observable({flag: false, state: {}});
-        requestRemovePlot.subscribe( this.removePlot.bind(this));
-
-        this.sharedState = {
-            ...this.sharedState,
-            state: {
-                boxes: []
-            },
-            services: {},
-            events: {
-                data: {
-                    fetchByItemIds: requestFetchDataByItemIds,
-                    fetchByFilter: requestFetchDataByFilter
-                },
-                plots: {
-                    addFilterPlot: requestAddFilterPlot,
-                    removePlot: requestRemovePlot
-                }
-            }
-        };
-
-        this.locationForChildBoxes = options.locationForChildBoxes || "component-plot-area";
-    }
-
-    make() {
-        super.make();
-        const boxDiv = select$1(`#${this.id}`);
-        boxDiv.on("click", (event)=>{
-            event.stopPropagation();});
-    }
-
-    fetchDataByItemIds(data) {
-        //console.log("fetchDataByItemIds");
-        const itemIds = data.itemIds;
-        //console.log(itemIds);
-        this.boxes.forEach( box => {
-            const plot = box.component;
-            //console.log(plot);
-            if (plot.ctrl) {
-                const fetchData = plot.ctrl.fetchData;
-                fetchData.itemIds = itemIds;
-                fetchData.getItemIdsFromFilter = false;
-                fetchData.fetchDataNow = true;
-                plot.refreshItemIds({itemIds:itemIds, brushing:false});
-            } else if (plot.fetchData) {
-                if (plot.fetchData.urlTemplate) {
-                    plot.fetchData.getItemIdsFromFilter = false;
-                    plot.handleFilterChange({itemIds:itemIds, brushing:false, noFilter:true});
-                }
-            }
-        });
-        //this.updateDescendants();
-    }
-
-    fetchDataByFilter(data) {
-        //console.log("fetchDataByFilter");
-        const filterId = data.filterId;
-        const filter = this.sharedStateByAncestorId["context"].filters.find( f => f.id == filterId );
-        const itemIds = filter.itemIdsInFilter.state.itemIds;
-        this.boxes.forEach( box => {
-            const plot = box.component;
-            //console.log(plot);
-            if (plot.ctrl) {
-                const fetchData = plot.ctrl.fetchData;
-                fetchData.itemIds = itemIds;
-                fetchData.getItemIdsFromFilter = true;
-                fetchData.fetchDataNow = true;
-                plot.refreshItemIds({itemIds:itemIds, brushing:false});
-            } else if (plot.fetchData) {
-                if (plot.fetchData.urlTemplate) {
-                    plot.fetchData.getItemIdsFromFilter = true;
-                    plot.handleFilterChange({itemIds:itemIds, brushing:false});
-                }
-            }
-        });
-    }
-
-    addFilterPlot(data) {
-        //console.log(data);
-        const plotType = data.plotType;
-        const filterId = data.filterId;
-        const dataProperties = data.dataProperties;
-        if (plotType == "Histogram") {
-            const title = dataProperties.property;
-            const box = new Box({x:0,y:0, width:250, height:200, component: new MetaDataHistogram({data:{filterId, ...dataProperties}, layout:{title,icons:["remove"]}  })});
-            this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
-        }
-        if (plotType == "Scatter plot") {
-            const title = dataProperties.yProperty;
-            const box = new Box({x:0,y:0, width:250, height:200, component: new MetaDataScatter({data:{filterId, ...dataProperties}, layout:{title,icons:["remove"]}  })});
-            this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
-        }
-        if (plotType == "Bar chart") {
-            const title = dataProperties.property;
-            const box = new Box({x:0,y:0, width:250, height:200, component: new MetaDataBarChart({data:{filterId, ...dataProperties}, layout:{title,icons:["remove"]}  })});
-            //console.log(box);
-            this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
-        }
-        if (plotType == "Rank correlation") {
-            const title = `Correlation for ${dataProperties.outputProperty}`;
-            const box = new Box({x:0,y:0, width:250, height:200, component: new MetaDataRankCorrBarChart({data:{filterId, ...dataProperties}, layout:{title,icons:["remove"]}  })});
-            this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
-        }
-    }
-
-    removePlot(data) {
-        //console.log("removePlot");
-        //console.log(data);
-        const idToRemove = data.id;
-        this.updateBoxes({boxesToAdd:[], boxesToRemove:[idToRemove]});
-    }
-
-    customOnUpdateEnd() {
-        const requestWebGLRender = this.sharedStateByAncestorId[this.boardId].requestWebGLRender;
-        requestWebGLRender.state = true;
-    }
-    
-
 }
 
 /**
@@ -111403,6 +109831,7 @@ class WebGLPlotBase extends Plot {
     this.addPlotAreaDiv();
     this.initOverlaySvg();
     this.setLasts();
+    this.captureBoxSharedState();
     this.initBindings();
     this.update();
   }
@@ -111513,10 +109942,11 @@ class WebGLPlotBase extends Plot {
     }
 
     const canvasRect = this.renderer.domElement.getBoundingClientRect();
-    const x = rect.left - canvasRect.left;
-    const y = canvasRect.bottom - rect.bottom;
-    const w = rect.right - rect.left;
-    const h = rect.bottom - rect.top;
+    const pixelRatio = this.renderer.getPixelRatio ? this.renderer.getPixelRatio() : window.devicePixelRatio || 1;
+    const x = (rect.left - canvasRect.left) * pixelRatio;
+    const y = (canvasRect.bottom - rect.bottom) * pixelRatio;
+    const w = (rect.right - rect.left) * pixelRatio;
+    const h = (rect.bottom - rect.top) * pixelRatio;
 
     if (this.layout?.useStencil !== false) {
       this.refreshStencilRects(plotRect);
@@ -113058,13 +111488,14 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   initBindings() {
+    super.initBindings();
+
     const filterId = this.layout.filterId;
     if (filterId && this.contextState?.filters) {
       this.filter = this.contextState.filters.find((f) => f.id === filterId);
       this.filterId = filterId;
       if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        const obsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-        this.subscriptions.push({ observable: this.filter.highlightItemIds, id: obsId });
+        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
       }
     }
 
@@ -113077,8 +111508,7 @@ class TriMesh3D extends WebGLPlotBase {
         requestCreateDimension.state = { name, value: cut.value ?? null };
         const dim = dimensions.find((d) => d.name === name);
         if (dim) {
-          const obsId = dim.subscribe((data) => this.onCutDimensionChange(name, data));
-          this.subscriptions.push({ observable: dim, id: obsId });
+          this.subscribe(dim, (data) => this.onCutDimensionChange(name, data));
         }
       });
     }
@@ -113090,11 +111520,12 @@ class TriMesh3D extends WebGLPlotBase {
       const requestCreateDimension = this.contextEvents?.dimensions?.create;
       const dimensions = this.contextState?.dimensions;
       dimNames.forEach((dimName) => {
-        requestCreateDimension?.(requestCreateDimension.state = { name: dimName, value: null });
+        if (requestCreateDimension) {
+          requestCreateDimension.state = { name: dimName, value: null };
+        }
         const dim = dimensions?.find((d) => d.name === dimName);
         if (dim) {
-          const obsId = dim.subscribe((data) => this.handleDimensionChange(dimName, data));
-          this.subscriptions.push({ observable: dim, id: obsId });
+          this.subscribe(dim, (data) => this.handleDimensionChange(dimName, data));
         }
       });
     }
@@ -113122,7 +111553,7 @@ class TriMesh3D extends WebGLPlotBase {
 
   ensureControls() {
     if (this.controls) return;
-    const dom = this.contextServices.renderer?.domElement;
+    const dom = this.plotAreaSel?.node?.();
     if (!dom) return;
     this.controls = new OrbitControls(this.camera, dom);
     this.controls.enableDamping = true;
@@ -113177,6 +111608,10 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   prepareColorScale() {
+    if (this.textureLUT) {
+      this.textureLUT.dispose();
+      this.textureLUT = null;
+    }
     const layout = this.layout;
     const vScale = layout.vScale ?? [0, 1];
     this.vScale = vScale;
@@ -113321,10 +111756,24 @@ class TriMesh3D extends WebGLPlotBase {
     const vertices = new Float32Array(buffer, verticesOffset, nVerts * 3);
     const indices = new Uint32Array(buffer, indicesOffset, nTris * 3);
     const valuesArr = new Float32Array(buffer, values[0].offset, nVerts);
-    const uvs = new Float32Array(
-      Array.from(valuesArr).map((d) => [(d - vScale[0]) / (vScale[1] - vScale[0]), 0.5]).flat()
-    );
+    const uvs = new Float32Array(nVerts * 2);
+    const denom = vScale[1] - vScale[0] || 1;
+    for (let i = 0; i < nVerts; i++) {
+      const t = (valuesArr[i] - vScale[0]) / denom;
+      const idx = i * 2;
+      uvs[idx] = t;
+      uvs[idx + 1] = 0.5;
+    }
     return { vertices, indices, values: valuesArr, uvs, nVerts, nTris };
+  }
+
+  remove() {
+    this.clearMeshes();
+    this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    this.controls?.dispose?.();
+    this.textureLUT?.dispose?.();
+    this.textureLUT = null;
+    super.remove();
   }
 
   addAxes() {
@@ -118401,12 +116850,6 @@ function addPrimitiveAttributes( geometry, primitiveDef, parser ) {
 
 	}
 
-	if ( ColorManagement.workingColorSpace !== LinearSRGBColorSpace && 'COLOR_0' in attributes ) {
-
-		console.warn( `THREE.GLTFLoader: Converting vertex colors from "srgb-linear" to "${ColorManagement.workingColorSpace}" not supported.` );
-
-	}
-
 	assignExtrasToUserData( geometry, primitiveDef );
 
 	computeBounds( geometry, primitiveDef, parser );
@@ -118460,7 +116903,7 @@ class GLTFViewer extends WebGLPlotBase {
 
   ensureControls() {
     if (this.controls) return;
-    const dom = this.contextServices.renderer?.domElement;
+    const dom = this.plotAreaSel?.node?.();
     if (!dom) return;
 
     this.controls = new OrbitControls(this.camera, dom);
@@ -118591,6 +117034,29 @@ class GLTFViewer extends WebGLPlotBase {
       }
     });
   }
+
+  remove() {
+    this.clearModel();
+    this.controls?.dispose?.();
+    this.controls = null;
+    this.camera = null;
+    this.scene = null;
+    super.remove();
+  }
+}
+
+// Base for SVG/D3 plots in the v3.1 architecture. Unused until wiring is added.
+class SvgPlotBase extends Plot {
+  createPlotArea() {
+    this.addPlotAreaSvg();
+    if (this.layout.enableTips === false) return;
+    const container = select$1(`#${this.id}`);
+    container.select(".tool-tip").remove();
+    container
+      .append("div")
+      .attr("class", "tool-tip")
+      .style("opacity", 0);
+  }
 }
 
 class LineSeries extends SvgPlotBase {
@@ -118617,16 +117083,14 @@ class LineSeries extends SvgPlotBase {
       const filterId = this.layout.filterId;
       this.filter = this.contextState?.filters?.find(f => f.id === filterId);
       if (this.filter?.highlightItemIds) {
-        const obsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-        this.subscriptions.push({ observable: this.filter.highlightItemIds, id: obsId });
+        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
       }
     }
 
     if (this.fetchData?.urlTemplate && this.fetchData.filterId) {
       const filter = this.contextState?.filters?.find(fl => fl.id === this.fetchData.filterId);
       if (filter?.itemIdsInFilter) {
-        const obsId = filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-        this.subscriptions.push({ observable: filter.itemIdsInFilter, id: obsId });
+        this.subscribe(filter.itemIdsInFilter, this.handleFilterChange);
         if (this.fetchData.getItemIdsFromFilter) {
           this.fetchData.itemIds = filter.itemIdsInFilter.state.itemIds;
         }
@@ -118651,8 +117115,7 @@ class LineSeries extends SvgPlotBase {
         store = (this.contextState?.derivedData || []).find(d => d.name === this.fetchData.derivedDataName);
       }
       if (store?.newData) {
-        const obsId = store.newData.subscribe(this.handleDerivedDataChange.bind(this));
-        this.subscriptions.push({ observable: store.newData, id: obsId });
+        this.subscribe(store.newData, this.handleDerivedDataChange);
       }
     }
 
@@ -118661,11 +117124,12 @@ class LineSeries extends SvgPlotBase {
       const dimensions = this.contextState?.dimensions;
       const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
       dimNames.forEach((dimName) => {
-        requestCreateDimension?.(requestCreateDimension.state = { name: dimName, value: null });
+        if (requestCreateDimension) {
+          requestCreateDimension.state = { name: dimName, value: null };
+        }
         const dim = dimensions?.find((d) => d.name === dimName);
         if (dim) {
-          const obsId = dim.subscribe(this.handleDimensionChange.bind(this));
-          this.subscriptions.push({ observable: dim, id: obsId });
+          this.subscribe(dim, this.handleDimensionChange);
         }
       });
     }
@@ -119096,9 +117560,7 @@ class LineSeries extends SvgPlotBase {
     this.requestUpdate();
   }
 
-  async handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    await this.requestUpdate();
+  handleDerivedDataChange() {
     this.fetchDataNow = true;
     this.requestUpdate();
   }
@@ -119120,18 +117582,19 @@ class LineSeries extends SvgPlotBase {
       }
       const initValue = cut.value || avgValue;
       const dimensionName = cut.dimensionName;
-      requestCreateDimension?.(requestCreateDimension.state = { name: dimensionName, value: initValue });
+      if (requestCreateDimension) {
+        requestCreateDimension.state = { name: dimensionName, value: initValue };
+      }
       const dimension = dimensions?.find(d => d.name == dimensionName);
       const dimValue = dimension?.state?.value ?? initValue;
       cutToAdd.value = dimValue;
       if (dimension) {
-        cutToAdd.dimensionObserverId = dimension.subscribe((data) => {
+        cutToAdd.dimensionObserverId = this.subscribe(dimension, (data) => {
           const c = this.cuts.find(d => d.dimensionName == dimensionName);
           if (!c) return;
           c.value = data.value;
           this.setCutLinePosition(dimensionName);
         });
-        this.subscriptions.push({ observable: dimension, id: cutToAdd.dimensionObserverId });
       }
       this.cuts.push(cutToAdd);
     });
@@ -119296,16 +117759,16 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 
   initBindings() {
+    super.initBindings();
+
     const filterId = this.layout.filterId || this.fetchData?.filterId;
     if (filterId && this.contextState?.filters) {
       this.filter = this.contextState.filters.find((f) => f.id === filterId);
       if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        const obsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-        this.subscriptions.push({ observable: this.filter.highlightItemIds, id: obsId });
+        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
       }
       if (this.filter?.itemIdsInFilter && this.fetchData?.urlTemplate) {
-        const obsId = this.filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-        this.subscriptions.push({ observable: this.filter.itemIdsInFilter, id: obsId });
+        this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
         if (this.fetchData.getItemIdsFromFilter) {
           this.fetchData.itemIds = this.filter.itemIdsInFilter.state.itemIds;
         }
@@ -119320,8 +117783,7 @@ class LineSeriesGL extends WebGLPlotBase {
         store = (this.contextState?.derivedData || []).find((d) => d.name == this.fetchData.derivedDataName);
       }
       if (store?.newData) {
-        const obsId = store.newData.subscribe(this.handleDerivedDataChange.bind(this));
-        this.subscriptions.push({ observable: store.newData, id: obsId });
+        this.subscribe(store.newData, this.handleDerivedDataChange);
       }
     }
 
@@ -119330,11 +117792,12 @@ class LineSeriesGL extends WebGLPlotBase {
       const dimensions = this.contextState?.dimensions;
       const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
       dimNames.forEach((dimName) => {
-        requestCreateDimension?.(requestCreateDimension.state = { name: dimName, value: null });
+        if (requestCreateDimension) {
+          requestCreateDimension.state = { name: dimName, value: null };
+        }
         const dim = dimensions?.find((d) => d.name === dimName);
         if (dim) {
-          const obsId = dim.subscribe(this.handleDimensionChange.bind(this));
-          this.subscriptions.push({ observable: dim, id: obsId });
+          this.subscribe(dim, this.handleDimensionChange);
         }
       });
     }
@@ -119361,7 +117824,7 @@ class LineSeriesGL extends WebGLPlotBase {
 
   ensureControls() {
     if (this.controls) return;
-    const dom = this.contextServices.renderer?.domElement;
+    const dom = this.plotAreaSel?.node?.();
     if (!dom) return;
     this.controls = new OrbitControls(this.camera, dom);
     this.controls.enableDamping = true;
@@ -119606,9 +118069,7 @@ class LineSeriesGL extends WebGLPlotBase {
     this.requestUpdate();
   }
 
-  async handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    await this.requestUpdate();
+  handleDerivedDataChange() {
     this.fetchDataNow = true;
     this.requestUpdate();
   }
@@ -119633,18 +118094,19 @@ class LineSeriesGL extends WebGLPlotBase {
         avgValue = mean$1(this.yRange);
       }
       const initValue = cut.value ?? avgValue;
-      requestCreateDimension?.(requestCreateDimension.state = { name: cut.dimensionName, value: initValue });
+      if (requestCreateDimension) {
+        requestCreateDimension.state = { name: cut.dimensionName, value: initValue };
+      }
       const dimension = dimensions?.find((d) => d.name == cut.dimensionName);
       const dimValue = dimension?.state?.value ?? initValue;
       cutToAdd.value = dimValue;
       if (dimension) {
-        const obsId = dimension.subscribe((data) => {
+        this.subscribe(dimension, (data) => {
           const c = this.cuts.find((d) => d.dimensionName == cut.dimensionName);
           if (!c) return;
           c.value = data.value;
           this.setCutLinePosition(cut.dimensionName);
         });
-        this.subscriptions.push({ observable: dimension, id: obsId });
       }
       this.cuts.push(cutToAdd);
     });
@@ -119709,11 +118171,19 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 
   remove() {
-    this.removeSubscriptions();
     this.clearLines();
     this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    this.controls?.dispose?.();
+    super.remove();
   }
 }
+
+const escapeId = (value) => {
+    if (typeof CSS !== "undefined" && CSS.escape) {
+        return CSS.escape(value);
+    }
+    return String(value).replace(/[^a-zA-Z0-9_-]/g, "_");
+};
 
 class DimensionSliders extends Plot {
 
@@ -119749,7 +118219,7 @@ class DimensionSliders extends Plot {
     }
 
     remove() {
-        this.removeSubscriptions();
+        super.remove();
     }
 
     initSliders() {
@@ -119776,17 +118246,16 @@ class DimensionSliders extends Plot {
             if (requestCreateDimension) {
                 requestCreateDimension.state = {name:dimensionName, value:initValue};
             }
-            const dimension = dimensions?.find( d => d.name == dimensionName );
+            const dimension = dimensions?.find( d => d.name === dimensionName );
             const dimValue = dimension?.state?.value ?? initValue;
             sliderToAdd.value = dimValue;
             if (dimension) {
-                const obsId = dimension.subscribe( (data) => {
-                    const s = this.sliders.find( d => d.dimensionName == dimensionName );
+                this.subscribe(dimension, (data) => {
+                    const s = this.sliders.find( d => d.dimensionName === dimensionName );
                     if (!s) return;
                     s.value = data.value;
                     this.setSliderPosition(dimensionName);
                 });
-                this.subscriptions.push({observable:dimension, id:obsId});
             }
             this.sliders.push(sliderToAdd);
 
@@ -119799,7 +118268,7 @@ class DimensionSliders extends Plot {
 
         const sliderDragStart = (event,dimensionName) => {
             event.stopPropagation();
-            const slider = this.sliders.find( d => d.dimensionName == dimensionName );
+            const slider = this.sliders.find( d => d.dimensionName === dimensionName );
             if (slider) slider.brushing = true;
         };
 
@@ -119807,7 +118276,7 @@ class DimensionSliders extends Plot {
             const parent = select$1(event.target.parentNode);
             const valueElement = parent.select(".dim-slider-value");
             valueElement.text(event.target.value);
-            const slider = this.sliders.find( d => d.dimensionName == dimensionName );
+            const slider = this.sliders.find( d => d.dimensionName === dimensionName );
             const value = +event.target.value;
             const requestSetDimension = this.contextEvents?.dimensions?.set;
             if (requestSetDimension) {
@@ -119816,7 +118285,7 @@ class DimensionSliders extends Plot {
         };
 
         const sliderDragEnd = (event,dimensionName) => {
-            const slider = this.sliders.find( d => d.dimensionName == dimensionName );
+            const slider = this.sliders.find( d => d.dimensionName === dimensionName );
             if (slider) slider.brushing = false;
             const requestSetDimension = this.contextEvents?.dimensions?.set;
             if (requestSetDimension && slider) {
@@ -119829,6 +118298,8 @@ class DimensionSliders extends Plot {
         this.sliders.forEach( slider => {
             if ( slider.sliderAdded ) return;
             const dimensionName = slider.dimensionName;
+            const sliderId = `${dimensionName}-slider`;
+            const safeSliderId = escapeId(sliderId);
             const sliderContainer = slidersContainer.append("div")
                 .attr("class", "dim-slider-container")
                 .style("width","100%")
@@ -119842,7 +118313,7 @@ class DimensionSliders extends Plot {
             sliderContainer.append("input")
                 .attr("class", "dim-slider")
                 .attr("type","range")
-                .attr("id", `${dimensionName}-slider`)
+                .attr("id", safeSliderId)
                 .attr("min", slider.min)
                 .attr("max", slider.max)
                 .attr("value", slider.value)
@@ -119859,17 +118330,1195 @@ class DimensionSliders extends Plot {
                 .style("min-width","50px") ;
 
             slider.sliderAdded = true;
+            slider.sliderId = safeSliderId;
         } );
     }
 
     setSliderPosition(dimensionName) {
-        const slider = this.sliders.find( d => d.dimensionName == dimensionName );
-        const sliderElement = select$1(`#${this.id}`).select(`#${dimensionName}-slider`);
+        const slider = this.sliders.find( d => d.dimensionName === dimensionName );
+        const sliderId = slider?.sliderId || escapeId(`${dimensionName}-slider`);
+        const sliderElement = select$1(`#${this.id}`).select(`#${sliderId}`);
         if (!sliderElement.empty() && slider) {
             sliderElement.node().value = slider.value;
             const parent = sliderElement.node().parentNode;
             select$1(parent).select(".dim-slider-value").text(slider.value);
         }
+    }
+}
+
+class MetaDataBarChart extends SvgPlotBase {
+  constructor(options = {}) {
+    options.layout = options.layout || {};
+    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
+    options.layout.highlightItems = options.layout.highlightItems ?? true;
+    super(options);
+    this.componentType = options.componentType || "MetaDataBarChart";
+    this.filter = null;
+    this.dimId = null;
+  }
+
+  initBindings() {
+    const filterId = this.data?.filterId;
+    this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
+    if (!this.filter) return;
+
+    this.dimId = this.filter.categoricalProperties.indexOf(this.data.property);
+
+    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
+    if (this.layout.highlightItems && this.filter.highlightItemIds) {
+      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
+    }
+  }
+
+  async doUpdate() {
+    if (!this.filter) return;
+    const plotArea = this.plotAreaSel;
+    const layout = this.layout;
+    const margin = layout.margin;
+    const width = this.plotAreaWidth;
+    const height = this.plotAreaHeight;
+    if (width <= 0 || height <= 0) {
+      plotArea.selectAll("*").remove();
+      return;
+    }
+
+    const property = this.data.property;
+    const dimId = this.dimId;
+    const dim = this.filter.categoricalDims[dimId];
+    const group = dim.group();
+    let items = group.all();
+    const selected = this.filter.categoricalFilterSelected[dimId];
+
+    const removeZeroBar = layout.removeZeroBar ?? false;
+    if (removeZeroBar) {
+      items = items.filter((item) => item.value > 0);
+    }
+
+    const x = linear$1().range([0, width]).domain([0, max$1(items, (v) => v.value) || 0]);
+
+    const y = band()
+      .range([0, height])
+      .domain(items.map((d) => d.key))
+      .padding([0.2])
+      .align([0.5]);
+
+    let colour;
+    if (!layout.colourByProperty) {
+      if (!layout.colour) {
+        colour = ordinal(["cornflowerblue"]);
+      } else {
+        colour = ordinal([layout.colour]);
+      }
+    } else {
+      if (!layout.colourMap) {
+        colour = ordinal(Tableau10);
+      } else {
+        colour = ordinal(layout.colourMap);
+      }
+    }
+    colour.domain(this.filter.categoricalUniqueValues[property]);
+
+    const bars = plotArea.selectAll("rect").data(items, (v) => v.key);
+
+    const barsEnter = bars
+      .enter()
+      .append("rect")
+      .on("click", (event, selectedItem) => {
+        this.filter.requestSetCategoricalFilter.state = { dimId, value: selectedItem.key, brushing: false };
+      })
+      .attr("height", y.bandwidth())
+      .attr("y", (v) => y(v.key))
+      .style("fill", (v) => colour(v.key))
+      .style("cursor", "pointer");
+
+    barsEnter.merge(bars)
+      .attr("width", (v) => x(v.value))
+      .attr("y", (v) => y(v.key))
+      .attr("height", y.bandwidth())
+      .attr("opacity", (v) => {
+        if (!selected || selected.length === 0) {
+          return 1;
+        }
+        return selected.indexOf(v.key) === -1 ? 0.2 : 1;
+      });
+
+    bars.exit().remove();
+
+    const xAxis = axisBottom(x);
+    if (layout.xTickNumber !== undefined) xAxis.ticks(layout.xTickNumber);
+    if (layout.xTickFormat !== undefined) xAxis.tickFormat(format(layout.xTickFormat));
+
+    let gX = plotArea.select(".x-axis");
+    if (gX.empty()) {
+      let axisLabel = "Number of Items";
+      plotArea
+        .append("g")
+        .attr("transform", `translate(0, ${height})`)
+        .attr("class", "x-axis")
+        .call(xAxis)
+        .append("text")
+        .attr("class", "x-axis-text")
+        .attr("fill", "#000")
+        .attr("x", width)
+        .attr("y", margin.bottom - 2)
+        .attr("text-anchor", "end")
+        .text(axisLabel);
+    } else {
+      gX.attr("transform", `translate(0, ${height})`).call(xAxis);
+      gX.select(".x-axis-text").attr("x", width);
+    }
+
+    let yAxis = plotArea.select(".y-axis");
+    if (yAxis.empty()) {
+      plotArea.append("g").attr("class", "y-axis").call(axisLeft(y).tickValues([]));
+    } else {
+      yAxis.call(axisLeft(y).tickValues([]));
+    }
+
+    const keyLabels = plotArea.selectAll(".key-label").data(items, (v) => v.key);
+
+    keyLabels
+      .enter()
+      .append("text")
+      .attr("class", "key-label")
+      .attr("x", 0)
+      .attr("y", (v) => y(v.key) + 0.5 * y.bandwidth())
+      .attr("dx", 5)
+      .attr("dy", ".35em")
+      .attr("text-anchor", "start")
+      .text((v) => v.key);
+
+    keyLabels.attr("y", (v) => y(v.key) + 0.5 * y.bandwidth()).text((v) => v.key);
+
+    keyLabels.exit().remove();
+  }
+
+  highlightItems() {
+    if (!this.filter) return;
+    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
+    const plotArea = this.plotAreaSel;
+    const bars = plotArea.selectAll("rect");
+    const property = this.data.property;
+    const dim = this.filter.categoricalDims[this.dimId];
+
+    if (!highlightItemIds || highlightItemIds.length === 0) {
+      bars.style("stroke-width", "0px");
+      return;
+    }
+
+    bars.style("stroke-width", "0px").style("stroke", "red");
+    highlightItemIds.forEach((itemId) => {
+      const record = dim.top(Infinity).find((d) => d.itemId === itemId);
+      const keyNow = record ? record[property] : undefined;
+      bars
+        .filter((d) => d.key === keyNow)
+        .style("stroke-width", "4px");
+    });
+  }
+
+  handleFilterChange() {
+    this.fetchDataNow = true;
+    this.requestUpdate();
+  }
+}
+
+/**
+ * [Simple linear regression](http://en.wikipedia.org/wiki/Simple_linear_regression)
+ * is a simple way to find a fitted line
+ * between a set of coordinates. This algorithm finds the slope and y-intercept of a regression line
+ * using the least sum of squares.
+ *
+ * @param {Array<Array<number>>} data an array of two-element of arrays,
+ * like `[[0, 1], [2, 3]]`
+ * @returns {Object} object containing slope and intersect of regression line
+ * @example
+ * linearRegression([[0, 0], [1, 1]]); // => { m: 1, b: 0 }
+ */
+
+/**
+ * Our default sum is the [Kahan-Babuska algorithm](https://pdfs.semanticscholar.org/1760/7d467cda1d0277ad272deb2113533131dc09.pdf).
+ * This method is an improvement over the classical
+ * [Kahan summation algorithm](https://en.wikipedia.org/wiki/Kahan_summation_algorithm).
+ * It aims at computing the sum of a list of numbers while correcting for
+ * floating-point errors. Traditionally, sums are calculated as many
+ * successive additions, each one with its own floating-point roundoff. These
+ * losses in precision add up as the number of numbers increases. This alternative
+ * algorithm is more accurate than the simple way of calculating sums by simple
+ * addition.
+ *
+ * This runs in `O(n)`, linear time, with respect to the length of the array.
+ *
+ * @param {Array<number>} x input
+ * @return {number} sum of all input numbers
+ * @example
+ * sum([1, 2, 3]); // => 6
+ */
+function sum(x) {
+    // If the array is empty, we needn't bother computing its sum
+    if (x.length === 0) {
+        return 0;
+    }
+
+    // Initializing the sum as the first number in the array
+    var sum = x[0];
+
+    // Keeping track of the floating-point error correction
+    var correction = 0;
+
+    var transition;
+
+    if (typeof sum !== "number") {
+        return NaN;
+    }
+
+    for (var i = 1; i < x.length; i++) {
+        if (typeof x[i] !== "number") {
+            return NaN;
+        }
+        transition = sum + x[i];
+
+        // Here we need to update the correction in a different fashion
+        // if the new absolute value is greater than the absolute sum
+        if (Math.abs(sum) >= Math.abs(x[i])) {
+            correction += sum - transition + x[i];
+        } else {
+            correction += x[i] - transition + sum;
+        }
+
+        sum = transition;
+    }
+
+    // Returning the corrected sum
+    return sum + correction;
+}
+
+/**
+ * The mean, _also known as average_,
+ * is the sum of all values over the number of values.
+ * This is a [measure of central tendency](https://en.wikipedia.org/wiki/Central_tendency):
+ * a method of finding a typical or central value of a set of numbers.
+ *
+ * This runs in `O(n)`, linear time, with respect to the length of the array.
+ *
+ * @param {Array<number>} x sample of one or more data points
+ * @throws {Error} if the length of x is less than one
+ * @returns {number} mean
+ * @example
+ * mean([0, 10]); // => 5
+ */
+function mean(x) {
+    if (x.length === 0) {
+        throw new Error("mean requires at least one data point");
+    }
+
+    return sum(x) / x.length;
+}
+
+/**
+ * The sum of deviations to the Nth power.
+ * When n=2 it's the sum of squared deviations.
+ * When n=3 it's the sum of cubed deviations.
+ *
+ * @param {Array<number>} x
+ * @param {number} n power
+ * @returns {number} sum of nth power deviations
+ *
+ * @example
+ * var input = [1, 2, 3];
+ * // since the variance of a set is the mean squared
+ * // deviations, we can calculate that with sumNthPowerDeviations:
+ * sumNthPowerDeviations(input, 2) / input.length;
+ */
+function sumNthPowerDeviations(x, n) {
+    var meanValue = mean(x);
+    var sum = 0;
+    var tempValue;
+    var i;
+
+    // This is an optimization: when n is 2 (we're computing a number squared),
+    // multiplying the number by itself is significantly faster than using
+    // the Math.pow method.
+    if (n === 2) {
+        for (i = 0; i < x.length; i++) {
+            tempValue = x[i] - meanValue;
+            sum += tempValue * tempValue;
+        }
+    } else {
+        for (i = 0; i < x.length; i++) {
+            sum += Math.pow(x[i] - meanValue, n);
+        }
+    }
+
+    return sum;
+}
+
+/**
+ * [Sample covariance](https://en.wikipedia.org/wiki/Sample_mean_and_covariance) of two datasets:
+ * how much do the two datasets move together?
+ * x and y are two datasets, represented as arrays of numbers.
+ *
+ * @param {Array<number>} x a sample of two or more data points
+ * @param {Array<number>} y a sample of two or more data points
+ * @throws {Error} if x and y do not have equal lengths
+ * @throws {Error} if x or y have length of one or less
+ * @returns {number} sample covariance
+ * @example
+ * sampleCovariance([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1]); // => -3.5
+ */
+function sampleCovariance(x, y) {
+    // The two datasets must have the same length which must be more than 1
+    if (x.length !== y.length) {
+        throw new Error("sampleCovariance requires samples with equal lengths");
+    }
+
+    if (x.length < 2) {
+        throw new Error(
+            "sampleCovariance requires at least two data points in each sample"
+        );
+    }
+
+    // determine the mean of each dataset so that we can judge each
+    // value of the dataset fairly as the difference from the mean. this
+    // way, if one dataset is [1, 2, 3] and [2, 3, 4], their covariance
+    // does not suffer because of the difference in absolute values
+    var xmean = mean(x);
+    var ymean = mean(y);
+    var sum = 0;
+
+    // for each pair of values, the covariance increases when their
+    // difference from the mean is associated - if both are well above
+    // or if both are well below
+    // the mean, the covariance increases significantly.
+    for (var i = 0; i < x.length; i++) {
+        sum += (x[i] - xmean) * (y[i] - ymean);
+    }
+
+    // this is Bessels' Correction: an adjustment made to sample statistics
+    // that allows for the reduced degree of freedom entailed in calculating
+    // values from samples rather than complete populations.
+    var besselsCorrection = x.length - 1;
+
+    // the covariance is weighted by the length of the datasets.
+    return sum / besselsCorrection;
+}
+
+/**
+ * The [sample variance](https://en.wikipedia.org/wiki/Variance#Sample_variance)
+ * is the sum of squared deviations from the mean. The sample variance
+ * is distinguished from the variance by the usage of [Bessel's Correction](https://en.wikipedia.org/wiki/Bessel's_correction):
+ * instead of dividing the sum of squared deviations by the length of the input,
+ * it is divided by the length minus one. This corrects the bias in estimating
+ * a value from a set that you don't know if full.
+ *
+ * References:
+ * * [Wolfram MathWorld on Sample Variance](http://mathworld.wolfram.com/SampleVariance.html)
+ *
+ * @param {Array<number>} x a sample of two or more data points
+ * @throws {Error} if the length of x is less than 2
+ * @return {number} sample variance
+ * @example
+ * sampleVariance([1, 2, 3, 4, 5]); // => 2.5
+ */
+function sampleVariance(x) {
+    if (x.length < 2) {
+        throw new Error("sampleVariance requires at least two data points");
+    }
+
+    var sumSquaredDeviationsValue = sumNthPowerDeviations(x, 2);
+
+    // this is Bessels' Correction: an adjustment made to sample statistics
+    // that allows for the reduced degree of freedom entailed in calculating
+    // values from samples rather than complete populations.
+    var besselsCorrection = x.length - 1;
+
+    // Find the mean value of that list
+    return sumSquaredDeviationsValue / besselsCorrection;
+}
+
+/**
+ * The [sample standard deviation](http://en.wikipedia.org/wiki/Standard_deviation#Sample_standard_deviation)
+ * is the square root of the sample variance.
+ *
+ * @param {Array<number>} x input array
+ * @returns {number} sample standard deviation
+ * @example
+ * sampleStandardDeviation([2, 4, 4, 4, 5, 5, 7, 9]).toFixed(2);
+ * // => '2.14'
+ */
+function sampleStandardDeviation(x) {
+    var sampleVarianceX = sampleVariance(x);
+    return Math.sqrt(sampleVarianceX);
+}
+
+/**
+ * The [correlation](http://en.wikipedia.org/wiki/Correlation_and_dependence) is
+ * a measure of how correlated two datasets are, between -1 and 1
+ *
+ * @param {Array<number>} x first input
+ * @param {Array<number>} y second input
+ * @returns {number} sample correlation
+ * @example
+ * sampleCorrelation([1, 2, 3, 4, 5, 6], [2, 2, 3, 4, 5, 60]).toFixed(2);
+ * // => '0.69'
+ */
+function sampleCorrelation(x, y) {
+    var cov = sampleCovariance(x, y);
+    var xstd = sampleStandardDeviation(x);
+    var ystd = sampleStandardDeviation(y);
+
+    return cov / xstd / ystd;
+}
+
+/**
+ * The [rank correlation](https://en.wikipedia.org/wiki/Rank_correlation) is
+ * a measure of the strength of monotonic relationship between two arrays
+ *
+ * @param {Array<number>} x first input
+ * @param {Array<number>} y second input
+ * @returns {number} sample rank correlation
+ */
+function sampleRankCorrelation(x, y) {
+    var xIndexes = x
+        .map(function (value, index) { return [value, index]; })
+        .sort(function (a, b) { return a[0] - b[0]; })
+        .map(function (pair) { return pair[1]; });
+    var yIndexes = y
+        .map(function (value, index) { return [value, index]; })
+        .sort(function (a, b) { return a[0] - b[0]; })
+        .map(function (pair) { return pair[1]; });
+
+    // At this step, we have an array of indexes
+    // that map from sorted numbers to their original indexes. We reverse
+    // that so that it is an array of the sorted destination index.
+    var xRanks = Array(xIndexes.length);
+    var yRanks = Array(xIndexes.length);
+    for (var i = 0; i < xIndexes.length; i++) {
+        xRanks[xIndexes[i]] = i;
+        yRanks[yIndexes[i]] = i;
+    }
+
+    return sampleCorrelation(xRanks, yRanks);
+}
+
+class MetaDataRankCorrBarChart extends SvgPlotBase {
+  constructor(options = {}) {
+    options.layout = options.layout || {};
+    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
+    super(options);
+    this.componentType = options.componentType || "MetaDataRankCorrBarChart";
+    this.filter = null;
+    this.dimId = null;
+  }
+
+  initBindings() {
+    const filterId = this.data?.filterId;
+    this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
+    if (!this.filter) return;
+    this.dimId = this.filter.continuousProperties.indexOf(this.data.outputProperty);
+    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
+  }
+
+  async doUpdate() {
+    if (!this.filter) return;
+    const plotArea = this.plotAreaSel;
+    const layout = this.layout;
+    const margin = layout.margin;
+    const width = this.plotAreaWidth;
+    const height = this.plotAreaHeight;
+    if (width <= 0 || height <= 0) {
+      plotArea.selectAll("*").remove();
+      return;
+    }
+
+    const dim = this.filter.continuousDims[this.dimId];
+    const pointData = dim.top(Infinity);
+    const inputProperties = this.data.inputProperties || [];
+    const outputPropertyName = this.data.outputProperty;
+    const outputValues = pointData.map((d) => d[outputPropertyName]);
+
+    let rankCorrelation = inputProperties.map((name) => ({
+      name,
+      rankCorr: sampleRankCorrelation(pointData.map((t) => t[name]), outputValues),
+    }));
+    rankCorrelation = rankCorrelation.sort((a, b) => ascending$2(Math.abs(a.rankCorr), Math.abs(b.rankCorr)));
+
+    const removeZeroBar = layout.removeZeroBar ?? false;
+    if (removeZeroBar) {
+      rankCorrelation = rankCorrelation.filter((item) => Math.abs(item.rankCorr) > 0);
+    }
+
+    const x = linear$1().range([0, width]).domain([-1, 1]);
+    const y = band()
+      .range([0, height])
+      .domain(rankCorrelation.map((d) => d.name))
+      .padding([0.2])
+      .align([0.5]);
+
+    const colour = layout.colourMap === undefined ? ordinal().range(["cornflowerblue"]) : ordinal(layout.colourMap);
+    colour.domain(inputProperties);
+
+    const bars = plotArea.selectAll("rect").data(rankCorrelation, (d) => d.name);
+
+    bars
+      .enter()
+      .append("rect")
+      .attr("height", y.bandwidth())
+      .attr("y", (d) => y(d.name))
+      .attr("x", (d) => x(Math.min(d.rankCorr, 0)))
+      .style("fill", (d) => colour(d.name))
+      .merge(bars)
+      .attr("x", (d) => x(Math.min(d.rankCorr, 0)))
+      .attr("width", (d) => Math.abs(x(d.rankCorr) - x(0)))
+      .attr("y", (d) => y(d.name))
+      .attr("height", y.bandwidth());
+
+    bars.exit().remove();
+
+    let xAxis = plotArea.select(".x-axis");
+    if (xAxis.empty()) {
+      plotArea
+        .append("g")
+        .attr("transform", `translate(0,${height})`)
+        .attr("class", "x-axis")
+        .call(axisBottom(x))
+        .append("text")
+        .attr("class", "x-axis-text")
+        .attr("fill", "#000")
+        .attr("x", width)
+        .attr("y", margin.bottom - 2)
+        .attr("text-anchor", "end")
+        .text("Rank correlation");
+    } else {
+      xAxis.attr("transform", `translate(0,${height})`).call(axisBottom(x));
+      xAxis.select(".x-axis-text").attr("x", width);
+    }
+
+    let yAxis = plotArea.select(".y-axis");
+    if (yAxis.empty()) {
+      plotArea
+        .append("g")
+        .attr("class", "y-axis")
+        .attr("transform", `translate(${x(0)},0)`)
+        .call(axisLeft(y).tickValues([]));
+    } else {
+      yAxis.attr("transform", `translate(${x(0)},0)`).call(axisLeft(y).tickValues([]));
+    }
+
+    const keyLabels = plotArea.selectAll(".keyLabel").data(rankCorrelation, (d) => d.name);
+
+    keyLabels
+      .enter()
+      .append("text")
+      .attr("class", "keyLabel")
+      .attr("x", 0)
+      .attr("y", (d) => y(d.name) + 0.5 * y.bandwidth())
+      .attr("dx", 5)
+      .attr("dy", ".35em")
+      .attr("text-anchor", "start")
+      .attr("font-size", "0.8em")
+      .text((d) => d.name);
+
+    keyLabels.attr("y", (d) => y(d.name) + 0.5 * y.bandwidth()).text((d) => d.name);
+
+    keyLabels.exit().remove();
+  }
+
+  handleFilterChange() {
+    this.fetchDataNow = true;
+    this.requestUpdate();
+  }
+}
+
+class MetaDataScatter extends SvgPlotBase {
+  constructor(options = {}) {
+    options.layout = options.layout || {};
+    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
+    options.layout.highlightItems = options.layout.highlightItems ?? true;
+    options.layout.xTickNumber = options.layout.xTickNumber || 5;
+    options.layout.yTickNumber = options.layout.yTickNumber || 5;
+    super(options);
+    this.componentType = options.componentType || "MetaDataScatter";
+    this.filter = null;
+    this.dimId = null;
+  }
+
+  initBindings() {
+    const filterId = this.data?.filterId;
+    this.filter = this.contextState?.filters?.find(f => f.id === filterId);
+    if (!this.filter) return;
+
+    this.dimId = this.filter.continuousProperties.indexOf(this.data.xProperty);
+
+    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
+    if (this.layout.highlightItems && this.filter.highlightItemIds) {
+      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
+    }
+  }
+
+  async doUpdate() {
+    if (!this.filter) return;
+    const plotArea = this.plotAreaSel;
+    const layout = this.layout;
+    const margin = layout.margin;
+    const width = this.plotAreaWidth;
+    const height = this.plotAreaHeight;
+    if (width <= 0 || height <= 0) {
+      plotArea.selectAll("*").remove();
+      return;
+    }
+
+    const xProperty = this.data.xProperty;
+    const yProperty = this.data.yProperty;
+    const cProperty = this.data.cProperty;
+    const highlightItemsFlag = layout.highlightItems;
+    const highlightItemIds = this.filter.highlightItemIds;
+    const dimId = this.dimId;
+    const dim = this.filter.continuousDims[dimId];
+    const pointData = dim.top(Infinity);
+
+    let xRange, yRange;
+    if (!layout.xRange) {
+      if (!layout.noAxesAutoScale) {
+        let xMin = min$1(pointData, d => d[xProperty]);
+        let xMax = max$1(pointData, d => d[xProperty]);
+        let xDiff = xMax - xMin;
+        xMin -= 0.1 * xDiff;
+        xMax += 0.1 * xDiff;
+        xRange = [xMin, xMax];
+      } else {
+        let extent = this.filter.continuousExtents[xProperty];
+        let xMin = extent[0];
+        let xMax = extent[1];
+        let xDiff = xMax - xMin;
+        xMin -= 0.1 * xDiff;
+        xMax += 0.1 * xDiff;
+        xRange = [xMin, xMax];
+      }
+    } else {
+      xRange = layout.xRange;
+    }
+
+    if (!layout.yRange) {
+      if (!layout.noAxesAutoScale) {
+        let yMin = min$1(pointData, d => d[yProperty]);
+        let yMax = max$1(pointData, d => d[yProperty]);
+        let yDiff = yMax - yMin;
+        yMin -= 0.1 * yDiff;
+        yMax += 0.1 * yDiff;
+        yRange = [yMin, yMax];
+      } else {
+        let extent = this.filter.continuousExtents[yProperty];
+        let yMin = extent[0];
+        let yMax = extent[1];
+        let yDiff = yMax - yMin;
+        yMin -= 0.1 * yDiff;
+        yMax += 0.1 * yDiff;
+        yRange = [yMin, yMax];
+      }
+    } else {
+      yRange = layout.yRange;
+    }
+
+    const xscale = linear$1().range([0, width]).domain(xRange);
+    const xscale0 = linear$1().range([0, width]).domain(xRange);
+    const yscale = linear$1().range([height, 0]).domain(yRange);
+    const yscale0 = linear$1().range([height, 0]).domain(yRange);
+
+    const colour = layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(layout.colourMap);
+    colour.domain(this.filter.categoricalUniqueValues[cProperty]);
+    const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
+
+    const clipId = `${this.id}-clip`;
+    const clipRect = plotArea.select(".clip-rect");
+    if (clipRect.empty()) {
+      plotArea.append("defs").append("clipPath")
+        .attr("id", clipId)
+        .append("rect")
+        .attr("class", "clip-rect")
+        .attr("width", width)
+        .attr("height", height);
+    } else {
+      clipRect.attr("width", width).attr("height", height);
+    }
+
+    const zoom = zoom$1()
+      .scaleExtent([0.01, Infinity])
+      .on("zoom", zoomed);
+
+    plotArea.call(zoom.transform, identity$2);
+    plotArea.call(zoom);
+
+    let focus = plotArea.select(".focus");
+    if (focus.empty()) {
+      plotArea.append("circle")
+        .attr("class", "focus")
+        .attr("fill", "none")
+        .attr("r", 1);
+    }
+
+    const points = plotArea.selectAll(".point").data(pointData);
+
+    points.enter()
+      .append("circle")
+      .attr("class", "point")
+      .attr("r", 5)
+      .attr("cx", d => xscale(d[xProperty]))
+      .attr("cy", d => yscale(d[yProperty]))
+      .style("fill", d => colour(d[cProperty]))
+      .style("opacity", opacity)
+      .attr("clip-path", `url(#${clipId})`)
+      .attr("item-id", d => d.itemId)
+      .on("mouseover", tipOn)
+      .on("mouseout", tipOff);
+
+    points
+      .attr("r", 5)
+      .attr("cx", d => xscale(d[xProperty]))
+      .attr("cy", d => yscale(d[yProperty]))
+      .style("fill", d => colour(d[cProperty]))
+      .attr("item-id", d => d.itemId);
+
+    points.exit().remove();
+
+    const line$1 = line()
+      .x(d => xscale(d[xProperty]))
+      .y(d => yscale(d[yProperty]));
+
+    if (layout.groupBy !== undefined) {
+      const keys = layout.groupBy.map(v => (d => d[v]));
+      const group$1 = group(pointData, ...keys);
+      const joiningLines = getLines(group$1);
+      const sortedJoiningLines = layout.orderBy !== undefined
+        ? joiningLines.map(d => sort(d, d => d[layout.orderBy]))
+        : joiningLines.map(d => sort(d, d => d[xProperty]));
+      plotArea.selectAll(".joining-line").remove();
+      const lines = plotArea.selectAll(".joining-lines").data(sortedJoiningLines);
+
+      lines.enter()
+        .append("path")
+        .attr("class", "joining-line")
+        .attr("d", d => line$1(d))
+        .style("stroke", "#848484")
+        .style("fill", "none")
+        .style("stroke-width", "2.5px")
+        .attr("clip-path", `url(#${clipId})`)
+        .lower();
+    }
+
+    const xAxis = axisBottom(xscale);
+    xAxis.ticks(layout.xTickNumber);
+    if (layout.xTickFormat) { xAxis.tickFormat(format(layout.xTickFormat)); }
+
+    const yAxis = axisLeft(yscale);
+    yAxis.ticks(layout.yTickNumber);
+    if (layout.yTickFormat) { yAxis.tickFormat(format(layout.yTickFormat)); }
+
+    let gX = plotArea.select(".axis-x");
+    if (gX.empty()) {
+      gX = plotArea.append("g")
+        .attr("transform", `translate(0,${height})`)
+        .attr("class", "axis-x")
+        .call(xAxis);
+      gX.append("text")
+        .attr("class", "x-axis-text")
+        .attr("fill", "#000")
+        .attr("x", width)
+        .attr("y", margin.bottom - 2)
+        .attr("text-anchor", "end")
+        .text(xProperty);
+    } else {
+      gX.attr("transform", `translate(0,${height})`);
+      gX.call(xAxis);
+      gX.select(".x-axis-text").attr("x", width);
+    }
+
+    let gY = plotArea.select(".axis-y");
+    if (gY.empty()) {
+      gY = plotArea.append("g")
+        .attr("class", "axis-y")
+        .call(yAxis);
+      gY.append("text")
+        .attr("fill", "#000")
+        .attr("transform", "rotate(-90)")
+        .attr("x", 0)
+        .attr("y", -margin.left + 15)
+        .attr("text-anchor", "end")
+        .text(yProperty);
+    } else {
+      gY.call(yAxis);
+    }
+
+    const zoomed = (event) => {
+      const t = event.transform;
+      xscale.domain(t.rescaleX(xscale0).domain());
+      yscale.domain(t.rescaleY(yscale0).domain());
+      gX.call(xAxis);
+      gY.call(yAxis);
+      plotArea.selectAll(".point")
+        .attr("cx", d => xscale(d[xProperty]))
+        .attr("cy", d => yscale(d[yProperty]));
+      plotArea.selectAll(".joining-line").attr("d", d => line$1(d));
+    };
+
+    const tipOn = (event, d) => {
+      plotArea.selectAll(".point").style("opacity", 0.2);
+      const target = select$1(event.target);
+      target
+        .style("opacity", 1.0)
+        .attr("r", 7);
+
+      let toolTipText, xVal, yVal;
+      xVal = layout.toolTipXFormat === undefined ? d[xProperty] : format(layout.toolTipXFormat)(d[xProperty]);
+      yVal = layout.toolTipYFormat === undefined ? d[yProperty] : format(layout.toolTipYFormat)(d[yProperty]);
+      const valsText = `${xProperty}=${xVal}, ${yProperty}=${yVal}`;
+
+      if (layout.toolTipProperties === undefined) {
+        toolTipText = `${d.label}: ${valsText}`;
+      } else {
+        const props = layout.toolTipProperties.map(prop => d[prop]);
+        toolTipText = props.join("; ");
+        toolTipText += `: ${valsText}`;
+      }
+
+      const container = select$1(`#${this.id}`);
+      container.select(".tool-tip")
+        .style("opacity", 1.0)
+        .html(`<span>${toolTipText}</span>`)
+        .style("left", target.attr("cx") + "px")
+        .style("top", target.attr("cy") - 30 + "px");
+
+      if (highlightItemsFlag && highlightItemIds) {
+        highlightItemIds.state = { itemIds: [d.itemId] };
+      }
+    };
+
+    const tipOff = (event) => {
+      plotArea.selectAll(".point").style("opacity", opacity);
+      select$1(event.target).attr("r", 5);
+      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
+
+      if (highlightItemsFlag && highlightItemIds) {
+        highlightItemIds.state = { itemIds: [] };
+      }
+    };
+
+    function getLines(map) {
+      let lines = [];
+      map.forEach(d => {
+        if (d instanceof Map) {
+          lines = [...lines, ...getLines(d)];
+        } else {
+          if (d.length > 1) {
+            lines.push(d);
+          }
+        }
+      });
+      return lines;
+    }
+  }
+
+  highlightItems() {
+    if (!this.filter) return;
+    const layout = this.layout;
+    const plotArea = this.plotAreaSel;
+    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
+    const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
+    const cProperty = this.data.cProperty;
+    const colour = layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(layout.colourMap);
+    colour.domain(this.filter.categoricalUniqueValues[cProperty]);
+    const points = plotArea.selectAll(".point");
+
+    if (!highlightItemIds || highlightItemIds.length === 0) {
+      points
+        .style("opacity", opacity)
+        .style("stroke-width", "0px")
+        .style("fill", d => colour(d[cProperty]));
+    } else {
+      points
+        .style("opacity", 0.2)
+        .style("fill", "#d3d3d3")
+        .style("stroke-width", "0px");
+      highlightItemIds.forEach((itemId) => {
+        points.filter(d => d.itemId == itemId)
+          .style("fill", d => colour(d[cProperty]))
+          .style("opacity", opacity)
+          .style("stroke", "red")
+          .style("stroke-width", "2px")
+          .raise();
+      });
+    }
+  }
+
+  handleFilterChange() {
+    this.fetchDataNow = true;
+    this.requestUpdate();
+  }
+}
+
+class MetaDataHistogram extends SvgPlotBase {
+
+    constructor(options) {
+        if (!options) { options={}; }
+        options.layout = options.layout || {};
+		options.layout.margin = options.layout.margin || {top:5, right:20, bottom:30, left:53};
+        options.layout.highlightItems = options.layout.highlightItems ?? true;
+        options.layout.xTickNumber = options.layout.xTickNumber || 5;
+        super(options);
+        this.brushInitialised = false;
+        this.componentType = options.componentType || "MetaDataHistogram";
+        this.filter = null;
+        this.dimId = null;
+    }
+
+    initBindings() {
+        const filterId = this.data.filterId;
+        this.filter = this.contextState.filters.find(f => f.id === filterId);
+        if (!this.filter) return;
+
+        this.dimId = this.filter.continuousProperties.indexOf(this.data.property);
+
+        this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
+        if (this.layout.highlightItems && this.filter.highlightItemIds) {
+            this.subscribe(this.filter.highlightItemIds, this.highlightItems);
+        }
+    }
+
+    async doUpdate() {
+        if (!this.filter) return;
+        const plotArea = this.plotAreaSel;
+        const width = this.plotAreaWidth;
+        const height = this.plotAreaHeight;
+        const layout = this.layout;
+        const margin = layout.margin;
+
+        if (width <= 0 || height <= 0) {
+            plotArea.selectAll("*").remove();
+            return;
+        }
+
+        const property = this.data.property;
+        const filter = this.filter;
+        const dimId = this.dimId;
+        const dim = this.filter.continuousDims?.[dimId];
+        const currentFilterSetting = this.filter.continuousExtents?.[property];
+        if (!dim || !currentFilterSetting) return;
+
+        let brushInit = false;
+        format( ",.0f" );
+
+        const items = dim.top( Infinity );
+        let itemExtent = extent( items, d => d[property]);
+
+        if (!this.brushInitialised || this.layout.reBin ) {
+
+            let axisExtent = itemExtent;
+            if ( !this.brushInitialised ) {
+                axisExtent = filter.continuousExtents[property];
+            }
+
+            let axisRange = axisExtent[1] - axisExtent[0];
+            let xDomMax = axisExtent[1] + 0.05*axisRange; 
+            let xDomMin = axisExtent[0] - 0.05*axisRange;
+            this.xDomMax = xDomMax;
+            this.xDomMin = xDomMin;
+
+        }
+
+        let xDomMin = this.xDomMin;
+        let xDomMax = this.xDomMax;
+
+        const x = linear$1()
+            .domain( [ xDomMin, xDomMax ] )
+            .rangeRound( [ 0, width ] );
+
+        const xAxis = axisBottom( x );
+        xAxis.ticks(this.layout.xTickNumber);
+        if ( this.layout.xTickFormat !== undefined ) { xAxis.tickFormat(format(this.layout.xTickFormat)); }
+
+
+        let gX = plotArea.select(".x-axis");
+        if ( gX.empty() ) {
+            gX = plotArea.append( "g" )
+                .attr( "class", "x-axis")
+                .attr( "transform", `translate(0,${height})`)
+                .call( xAxis );
+        } else {
+            gX.call( xAxis )
+            .attr( "transform", `translate(0,${height})`);
+        }
+
+
+
+        const bins = bin()
+            .value( d => d[ property ] )
+            .domain( x.domain() )
+            .thresholds( x.ticks( 20 ) )(items);
+
+        const y = linear$1()
+            .domain( [ 0, max$1( bins, d => d.length ) ] )
+            .range( [ height, 0 ] );
+
+        
+        let gBars = plotArea.select(".gbars");
+        if ( gBars.empty() ) {
+            gBars = plotArea.append("g")
+                .attr("class", "gbars");
+        }
+
+        const bars = gBars.selectAll( ".bar" )
+            .data( bins );
+
+        const colour = ( this.layout.colour === undefined ) ? "cornflowerblue" : this.layout.colour;
+        
+        bars.enter()
+            .append( "rect" )
+                .attr( "class", "bar" )
+                .attr( "transform", d => `translate(${x( d.x0 )},${y( d.length )})` )
+                .attr( "x", 1 )
+                .attr( "width", d => x(d.x1)-x(d.x0)-1 )
+                .attr( "height", d => height - y( d.length ) )
+                .style( "fill", colour )
+                .attr( "opacity", "1" );
+
+        bars
+            .attr( "transform", d => `translate(${x( d.x0 )},${y( d.length )})` )
+            .attr( "x", 1 )
+            .attr( "width", d => x(d.x1)-x(d.x0)-1 )
+            .attr( "height", d => height - y( d.length ) );
+
+        bars.exit().remove();
+
+
+        const brush = brushX()
+            .extent( [
+                [ 0, 0 ],
+                [ width, height ]
+            ] )
+            .on( "start brush", brushMoved )
+            .on( "end", brushEnd );
+        
+        let gBrush = plotArea.select(".gbrush");
+        if ( gBrush.empty() ) {
+            gBrush = plotArea.append( "g" )
+                .attr( "class", "gbrush" );
+            brushInit = true;
+            gBrush.call(brush);
+            gBrush.call( brush.move, currentFilterSetting.map( x ) );
+            brushInit = false;
+            this.brushInitialised = true;            
+        } else {
+            brushInit = true;
+            gBrush.call(brush);
+            gBrush.call( brush.move, currentFilterSetting.map( x ) );
+            brushInit = false;
+        }
+
+        const yAxis = axisLeft( y );
+        if ( this.layout.yTickNumber !== undefined ) { yAxis.ticks(this.layout.yTickNumber); }
+        if ( this.layout.yTickFormat !== undefined ) { yAxis.tickFormat(format(this.layout.yTickFormat)); }
+
+        let gY = plotArea.select(".y-axis");
+        if ( gY.empty() ) {
+            plotArea.append("g")
+                .attr( "class", "y-axis")
+                .call( yAxis );
+        } else {
+            gY.call( yAxis );
+        }
+
+        let yAxisLabel = plotArea.select(".y-axis").select(".y-axis-label");
+        if ( yAxisLabel.empty() ) {
+            let axisLabel = "Number of Items";
+            //if (dbsliceData.session.uiConfig.replaceTasksNameWith !== undefined) {
+            //    axisLabel = `Number of ${dbsliceData.session.uiConfig.replaceTasksNameWith}`;
+            //}
+             plotArea.select(".y-axis").append("text")
+                .attr("class", "y-axis-label")
+                .attr("fill", "#000")
+                .attr("transform", "rotate(-90)")
+                .attr("x", 0)
+                .attr("y", -margin.left + 15)
+                .attr("text-anchor", "end")
+                .text(axisLabel);
+            }
+
+        let xAxisLabel = plotArea.select(".x-axis").select(".x-axis-label");
+        if ( xAxisLabel.empty() ) {
+            plotArea.select(".x-axis").append("text")
+                .attr("class", "x-axis-label")
+                .attr("fill", "#000")
+                .attr("x", width)
+                .attr("y", height+margin.bottom-2)
+                .attr("text-anchor", "end")
+                .text(property);
+        } else {
+            xAxisLabel.attr("x",width);
+        }
+
+
+        function brushMoved(event) {
+            const s = event.selection;
+            if ( s == null ) {
+                //handle.attr( "display", "none" );
+                const [mx] = pointer$1(event, this);
+                select$1(this).call(brush.move, [mx, mx]);
+                if (!brushInit) {
+                    filter.requestSetContinuousFilterRange.state = {dimId, range:[], brushing:true};
+                }
+            } else {
+                const sx = s.map( x.invert );
+                //handle.attr( "display", null ).attr( "transform", function( d, i ) {
+                //    return "translate(" + [ s[ i ], -height / 4 ] + ")";
+                //} );
+                currentFilterSetting[0] = sx[0];
+                currentFilterSetting[1] = sx[1];
+                if (!brushInit) {
+                    filter.requestSetContinuousFilterRange.state = {dimId, range:sx, brushing:true};
+                }
+            }
+            if (brushInit==false) event.sourceEvent.stopPropagation();
+        }
+
+        function brushEnd(event) {
+            const sx = currentFilterSetting;
+            if (!brushInit) {
+                filter.requestSetContinuousFilterRange.state = {dimId, range:sx, brushing:false};
+            }
+        }
+
+        if (layout.highlightItems) {
+            this.highlightItems();
+        }
+
+    }
+
+    highlightItems() {
+        if (!this.filter) return;
+        const plotArea = this.plotAreaSel;
+        const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
+        const bars = plotArea.selectAll( ".bar" );
+        const property = this.data.property;
+        const dim = this.filter.continuousDims?.[ this.dimId ];
+
+        if (!dim || !highlightItemIds || highlightItemIds.length === 0) {
+            bars.style( "stroke-width", "0px" );
+            return;
+        }
+
+        bars
+            .style( "stroke-width", "0px" )
+            .style( "stroke", "red" ); 
+        highlightItemIds.forEach( (itemId) => {
+            const valueNow = dim.top(Infinity).find(d => d.itemId==itemId)?.[property];
+            if (valueNow === undefined) return;
+            bars.filter( (d) => (d.x0 <= valueNow && d.x1 > valueNow) )
+                .style( "stroke-width", "4px" );
+        });
+    }
+
+    handleFilterChange() {
+        this.fetchDataNow = true;
+        this.requestUpdate();
     }
 }
 
@@ -119900,8 +119549,7 @@ class ExtractTilesViewer extends WebGLPlotBase {
     if (filterId && this.contextState?.filters) {
       this.filter = this.contextState.filters.find(f => f.id === filterId) || null;
       if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        const obsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-        this.subscriptions.push({ observable: this.filter.highlightItemIds, id: obsId });
+        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
       }
     }
 
@@ -119911,11 +119559,12 @@ class ExtractTilesViewer extends WebGLPlotBase {
       const dimensionNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
 
       dimensionNames.forEach(dimName => {
-        requestCreateDimension?.(requestCreateDimension.state = { name: dimName, value: null });
+        if (requestCreateDimension) {
+          requestCreateDimension.state = { name: dimName, value: null };
+        }
         const dimension = dimensions?.find(d => d.name == dimName);
         if (dimension) {
-          const obsId = dimension.subscribe(this.handleDimensionChange.bind(this));
-          this.subscriptions.push({ observable: dimension, id: obsId });
+          this.subscribe(dimension, this.handleDimensionChange);
         }
       });
     }
@@ -119943,15 +119592,20 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
   ensureControls() {
     if (this.controls) return;
-    const dom = this.contextServices.renderer?.domElement;
+    const dom = this.plotAreaSel?.node?.();
     if (!dom) return;
+    this._controlsDom = dom;
+    this._domHandlers = this._domHandlers || {};
+    this._domHandlers.pointerDown = (e) => { e.preventDefault(); e.stopPropagation(); };
+    this._domHandlers.pointerMove = (e) => e.stopPropagation();
+    this._domHandlers.wheel = (e) => { e.preventDefault(); e.stopPropagation(); };
     dom.style.touchAction = "none";
     dom.style.msTouchAction = "none";
-    dom.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+    dom.addEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
     ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
-      dom.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+      dom.addEventListener(type, this._domHandlers.pointerMove, { passive: true });
     });
-    dom.addEventListener("wheel", (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+    dom.addEventListener("wheel", this._domHandlers.wheel, { passive: false });
 
     this.controls = new OrbitControls(this.camera, dom);
     this.controls.enableDamping = false;
@@ -120055,11 +119709,12 @@ class ExtractTilesViewer extends WebGLPlotBase {
       if (typeof n === "string") names.add(n);
     });
     names.forEach(name => {
-      requestCreateDimension?.(requestCreateDimension.state = { name, value: null });
+      if (requestCreateDimension) {
+        requestCreateDimension.state = { name, value: null };
+      }
       const dim = dims.find(d => d.name === name);
       if (!dim) return;
-      const id = dim.subscribe(this.applyCameraDimensions.bind(this));
-      this.subscriptions.push({ observable: dim, id });
+      this.subscribe(dim, this.applyCameraDimensions);
     });
     this.applyCameraDimensions();
   }
@@ -120214,9 +119869,18 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   remove() {
-    this.removeSubscriptions();
+    super.remove();
     this.controls?.dispose?.();
     this.tileManager?.dispose?.();
+    if (this._controlsDom && this._domHandlers) {
+      this._controlsDom.removeEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
+      ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
+        this._controlsDom.removeEventListener(type, this._domHandlers.pointerMove, { passive: true });
+      });
+      this._controlsDom.removeEventListener("wheel", this._domHandlers.wheel, { passive: false });
+    }
+    this._controlsDom = null;
+    this._domHandlers = null;
     this.scene = null;
     this.camera = null;
     this.tileManager = null;
@@ -120671,6 +120335,183 @@ function getComponentFromType(type) {
 
 }
 
+const filterPlotDefinitions = {
+  Histogram: {
+    componentType: "MetaDataHistogram",
+    dataNeeded: [{ name: "property", type: "continuous" }],
+    getTitle: ({ property }) => property,
+  },
+  "Bar chart": {
+    componentType: "MetaDataBarChart",
+    dataNeeded: [{ name: "property", type: "categorical" }],
+    getTitle: ({ property }) => property,
+  },
+  "Scatter plot": {
+    componentType: "MetaDataScatter",
+    dataNeeded: [
+      { name: "xProperty", type: "continuous" },
+      { name: "yProperty", type: "continuous" },
+      { name: "cProperty", type: "categorical" },
+    ],
+    getTitle: ({ yProperty }) => yProperty,
+  },
+  "Rank correlation": {
+    componentType: "MetaDataRankCorrBarChart",
+    dataNeeded: [
+      { name: "outputProperty", type: "continuous" },
+      { name: "inputProperties", type: "continuous", array: true },
+    ],
+    getTitle: ({ outputProperty }) => `Correlation for ${outputProperty}`,
+  },
+};
+
+function getFilterPlotDefinition(plotType) {
+  return filterPlotDefinitions[plotType] || null;
+}
+
+function getFilterPlotTypes() {
+  return Object.keys(filterPlotDefinitions);
+}
+
+function createFilterPlotBox({ BoxClass, plotType, filterId, dataProperties }) {
+  const definition = getFilterPlotDefinition(plotType);
+  if (!definition) return null;
+
+  const componentClass = getComponentFromType(definition.componentType);
+  const title = definition.getTitle(dataProperties);
+  const component = new componentClass({
+    data: { filterId, ...dataProperties },
+    layout: { title, icons: ["remove"] },
+  });
+
+  return new BoxClass({
+    x: 0,
+    y: 0,
+    width: 250,
+    height: 200,
+    component,
+  });
+}
+
+class Box extends Box$1 {
+    constructor(options) {
+        if (!options) { options={}; }
+        options.boxesSharedStateKeys = ["boxId", "itemId"];
+        super(options);
+        const requestFetchDataByItemIds = new Observable({flag: false, state: {}});
+        requestFetchDataByItemIds.subscribe( this.fetchDataByItemIds.bind(this) );   
+        const requestFetchDataByFilter = new Observable({flag: false, state: {}});
+        requestFetchDataByFilter.subscribe( this.fetchDataByFilter.bind(this) );
+        const requestAddFilterPlot = new Observable({flag: false, state: {}});
+        requestAddFilterPlot.subscribe( this.addFilterPlot.bind(this) );
+        const requestRemovePlot = new Observable({flag: false, state: {}});
+        requestRemovePlot.subscribe( this.removePlot.bind(this));
+
+        this.sharedState = {
+            ...this.sharedState,
+            state: {
+                boxes: []
+            },
+            services: {},
+            events: {
+                boxes: {
+                    update: this.sharedState.requestUpdateBoxes
+                },
+                data: {
+                    fetchByItemIds: requestFetchDataByItemIds,
+                    fetchByFilter: requestFetchDataByFilter
+                },
+                plots: {
+                    addFilterPlot: requestAddFilterPlot,
+                    removePlot: requestRemovePlot
+                }
+            }
+        };
+
+        this.locationForChildBoxes = options.locationForChildBoxes || "component-plot-area";
+    }
+
+    make() {
+        super.make();
+        const boxDiv = select$1(`#${this.id}`);
+        boxDiv.on("click", (event)=>{
+            event.stopPropagation();});
+    }
+
+    fetchDataByItemIds(data) {
+        //console.log("fetchDataByItemIds");
+        const itemIds = data.itemIds;
+        //console.log(itemIds);
+        this.boxes.forEach( box => {
+            const plot = box.component;
+            //console.log(plot);
+            if (plot.ctrl) {
+                const fetchData = plot.ctrl.fetchData;
+                fetchData.itemIds = itemIds;
+                fetchData.getItemIdsFromFilter = false;
+                fetchData.fetchDataNow = true;
+                plot.refreshItemIds({itemIds:itemIds, brushing:false});
+            } else if (plot.fetchData) {
+                if (plot.fetchData.urlTemplate) {
+                    plot.fetchData.getItemIdsFromFilter = false;
+                    plot.handleFilterChange({itemIds:itemIds, brushing:false, noFilter:true});
+                }
+            }
+        });
+        //this.updateDescendants();
+    }
+
+    fetchDataByFilter(data) {
+        //console.log("fetchDataByFilter");
+        const filterId = data.filterId;
+        const contextState = this.sharedStateByAncestorId?.context?.state;
+        const filter = contextState?.filters?.find( f => f.id === filterId );
+        if (!filter) return;
+        const itemIds = filter.itemIdsInFilter.state.itemIds;
+        this.boxes.forEach( box => {
+            const plot = box.component;
+            //console.log(plot);
+            if (plot.ctrl) {
+                const fetchData = plot.ctrl.fetchData;
+                fetchData.itemIds = itemIds;
+                fetchData.getItemIdsFromFilter = true;
+                fetchData.fetchDataNow = true;
+                plot.refreshItemIds({itemIds:itemIds, brushing:false});
+            } else if (plot.fetchData) {
+                if (plot.fetchData.urlTemplate) {
+                    plot.fetchData.getItemIdsFromFilter = true;
+                    plot.handleFilterChange({itemIds:itemIds, brushing:false});
+                }
+            }
+        });
+    }
+
+    addFilterPlot(data) {
+        const box = createFilterPlotBox({
+            BoxClass: this.constructor,
+            plotType: data.plotType,
+            filterId: data.filterId,
+            dataProperties: data.dataProperties
+        });
+        if (!box) return;
+        this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
+    }
+
+    removePlot(data) {
+        //console.log("removePlot");
+        //console.log(data);
+        const idToRemove = data.id;
+        this.updateBoxes({boxesToAdd:[], boxesToRemove:[idToRemove]});
+    }
+
+    customOnUpdateEnd() {
+        const requestWebGLRender = this.sharedStateByAncestorId?.[this.boardId]?.events?.webgl?.render;
+        if (requestWebGLRender) requestWebGLRender.state = true;
+    }
+    
+
+}
+
 class PlotGroup extends Plot {
 
     constructor(options) {
@@ -120691,18 +120532,7 @@ class PlotGroup extends Plot {
     }
 
     initBindings() {
-        this.sharedState = {
-            state: {
-                boxes: [],
-                sharedCamera: {position:null, rotation:null, zoom:null}
-            },
-            services: {},
-            events: {
-                boxes: {
-                    update: new Observable({flag: false, state: {boxesToAdd:[], boxesToRemove:[]}})
-                }
-            }
-        };
+        this.boxState.sharedCamera ??= {position:null, rotation:null, zoom:null};
         this.checkForCtrl();
     }
 
@@ -120721,7 +120551,8 @@ class PlotGroup extends Plot {
                 fetchData.itemIds = filter?.itemIdsInFilter.state.itemIds;
             }
             if (fetchData.autoFetchOnFilterChange) {
-                this.contextState.filters.find( f => f.id == fetchData.filterId )?.itemIdsInFilter.subscribe( this.refreshItemIds.bind(this) );
+                const filterItems = this.contextState.filters.find( f => f.id == fetchData.filterId )?.itemIdsInFilter;
+                this.subscribe(filterItems, this.refreshItemIds);
             }
             this.refreshItemIds({itemIds:fetchData.itemIds, brushing:false});
         }
@@ -120735,7 +120566,7 @@ class PlotGroup extends Plot {
         if (fetchData.getItemIdsFromFilter) {
             itemIds = data.itemIds;
         }
-        const currentBoxes = this.sharedState.state.boxes;
+        const currentBoxes = this.boxState?.boxes || [];
         const currentItemIds = currentBoxes.map( box => box.itemId );
         const itemIdsToAdd = itemIds.filter( itemId => !currentItemIds.includes( itemId ) );
         const itemIdsToRemove = currentItemIds.filter( itemId => !itemIds.includes( itemId ) );
@@ -120756,7 +120587,7 @@ class PlotGroup extends Plot {
             const box = new Box({x:0, y:0, width:ctrl.layout.width, height:ctrl.layout.height, component: plot });
             boxesToAdd.push(box);
         });
-        this.sharedState.events.boxes.update.state = {boxesToRemove, boxesToAdd};
+        this.boxEvents?.boxes?.update && (this.boxEvents.boxes.update.state = {boxesToRemove, boxesToAdd});
     }
 
     handleScroll() {
@@ -120801,6 +120632,385 @@ class Scheduler {
   }
 }
 
+function createBoxFromJson(boxJson) {
+  const position = boxJson.position || { x: 0, y: 0, width: 250, height: 250 };
+  const options = boxJson.options || {};
+  const comp = boxJson.component;
+  const layout = comp.layout || {};
+  const data = comp.data || null;
+  const fetchData = comp.fetchData || null;
+  const type = comp.type;
+  const ctrl = comp.ctrl || null;
+  const componentClass = getComponentFromType(type);
+  const component = new componentClass({ layout, data, fetchData, type, ctrl });
+  return new Box({ ...position, ...options, component });
+}
+
+class PlotInteractionController {
+  constructor(board) {
+    this.board = board;
+  }
+
+  getModalSelections(board = this.board) {
+    const boardId = board?.id;
+    if (!boardId) return { modal: null, modalContent: null };
+    return {
+      modal: select$1(`#${boardId}-modal`),
+      modalContent: select$1(`#${boardId}-modal-content`),
+    };
+  }
+
+  clearModal(board = this.board) {
+    const { modalContent } = this.getModalSelections(board);
+    modalContent?.selectAll("*").remove();
+  }
+
+  closeModal(board = this.board) {
+    const { modal, modalContent } = this.getModalSelections(board);
+    modal?.style("display", "none");
+    modalContent?.selectAll("*").remove();
+  }
+
+  openBoardPlotGroupSelector(board = this.board) {
+    const { modal, modalContent } = this.getModalSelections(board);
+    if (!modal || !modalContent) return;
+
+    board.clearWebGLRenderer();
+    this.clearModal(board);
+
+    modalContent
+      .append("a")
+      .attr("class", "cancel")
+      .style("text-decoration", "none")
+      .style("position", "absolute")
+      .style("top", "0")
+      .style("right", "10px")
+      .style("cursor", "pointer")
+      .html("cancel")
+      .on("click", () => this.closeModal(board));
+
+    modalContent.append("h4").html("Add plot container");
+    modalContent.append("hr");
+
+    const buttonContainer = modalContent.append("div").attr("class", "button-container");
+
+    const detailedButton = buttonContainer
+      .append("button")
+      .attr("class", "button")
+      .html("Detail")
+      .on("click", () => {
+        this.createDetailedPlotGroup(board);
+        this.closeModal(board);
+      });
+    if (board.detailedContainer) detailedButton.attr("disabled", true);
+
+    const filterButton = buttonContainer
+      .append("button")
+      .attr("class", "button")
+      .html("Filters")
+      .on("click", () => {
+        this.createFilterPlotGroup(board);
+        this.closeModal(board);
+      });
+    if (board.filterContainer) filterButton.attr("disabled", true);
+
+    modal.style("display", "block");
+  }
+
+  createDetailedPlotGroup(board = this.board) {
+    board.detailedContainer = true;
+    const contextState = board.sharedStateByAncestorId?.context?.state;
+    const dataset = contextState?.datasets?.[0];
+    if (!dataset) return;
+
+    const boxesToAdd = dataset.availablePlots.map((plotJson) => createBoxFromJson(plotJson));
+    const plotGroupBox = new Box({
+      x: 200,
+      y: 100,
+      width: 800,
+      height: 500,
+      margin: 0,
+      autoLayout: true,
+      component: new PlotGroup({ layout: { title: "Detail plots", icons: ["filter"] } }),
+    });
+
+    board.sharedState.events.boxes.update.state = {
+      boxesToAdd: [plotGroupBox],
+      boxesToRemove: [],
+    };
+
+    const parentBox = board.boxes.find((box) => box.id === plotGroupBox.id);
+    parentBox?.sharedState?.events?.boxes?.update &&
+      (parentBox.sharedState.events.boxes.update.state = {
+        boxesToAdd,
+        boxesToRemove: [],
+      });
+  }
+
+  createFilterPlotGroup(board = this.board) {
+    board.filterContainer = true;
+    const contextState = board.sharedStateByAncestorId?.context?.state;
+    if (contextState) contextState.showFilters = true;
+
+    const datasetId = contextState?.datasets?.[0]?.id;
+    const filterId = contextState?.filters?.length
+      ? contextState.filters[contextState.filters.length - 1].id
+      : null;
+    if (!datasetId || !filterId) return;
+
+    const plotGroupBox = new Box({
+      x: 200,
+      y: 100,
+      width: 500,
+      height: 500,
+      margin: 0,
+      autoLayout: true,
+      component: new PlotGroup({
+        layout: {
+          title: "Filter plots",
+          filterPlots: true,
+          datasetId,
+          filterId,
+          icons: ["add"],
+        },
+      }),
+    });
+
+    board.sharedState.events.boxes.update.state = {
+      boxesToAdd: [plotGroupBox],
+      boxesToRemove: [],
+    };
+  }
+
+  openItemSelector(plot) {
+    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
+    if (!modal || !modalContent) return;
+
+    const dataset = plot.contextState?.datasets?.[0];
+    const allItemIds = dataset?.data?.map((d) => d.itemId) || [];
+    const showFilters = plot.contextState?.showFilters;
+    const currentItemIds = plot.itemIds || [];
+
+    this.clearModal(this.board);
+
+    modalContent.append("h4").html("Select items");
+    modalContent.append("hr");
+
+    if (showFilters) {
+      modalContent.append("h4").html("Filters:");
+      const filtersContainer = modalContent.append("div").attr("class", "button-container");
+      const filterIds = (plot.contextState?.filters || []).map((filter) => filter.id);
+      filtersContainer
+        .append("div")
+        .selectAll(".button")
+        .data(filterIds)
+        .enter()
+        .append("button")
+        .attr("class", "button")
+        .text((d) => d)
+        .on("click", (event, filterId) => {
+          this.applyFilterSelection(plot, filterId);
+          this.closeModal(this.board);
+        });
+      modalContent.append("hr");
+    }
+
+    modalContent.append("h4").html("Items:");
+    const checkboxContainer = modalContent.append("div").attr("class", "checkbox-container");
+    allItemIds.forEach((id) => {
+      const checkboxDiv = checkboxContainer.append("div").attr("class", "checkbox");
+      const checkboxInput = checkboxDiv
+        .append("input")
+        .attr("type", "checkbox")
+        .attr("id", `checkbox-${id}`)
+        .attr("value", id);
+      if (currentItemIds.includes(id)) checkboxInput.attr("checked", true);
+      checkboxDiv.append("label").attr("for", `checkbox-${id}`).text(` ${id}`);
+    });
+
+    modalContent
+      .append("div")
+      .attr("class", "button-container")
+      .append("button")
+      .attr("class", "button")
+      .html("Apply")
+      .on("click", () => this.applySelectedItems(plot));
+
+    modal.node().scrollTop = 0;
+    modalContent.node().scrollTop = 0;
+    modal.style("display", "block");
+  }
+
+  applySelectedItems(plot) {
+    const { modalContent } = this.getModalSelectionsByPlot(plot);
+    if (!modalContent) return;
+
+    const checkedBoxes = modalContent.selectAll("input:checked");
+    const itemIds = checkedBoxes.nodes().map((cb) => cb.value);
+    plot.itemIds = itemIds;
+
+    const fetchByItems = plot.boxEvents?.data?.fetchByItemIds;
+    if (fetchByItems) {
+      fetchByItems.state = { itemIds };
+    }
+
+    this.closeModal(this.board);
+  }
+
+  applyFilterSelection(plot, filterId) {
+    const fetchByFilter = plot.boxEvents?.data?.fetchByFilter;
+    if (fetchByFilter) {
+      fetchByFilter.state = { filterId };
+    }
+  }
+
+  openFilterPlotSelector(plot) {
+    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
+    if (!modal || !modalContent) return;
+
+    this.clearModal(this.board);
+
+    modalContent
+      .append("a")
+      .attr("class", "cancel")
+      .style("text-decoration", "none")
+      .style("position", "absolute")
+      .style("top", "0")
+      .style("right", "10px")
+      .style("cursor", "pointer")
+      .html("cancel")
+      .on("click", () => this.closeModal(this.board));
+
+    modalContent.append("h4").html("Select plot type");
+    modalContent.append("hr");
+
+    modalContent
+      .append("div")
+      .attr("class", "button-container")
+      .selectAll(".button")
+      .data(getFilterPlotTypes())
+      .enter()
+      .append("button")
+      .attr("class", "button")
+      .text((d) => d)
+      .on("click", (event, plotType) => {
+        event.stopPropagation();
+        this.openFilterPlotConfiguration(plot, plotType);
+      });
+
+    modal.style("display", "block");
+  }
+
+  openFilterPlotConfiguration(plot, plotType) {
+    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
+    if (!modal || !modalContent) return;
+
+    const requestAddFilterPlot = plot.boxEvents?.plots?.addFilterPlot;
+    if (!requestAddFilterPlot) return;
+
+    const filterId =
+      plot.layout?.filterId ??
+      plot.data?.filterId ??
+      (plot.contextState?.filters?.length
+        ? plot.contextState.filters[plot.contextState.filters.length - 1].id
+        : null);
+    if (!filterId) return;
+
+    const filter = (plot.contextState?.filters || []).find((entry) => entry.id === filterId);
+    if (!filter) return;
+
+    const definition = getFilterPlotDefinition(plotType);
+    if (!definition) return;
+
+    const propertyOptions = {
+      continuous: [...(filter.continuousProperties || [])].sort(),
+      categorical: [...(filter.categoricalProperties || [])].sort(),
+    };
+
+    const dataNeededProps = definition.dataNeeded.filter((item) => !item.array);
+    const dataNeededArrays = definition.dataNeeded.filter((item) => item.array);
+
+    modalContent.on("click", (event) => event.stopPropagation());
+    modalContent.append("hr");
+    modalContent.select(".dropdown-container").remove();
+
+    const dropdownContainer = modalContent.append("div").attr("class", "dropdown-container");
+    const dropdowns = dropdownContainer
+      .selectAll(".dropdown")
+      .data(dataNeededProps)
+      .enter()
+      .append("div");
+
+    dropdowns.append("label").text((d) => d.name);
+    dropdowns
+      .append("select")
+      .on("click", (event) => event.stopPropagation())
+      .on("change input drag", (event) => event.stopPropagation())
+      .selectAll("option")
+      .data((d) => propertyOptions[d.type] || [])
+      .enter()
+      .append("option")
+      .text((d) => d);
+
+    dataNeededArrays.forEach((item) => {
+      const checkboxContainer = dropdowns.append("div");
+      checkboxContainer.append("p").html(item.name);
+      (propertyOptions[item.type] || []).forEach((option) => {
+        const checkboxDiv = checkboxContainer.append("div").attr("class", "checkbox");
+        checkboxDiv
+          .append("input")
+          .attr("type", "checkbox")
+          .attr("id", `checkbox-${item.name}-${option}`)
+          .attr("value", option);
+        checkboxDiv
+          .append("label")
+          .attr("for", `checkbox-${item.name}-${option}`)
+          .text(` ${option}`);
+      });
+    });
+
+    dropdownContainer
+      .append("button")
+      .attr("class", "button")
+      .text("Make plot")
+      .on("click", () => {
+        const dropdownValues = {};
+        dropdowns.each(function (d, i) {
+          const dropdown = select$1(this).select("select");
+          const selectedValue = dropdown.property("value");
+          dropdownValues[dataNeededProps[i].name] = selectedValue;
+        });
+
+        dataNeededArrays.forEach((item) => {
+          const selectedValues = [];
+          (propertyOptions[item.type] || []).forEach((option) => {
+            const checkbox = select$1(`#checkbox-${item.name}-${option}`);
+            if (checkbox.property("checked")) {
+              selectedValues.push(option);
+            }
+          });
+          dropdownValues[item.name] = selectedValues;
+        });
+
+        requestAddFilterPlot.state = { plotType, filterId, dataProperties: dropdownValues };
+        modal.style("display", "none");
+        modalContent.selectAll("*").remove();
+      });
+  }
+
+  getModalSelectionsByPlot(plot) {
+    return this.getModalSelectionsByBoardId(plot?.boardId);
+  }
+
+  getModalSelectionsByBoardId(boardId) {
+    if (!boardId) return { modal: null, modalContent: null };
+    return {
+      modal: select$1(`#${boardId}-modal`),
+      modalContent: select$1(`#${boardId}-modal-content`),
+    };
+  }
+}
+
 //import cloneDeep from 'lodash/cloneDeep';
 
 class Board extends Board$1 {
@@ -120811,6 +121021,7 @@ class Board extends Board$1 {
         const requestSetTrafficLightColor = new Observable({flag:false, state:"green"});
         requestSetTrafficLightColor.subscribe( this.setTrafficLightColor.bind(this) );
         const scheduler = new Scheduler(requestWebGLRender);
+        const plotInteractions = new PlotInteractionController(this);
         if (options.downloadIcon === undefined) {
             this.downloadIcon = true;
         } else {
@@ -120822,9 +121033,13 @@ class Board extends Board$1 {
                 trafficLight: "green"
             },
             services: {
-                scheduler
+                scheduler,
+                plotInteractions
             },
             events: {
+                boxes: {
+                    update: this.sharedState.requestUpdateBoxes
+                },
                 webgl: {
                     render: requestWebGLRender
                 },
@@ -120911,74 +121126,10 @@ class Board extends Board$1 {
     }
 
     plotGroupModal() {
-        this.clearWebGLRenderer();
-        const modal = select$1(`#${this.id}-modal`);
-        const modalContent = select$1(`#${this.id}-modal-content`);
-        const boundMakePlotGroupDetailed = this.makePlotGroupDetailed.bind(this);
-        const boundMakePlotGroupFilter = this.makePlotGroupFilter.bind(this);
-        modalContent.append("a")
-            .attr("class", "cancel")
-            .style("text-decoration", "none")
-            .style("position", "absolute")
-            .style("top", "0")
-            .style("right", "10px")
-            .style("cursor", "pointer")
-            .html("cancel")
-            .on("click", () => {
-                modal.style("display", "none");
-                modalContent.selectAll("*").remove();
-        });
-        modalContent.append("h4").html("Add plot container");
-        modalContent.append("hr");
-        const buttonContainer = modalContent.append("div")
-            .attr("class", "button-container");
-        const detailedButton = buttonContainer.append("button")
-            .attr("class", "button")
-            .html("Detail")
-            .on("click", () => {
-                boundMakePlotGroupDetailed();
-                modal.style("display", "none");
-                modalContent.selectAll("*").remove();
-            });
-        if (this.detailedContainer) detailedButton.attr("disabled", true);
-
-        const filterButton = buttonContainer.append("button")
-            .attr("class", "button")
-            .html("Filters")
-            .on("click", () => {
-                boundMakePlotGroupFilter();
-                modal.style("display", "none");
-                modalContent.selectAll("*").remove();
-            });
-        if (this.filterContainer) filterButton.attr("disabled", true);
-
-        modal.style("display", "block");
+        this.sharedState.services.plotInteractions.openBoardPlotGroupSelector(this);
     }
 
     positionPlotGroup() {
-    }
-
-    makePlotGroupDetailed() {
-        this.detailedContainer = true;
-        const dataset = this.sharedStateByAncestorId["context"].datasets[0];
-        const boxesToAdd = dataset.availablePlots.map( plotJson => createBoxFromJson(plotJson) );              
-        const plotGroupBox = new Box({x:200,y:100, width:800, height:500, margin:0, autoLayout:true, component: new PlotGroup({layout:{title:"Detail plots", icons:["filter"]}})});
-        this.sharedState.requestUpdateBoxes.state = {boxesToAdd:[plotGroupBox]};
-        const plotGroupBoxId = plotGroupBox.id;
-        const parentBox = this.boxes.find( box => box.id == plotGroupBoxId );
-        parentBox.sharedState.requestUpdateBoxes.state = {boxesToAdd, boxesToRemove:[]};   
-    }
-
-    makePlotGroupFilter() {
-        this.filterContainer = true;
-        this.sharedStateByAncestorId["context"].showFilters = true;
-        const datasets = this.sharedStateByAncestorId["context"].datasets;
-        const datasetId = datasets[0].id; // set to first dataset for now
-        //this.sharedStateByAncestorId["context"].requestCreateFilter.state = {datasetId};
-        const filters = this.sharedStateByAncestorId["context"].filters;
-        const filterId = filters[filters.length-1].id;
-        const plotGroupBox = new Box({x:200,y:100, width:500, height:500, margin:0, autoLayout:true, component: new PlotGroup({layout:{title:"Filter plots", filterPlots:true, datasetId, filterId, icons:["add"]}})});
-        this.sharedState.requestUpdateBoxes.state = {boxesToAdd:[plotGroupBox]};
     }
 
     webGLRenderOrderUpdate() {
@@ -120995,7 +121146,8 @@ class Board extends Board$1 {
     }
 
     clearWebGLRenderer() {
-        const renderer = this.sharedStateByAncestorId["context"].renderer;
+        const renderer = this.sharedStateByAncestorId?.context?.services?.renderer;
+        if (!renderer) return;
         renderer.setClearColor(0x000000, 0); 
         renderer.clear();
     }
@@ -121087,24 +121239,27 @@ class Context extends Context$1 {
     }
 
     createNewFilter(data) {
-        datasetId = data.datasetId;
-        const newFilter = this.datasets.find( dataset => dataset.id == datasetId ).createFilter();
+        const datasetId = data.datasetId;
+        const datasets = this.sharedState.state.datasets;
+        const targetDataset = datasets.find(dataset => dataset.id === datasetId);
+        if (!targetDataset) return;
+        const newFilter = targetDataset.createFilter();
         this.addFilter(newFilter);
     }
 
     createDerivedDataStore(data) {
         const derivedData = {name:data.name, data:[], newData: new Observable({flag: true, state:false})};
-        this.sharedState.derivedData.push(derivedData);
+        this.sharedState.state.derivedData.push(derivedData);
     }
 
     saveToDerivedData(data) {
-        let derivedData = this.sharedState.derivedData.find( d => d.name == data.name );
+        let derivedData = this.sharedState.state.derivedData.find( d => d.name === data.name );
         if (!derivedData) {
             this.createDerivedDataStore({name:data.name});
-            derivedData = this.sharedState.derivedData.find( d => d.name == data.name );
+            derivedData = this.sharedState.state.derivedData.find( d => d.name === data.name );
         }
         const itemId = data.itemId;
-        const targetStore = derivedData.data.find( d => d.itemId == itemId );
+        const targetStore = derivedData.data.find( d => d.itemId === itemId );
         if (targetStore) {
             targetStore.data = data.data;
             targetStore.newData = true;
@@ -121115,10 +121270,10 @@ class Context extends Context$1 {
     }
 
     createDimension(data) {
-        let dimension = this.sharedState.dimensions.find( d => d.name == data.name );
+        let dimension = this.sharedState.state.dimensions.find( d => d.name === data.name );
         if (!dimension) {
             dimension = new Observable({name:data.name, state:{value:data.value, brushing:false}, flag:false});
-            this.sharedState.dimensions.push(dimension);
+            this.sharedState.state.dimensions.push(dimension);
         } else {
             if (data.value !== null && data.value !== undefined) {
                 dimension.state = {value: data.value, brushing: false};
@@ -121127,29 +121282,13 @@ class Context extends Context$1 {
     }
 
     setDimension(data) {
-        let dimension = this.sharedState.dimensions.find( d => d.name == data.name );
+        let dimension = this.sharedState.state.dimensions.find( d => d.name === data.name );
         if (dimension) {
             dimension.state = data.dimensionState;
         }
     }
 
     addBoardFromJson(boardJson) {
-        /*
-        const createBoxFromJson = (boxJson) => { 
-            const position = boxJson.position;
-            const options = boxJson.options;
-            const comp = boxJson.component;
-            const layout = comp.layout;
-            const data = comp.data;
-            const fetchData = comp.fetchData;
-            const type = comp.type;
-            const ctrl = comp.ctrl;
-            const componentClass = getComponentFromType(type);
-            const component = new componentClass({layout, data, fetchData, type, ctrl});
-            const box = new Box({...position, ...options, component});
-            return box;
-        }*/
-
         const addBoxesToBox = (parentBox, boxesJson) => {
             boxesJson.forEach( boxJson => {
                 const box = createBoxFromJson(boxJson);
@@ -121171,27 +121310,10 @@ class Context extends Context$1 {
                 addBoxesToBox(box, boxJson.boxes);
             }
         });
-            
-        console.log(board);
         return board;
 
     }
    
-}
-
-function createBoxFromJson(boxJson) { 
-    const position = boxJson.position || {x:0, y:0, width:250, height:250};
-    const options = boxJson.options || {};
-    const comp = boxJson.component;
-    const layout = comp.layout || {};
-    const data = comp.data || null;
-    const fetchData = comp.fetchData || null;
-    const type = comp.type;
-    const ctrl = comp.ctrl || null;
-    const componentClass = getComponentFromType(type);
-    const component = new componentClass({layout, data, fetchData, type, ctrl});
-    const box = new Box({...position, ...options, component});
-    return box;
 }
 
 let array8 = arrayUntyped,
@@ -123106,15 +123228,11 @@ class Filter {
         this.requestSetContinuousFilterRange = new Observable({flag: false, state: {}});
         this.requestSetCategoricalFilter = new Observable({flag: false, state: {}});
         this.highlightItemIds = new Observable({flag: false, state: {itemIds:[]}});
-        console.log(this);
 
         if (this.type == "crossfilter") {
-            console.log("crossfilter");
-            console.log(this);
             this.cf = crossfilter( options.data );
-            console.log("ok here");
-            console.log(this.cf);
             const cf = this.cf;
+            this.allDim = cf.dimension( d => d.itemId );
             this.categoricalDims = this.categoricalProperties.map( p => cf.dimension( d => d[ p ] ) );
             this.continuousDims = this.continuousProperties.map( p => cf.dimension( d => d[ p ] ) );
             this.categoricalDims.forEach( dim => dim.filterAll() );
@@ -123131,12 +123249,14 @@ class Filter {
             const continuousDims = this.continuousDims;
             continuousFilterSelectedRanges[ dimId ] = range;
             continuousFilterSelectedRanges.forEach( ( selectedRange, i ) => {
-                continuousDims[ i ].filterAll();
-                if ( selectedRange.length !== 0 ) {
-                  continuousDims[ i ].filter( d => d >= selectedRange[ 0 ] && d <= selectedRange[ 1 ] ? true : false );
+                const dim = continuousDims?.[ i ];
+                if (!dim) return;
+                dim.filterAll();
+                if ( Array.isArray(selectedRange) && selectedRange.length !== 0 ) {
+                  dim.filter( d => d >= selectedRange[ 0 ] && d <= selectedRange[ 1 ] ? true : false );
                 }
             } );
-            const currentMetaData = this.categoricalDims[0].top(Infinity);
+            const currentMetaData = this.allDim?.top ? this.allDim.top(Infinity) : options.data || [];
             this.itemIdsInFilter.state = {itemIds: currentMetaData.map( d => d.itemId), brushing };
             this.labelsInFilter = currentMetaData.map( d => d.label );
         }
@@ -123159,14 +123279,15 @@ class Filter {
             }
 
             categoricalFilterSelected.forEach( ( filters, i ) => {
+                const dim = categoricalDims?.[i];
+                if (!dim) return;
                 if ( filters.length === 0 ) {
-                  //reset filter
-                  categoricalDims[ i ].filterAll();
+                  dim.filterAll();
                 } else {
-                  categoricalDims[ i ].filter( ( d ) => filters.indexOf( d ) > -1 );
+                  dim.filter( ( d ) => filters.indexOf( d ) > -1 );
                 }
               } );
-            const currentMetaData = this.categoricalDims[0].top(Infinity);
+            const currentMetaData = this.allDim?.top ? this.allDim.top(Infinity) : options.data || [];
             this.itemIdsInFilter.state = {itemIds: currentMetaData.map( d => d.itemId), brushing };
             this.labelsInFilter = currentMetaData.map( d => d.label );
         }
@@ -123178,21 +123299,24 @@ class Dataset {
 		if (!options) { options={}; }
 		this.name = options.name || "dataset";
 		this.url = options.url;
-		this.csv = options.csv || false;
-		this.data = options.data || null;
-		this.metaDataFilter = options.metaDataFilter || false;
-		this.metaDataFilterKey = options.metaDataFilterKey || null;
-		this.metaDataFilterValue = options.metaDataFilterValue || null;
-		this.categoricalProperties = options.categoricalProperties || [];
-		this.continuousProperties = options.continuousProperties || [];
-		this.generateItemIds = options.generateItemIds || false;
-		this.setLabelstoItemIds = options.setLabelstoItemIds || false;
-		this.autoDetectProperties = options.autoDetectProperties || true;
-		this.generateLabelsFromMetaData = options.generateLabelsFromMetaData || false;
-		this.discardRowsWithUndefinedValues = options.discardRowsWithUndefinedValues || false;
-		this.itemIdRoot = options.itemIdRoot || "item";
-		this.itemIdFormat = options.itemIdFormat || "04";
-		this.availablePlots = options.availablePlots || [];
+		this.csv = options.csv ?? false;
+		this.data = options.data ?? null;
+		this.metaDataFilter = options.metaDataFilter ?? false;
+		this.metaDataFilterKey = options.metaDataFilterKey ?? null;
+		this.metaDataFilterValue = options.metaDataFilterValue ?? null;
+		this.categoricalProperties = options.categoricalProperties ?? [];
+		this.continuousProperties = options.continuousProperties ?? [];
+		this.generateItemIds = options.generateItemIds ?? false;
+		this.setLabelstoItemIds = options.setLabelstoItemIds ?? false;
+		this.autoDetectProperties = options.autoDetectProperties ?? true;
+		this.labelFields = Array.isArray(options.generateLabelsFromMetaData)
+			? options.generateLabelsFromMetaData
+			: Array.isArray(options.labelFields) ? options.labelFields : null;
+		this.generateLabelsFromMetaData = !!options.generateLabelsFromMetaData || !!this.labelFields;
+		this.discardRowsWithUndefinedValues = options.discardRowsWithUndefinedValues ?? false;
+		this.itemIdRoot = options.itemIdRoot ?? "item";
+		this.itemIdFormat = options.itemIdFormat ?? "04";
+		this.availablePlots = options.availablePlots ?? [];
 		this.header = null;
 	}
 
@@ -123210,7 +123334,7 @@ class Dataset {
 			if (this.setLabelstoItemIds) {
 				this.setLabelstoIds();
 			}
-			if (this.generateLabelsFromMetaData) {
+			if (this.generateLabelsFromMetaData && this.labelFields) {
 				this.generateLabelsFromData();
 			}
 			this.getUniqueValuesAndExtents();
@@ -123221,6 +123345,9 @@ class Dataset {
 		const discardRowsWithUndefinedValues = this.discardRowsWithUndefinedValues;
 		if (!this.csv) {
 			let response = await fetch(this.url);
+			if (!response.ok) {
+				throw new Error(`Failed to fetch dataset: ${response.status} ${response.statusText}`);
+			}
 			let loadedMetaData = await response.json();
 			this.header = loadedMetaData.header || null;
 			if (this.header) {
@@ -123274,13 +123401,15 @@ class Dataset {
 	}
 
 	generateLabelsFromData() {
+		const fields = this.labelFields || [];
+		if (!fields.length) return;
 		this.data.forEach( (d, index) => {
 			let label="";
-			this.generateLabelsFromMetaData.forEach( k => {
-				label += d[k] + "; ";
+			fields.forEach( k => {
+				label += `${d[k]}; `;
 			});
 			label = label.slice(0,-2);
-			this.data[index] = {...d, label:label};
+			this.data[index] = {...d, label};
 		});
 	}
 
@@ -123307,9 +123436,7 @@ class Dataset {
 		options.categoricalUniqueValues = this.categoricalUniqueValues;
 		options.continuousExtents = this.continuousExtents;
 		options.allItemIds = this.data.map( d => d.itemId );
-		console.log(options);
 		const filter = new Filter(options);
-		console.log(filter);
 
 		return filter;
 	}

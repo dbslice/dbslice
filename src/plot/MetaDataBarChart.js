@@ -19,11 +19,9 @@ class MetaDataBarChart extends SvgPlotBase {
 
     this.dimId = this.filter.categoricalProperties.indexOf(this.data.property);
 
-    const filterObsId = this.filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-    this.subscriptions.push({ observable: this.filter.itemIdsInFilter, id: filterObsId });
+    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
     if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      const highlightObsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-      this.subscriptions.push({ observable: this.filter.highlightItemIds, id: highlightObsId });
+      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
     }
   }
 

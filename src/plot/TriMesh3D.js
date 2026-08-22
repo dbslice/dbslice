@@ -35,13 +35,14 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   initBindings() {
+    super.initBindings();
+
     const filterId = this.layout.filterId;
     if (filterId && this.contextState?.filters) {
       this.filter = this.contextState.filters.find((f) => f.id === filterId);
       this.filterId = filterId;
       if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        const obsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-        this.subscriptions.push({ observable: this.filter.highlightItemIds, id: obsId });
+        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
       }
     }
 
@@ -54,8 +55,7 @@ class TriMesh3D extends WebGLPlotBase {
         requestCreateDimension.state = { name, value: cut.value ?? null };
         const dim = dimensions.find((d) => d.name === name);
         if (dim) {
-          const obsId = dim.subscribe((data) => this.onCutDimensionChange(name, data));
-          this.subscriptions.push({ observable: dim, id: obsId });
+          this.subscribe(dim, (data) => this.onCutDimensionChange(name, data));
         }
       });
     }
@@ -67,11 +67,12 @@ class TriMesh3D extends WebGLPlotBase {
       const requestCreateDimension = this.contextEvents?.dimensions?.create;
       const dimensions = this.contextState?.dimensions;
       dimNames.forEach((dimName) => {
-        requestCreateDimension?.(requestCreateDimension.state = { name: dimName, value: null });
+        if (requestCreateDimension) {
+          requestCreateDimension.state = { name: dimName, value: null };
+        }
         const dim = dimensions?.find((d) => d.name === dimName);
         if (dim) {
-          const obsId = dim.subscribe((data) => this.handleDimensionChange(dimName, data));
-          this.subscriptions.push({ observable: dim, id: obsId });
+          this.subscribe(dim, (data) => this.handleDimensionChange(dimName, data));
         }
       });
     }
@@ -314,9 +315,12 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   remove() {
-    super.remove?.();
+    this.clearMeshes();
+    this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    this.controls?.dispose?.();
     this.textureLUT?.dispose?.();
     this.textureLUT = null;
+    super.remove();
   }
 
   addAxes() {

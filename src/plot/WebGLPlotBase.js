@@ -20,6 +20,7 @@ export class WebGLPlotBase extends Plot {
     this.addPlotAreaDiv();
     this.initOverlaySvg();
     this.setLasts();
+    this.captureBoxSharedState();
     this.initBindings();
     this.update();
   }

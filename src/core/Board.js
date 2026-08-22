@@ -1,11 +1,9 @@
 import { Board as bbBoard, Observable } from 'board-box';
-import { PlotGroup } from '../plot/PlotGroup.js';
-import { Box } from './Box.js';
 import * as d3 from 'd3v7';
 import { icon } from '@fortawesome/fontawesome-svg-core';
 import { faDownload  } from '@fortawesome/free-solid-svg-icons';
-import { createBoxFromJson } from './Context.js';
-import { Scheduler } from '../plot/Scheduler.js';
+import { Scheduler } from './services/Scheduler.js';
+import { PlotInteractionController } from './ui/PlotInteractionController.js';
 //import cloneDeep from 'lodash/cloneDeep';
 
 class Board extends bbBoard {
@@ -17,6 +15,7 @@ class Board extends bbBoard {
         const requestSetTrafficLightColor = new Observable({flag:false, state:"green"});
         requestSetTrafficLightColor.subscribe( this.setTrafficLightColor.bind(this) );
         const scheduler = new Scheduler(requestWebGLRender);
+        const plotInteractions = new PlotInteractionController(this);
         if (options.downloadIcon === undefined) {
             this.downloadIcon = true;
         } else {
@@ -28,9 +27,13 @@ class Board extends bbBoard {
                 trafficLight: "green"
             },
             services: {
-                scheduler
+                scheduler,
+                plotInteractions
             },
             events: {
+                boxes: {
+                    update: this.sharedState.requestUpdateBoxes
+                },
                 webgl: {
                     render: requestWebGLRender
                 },
@@ -117,79 +120,10 @@ class Board extends bbBoard {
     }
 
     plotGroupModal() {
-        this.clearWebGLRenderer();
-        const modal = d3.select(`#${this.id}-modal`);
-        const modalContent = d3.select(`#${this.id}-modal-content`);
-        const boundMakePlotGroupDetailed = this.makePlotGroupDetailed.bind(this);
-        const boundMakePlotGroupFilter = this.makePlotGroupFilter.bind(this);
-        modalContent.append("a")
-            .attr("class", "cancel")
-            .style("text-decoration", "none")
-            .style("position", "absolute")
-            .style("top", "0")
-            .style("right", "10px")
-            .style("cursor", "pointer")
-            .html("cancel")
-            .on("click", () => {
-                modal.style("display", "none");
-                modalContent.selectAll("*").remove();
-        });
-        modalContent.append("h4").html("Add plot container");
-        modalContent.append("hr");
-        const buttonContainer = modalContent.append("div")
-            .attr("class", "button-container");
-        const detailedButton = buttonContainer.append("button")
-            .attr("class", "button")
-            .html("Detail")
-            .on("click", () => {
-                boundMakePlotGroupDetailed();
-                modal.style("display", "none");
-                modalContent.selectAll("*").remove();
-            });
-        if (this.detailedContainer) detailedButton.attr("disabled", true);
-
-        const filterButton = buttonContainer.append("button")
-            .attr("class", "button")
-            .html("Filters")
-            .on("click", () => {
-                boundMakePlotGroupFilter();
-                modal.style("display", "none");
-                modalContent.selectAll("*").remove();
-            });
-        if (this.filterContainer) filterButton.attr("disabled", true);
-
-        modal.style("display", "block");
+        this.sharedState.services.plotInteractions.openBoardPlotGroupSelector(this);
     }
 
     positionPlotGroup() {
-    }
-
-    makePlotGroupDetailed() {
-        this.detailedContainer = true;
-        const contextState = this.sharedStateByAncestorId?.context?.state;
-        const dataset = contextState?.datasets?.[0];
-        if (!dataset) return;
-        const boxesToAdd = dataset.availablePlots.map( plotJson => createBoxFromJson(plotJson) );              
-        const plotGroupBox = new Box({x:200,y:100, width:800, height:500, margin:0, autoLayout:true, component: new PlotGroup({layout:{title:"Detail plots", icons:["filter"]}})});
-        this.sharedState.requestUpdateBoxes.state = {boxesToAdd:[plotGroupBox]};
-        const plotGroupBoxId = plotGroupBox.id;
-        const parentBox = this.boxes.find( box => box.id == plotGroupBoxId );
-        parentBox.sharedState.requestUpdateBoxes.state = {boxesToAdd, boxesToRemove:[]};   
-    }
-
-    makePlotGroupFilter() {
-        this.filterContainer = true;
-        const contextShared = this.sharedStateByAncestorId?.context;
-        const contextState = contextShared?.state;
-        if (contextState) contextState.showFilters = true;
-        const datasets = contextState?.datasets || [];
-        const datasetId = datasets[0]?.id; // set to first dataset for now
-        if (!datasetId) return;
-        const filters = contextState?.filters || [];
-        const filterId = filters.length ? filters[filters.length-1].id : null;
-        if (!filterId) return;
-        const plotGroupBox = new Box({x:200,y:100, width:500, height:500, margin:0, autoLayout:true, component: new PlotGroup({layout:{title:"Filter plots", filterPlots:true, datasetId, filterId, icons:["add"]}})});
-        this.sharedState.requestUpdateBoxes.state = {boxesToAdd:[plotGroupBox]};
     }
 
     webGLRenderOrderUpdate() {

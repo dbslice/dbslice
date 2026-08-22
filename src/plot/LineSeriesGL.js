@@ -22,16 +22,16 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 
   initBindings() {
+    super.initBindings();
+
     const filterId = this.layout.filterId || this.fetchData?.filterId;
     if (filterId && this.contextState?.filters) {
       this.filter = this.contextState.filters.find((f) => f.id === filterId);
       if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        const obsId = this.filter.highlightItemIds.subscribe(this.highlightItems.bind(this));
-        this.subscriptions.push({ observable: this.filter.highlightItemIds, id: obsId });
+        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
       }
       if (this.filter?.itemIdsInFilter && this.fetchData?.urlTemplate) {
-        const obsId = this.filter.itemIdsInFilter.subscribe(this.handleFilterChange.bind(this));
-        this.subscriptions.push({ observable: this.filter.itemIdsInFilter, id: obsId });
+        this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
         if (this.fetchData.getItemIdsFromFilter) {
           this.fetchData.itemIds = this.filter.itemIdsInFilter.state.itemIds;
         }
@@ -46,8 +46,7 @@ class LineSeriesGL extends WebGLPlotBase {
         store = (this.contextState?.derivedData || []).find((d) => d.name == this.fetchData.derivedDataName);
       }
       if (store?.newData) {
-        const obsId = store.newData.subscribe(this.handleDerivedDataChange.bind(this));
-        this.subscriptions.push({ observable: store.newData, id: obsId });
+        this.subscribe(store.newData, this.handleDerivedDataChange);
       }
     }
 
@@ -56,11 +55,12 @@ class LineSeriesGL extends WebGLPlotBase {
       const dimensions = this.contextState?.dimensions;
       const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
       dimNames.forEach((dimName) => {
-        requestCreateDimension?.(requestCreateDimension.state = { name: dimName, value: null });
+        if (requestCreateDimension) {
+          requestCreateDimension.state = { name: dimName, value: null };
+        }
         const dim = dimensions?.find((d) => d.name === dimName);
         if (dim) {
-          const obsId = dim.subscribe(this.handleDimensionChange.bind(this));
-          this.subscriptions.push({ observable: dim, id: obsId });
+          this.subscribe(dim, this.handleDimensionChange);
         }
       });
     }
@@ -332,9 +332,7 @@ class LineSeriesGL extends WebGLPlotBase {
     this.requestUpdate();
   }
 
-  async handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    await this.requestUpdate();
+  handleDerivedDataChange() {
     this.fetchDataNow = true;
     this.requestUpdate();
   }
@@ -359,18 +357,19 @@ class LineSeriesGL extends WebGLPlotBase {
         avgValue = d3.mean(this.yRange);
       }
       const initValue = cut.value ?? avgValue;
-      requestCreateDimension?.(requestCreateDimension.state = { name: cut.dimensionName, value: initValue });
+      if (requestCreateDimension) {
+        requestCreateDimension.state = { name: cut.dimensionName, value: initValue };
+      }
       const dimension = dimensions?.find((d) => d.name == cut.dimensionName);
       const dimValue = dimension?.state?.value ?? initValue;
       cutToAdd.value = dimValue;
       if (dimension) {
-        const obsId = dimension.subscribe((data) => {
+        this.subscribe(dimension, (data) => {
           const c = this.cuts.find((d) => d.dimensionName == cut.dimensionName);
           if (!c) return;
           c.value = data.value;
           this.setCutLinePosition(cut.dimensionName);
         });
-        this.subscriptions.push({ observable: dimension, id: obsId });
       }
       this.cuts.push(cutToAdd);
     });
@@ -435,9 +434,10 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 
   remove() {
-    this.removeSubscriptions();
     this.clearLines();
     this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    this.controls?.dispose?.();
+    super.remove();
   }
 }
 

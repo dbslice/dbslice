@@ -42,7 +42,7 @@ class DimensionSliders extends Plot {
     }
 
     remove() {
-        this.removeSubscriptions();
+        super.remove();
     }
 
     initSliders() {
@@ -73,13 +73,12 @@ class DimensionSliders extends Plot {
             const dimValue = dimension?.state?.value ?? initValue;
             sliderToAdd.value = dimValue;
             if (dimension) {
-                const obsId = dimension.subscribe( (data) => {
+                this.subscribe(dimension, (data) => {
                     const s = this.sliders.find( d => d.dimensionName === dimensionName );
                     if (!s) return;
                     s.value = data.value;
                     this.setSliderPosition(dimensionName);
                 });
-                this.subscriptions.push({observable:dimension, id:obsId});
             }
             this.sliders.push(sliderToAdd);
 
