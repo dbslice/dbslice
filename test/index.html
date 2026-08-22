@@ -3,20 +3,39 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Plot Tests</title>
+  <title>dbslice Test Board</title>
   <style>
-    body { font-family: sans-serif; margin: 24px; }
-    ul { list-style: none; padding: 0; }
-    li { margin: 8px 0; }
-    a { text-decoration: none; color: #0a66c2; }
-    a:hover { text-decoration: underline; }
+    body { margin: 0; font-family: sans-serif; }
+    #board-root { position: relative; width: 1400px; height: 900px; margin: 16px auto; border: 1px solid #ccc; }
+    .notes { width: 1400px; margin: 16px auto 0; font-size: 14px; color: #444; }
   </style>
 </head>
 <body>
-  <h1>Plot Tests</h1>
-  <p>Serve from the repository root (e.g. <code>python3 -m http.server 8000</code>) so the built bundle at <code>/build/dbslice.js</code> is available, then open the links below.</p>
-  <ul>
-    <li><a href="./plot-tests/meta-data/index.html">MetaData plots demo</a></li>
-  </ul>
+  <div class="notes">
+    Deterministic reference board for manual validation. Use the metadata plots on the left to change the filtered item set used by the line plot and GLTF viewers on the right.
+  </div>
+  <div id="board-root"></div>
+  <script type="module">
+    import { Context, Dataset } from "/build/dbslice.js";
+
+    const metaUrl = "/test/metaData.json";
+    const boardConfigUrl = "/test/board.json";
+
+    async function main() {
+      const boardJson = await fetch(boardConfigUrl).then((r) => r.json());
+
+      const ctx = new Context();
+      const dataset = new Dataset({ url: metaUrl, autoDetectProperties: true });
+      await dataset.fetchData();
+      ctx.addDataset(dataset);
+      ctx.addFilter(dataset.createFilter());
+
+      const board = ctx.addBoardFromJson(boardJson);
+      board.id = "board-root";
+      board.make();
+    }
+
+    main().catch((err) => console.error(err));
+  </script>
 </body>
 </html>

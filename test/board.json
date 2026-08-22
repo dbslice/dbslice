@@ -1,0 +1,95 @@
+{
+  "position": { "x": 0, "y": 0, "width": 1400, "height": 900, "margin": 0 },
+  "boxes": [
+    {
+      "position": { "x": 0, "y": 0, "width": 300, "height": 220, "margin": 0 },
+      "options": {},
+      "component": {
+        "type": "MetaDataHistogram",
+        "layout": { "title": "Average f", "highlightItems": true },
+        "data": { "filterId": "filter-0", "property": "Average f" },
+        "fetchData": null
+      },
+      "boxes": []
+    },
+    {
+      "position": { "x": 320, "y": 0, "width": 300, "height": 220, "margin": 0 },
+      "options": {},
+      "component": {
+        "type": "MetaDataBarChart",
+        "layout": { "title": "Model type", "highlightItems": true },
+        "data": { "filterId": "filter-0", "property": "Model type" },
+        "fetchData": null
+      },
+      "boxes": []
+    },
+    {
+      "position": { "x": 0, "y": 240, "width": 620, "height": 300, "margin": 0 },
+      "options": {},
+      "component": {
+        "type": "MetaDataScatter",
+        "layout": { "title": "Average vs Peak", "highlightItems": true },
+        "data": {
+          "filterId": "filter-0",
+          "xProperty": "Average f",
+          "yProperty": "Peak f",
+          "cProperty": "Simulation type"
+        },
+        "fetchData": null
+      },
+      "boxes": []
+    },
+    {
+      "position": { "x": 650, "y": 0, "width": 730, "height": 300, "margin": 0 },
+      "options": {},
+      "component": {
+        "type": "LineSeries",
+        "layout": {
+          "title": "Line series for current filter",
+          "highlightItems": true,
+          "filterId": "filter-0",
+          "cSet": "Simulation type"
+        },
+        "data": {},
+        "fetchData": {
+          "urlTemplate": "/test/items/${itemId}/line.json",
+          "filterId": "filter-0",
+          "getItemIdsFromFilter": true,
+          "datasetId": "dataset-0",
+          "dataFilterType": "lineSeriesFromLines",
+          "dataFilterConfig": {
+            "cProperty": "Simulation type"
+          }
+        }
+      },
+      "boxes": []
+    },
+    {
+      "position": { "x": 650, "y": 320, "width": 730, "height": 560, "margin": 0 },
+      "options": { "autoLayout": true },
+      "component": {
+        "type": "PlotGroup",
+        "layout": { "title": "GLTF viewers for current filter" },
+        "data": {},
+        "fetchData": null,
+        "ctrl": {
+          "type": "GLTFViewer",
+          "layout": {
+            "title": "${itemId}",
+            "width": 220,
+            "height": 220,
+            "cameraSync": false
+          },
+          "fetchData": {
+            "urlTemplate": "/test/items/${itemId}/model.gltf",
+            "dataMode": "url",
+            "filterId": "filter-0",
+            "getItemIdsFromFilter": true,
+            "autoFetchOnFilterChange": true
+          }
+        }
+      },
+      "boxes": []
+    }
+  ]
+}

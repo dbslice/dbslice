@@ -1,0 +1,44 @@
+{
+  "header": {
+    "categoricalProperties": ["Simulation type", "Model type"],
+    "continuousProperties": ["Average f", "Std dev f", "Peak f"]
+  },
+  "data": [
+    {
+      "itemId": "item_00",
+      "Simulation type": "Laminar",
+      "Model type": "Baseline",
+      "Average f": 0.71,
+      "Std dev f": 0.22,
+      "Peak f": 1.04,
+      "label": "Laminar baseline"
+    },
+    {
+      "itemId": "item_01",
+      "Simulation type": "Laminar",
+      "Model type": "Improved",
+      "Average f": 0.83,
+      "Std dev f": 0.25,
+      "Peak f": 1.18,
+      "label": "Laminar improved"
+    },
+    {
+      "itemId": "item_02",
+      "Simulation type": "Turbulent",
+      "Model type": "Baseline",
+      "Average f": 0.95,
+      "Std dev f": 0.28,
+      "Peak f": 1.31,
+      "label": "Turbulent baseline"
+    },
+    {
+      "itemId": "item_03",
+      "Simulation type": "Turbulent",
+      "Model type": "Improved",
+      "Average f": 1.07,
+      "Std dev f": 0.26,
+      "Peak f": 1.42,
+      "label": "Turbulent improved"
+    }
+  ]
+}
