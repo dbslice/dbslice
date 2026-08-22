@@ -1,0 +1,296 @@
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { parse } from "acorn";
+
+const rootDir = process.cwd();
+const srcDir = path.join(rootDir, "src");
+const args = new Set(process.argv.slice(2));
+const jsonMode = args.has("--json");
+const includeAllowlisted = args.has("--include-allowlisted");
+
+const allowlistedByRule = {
+  "no-raw-raf-in-plot": new Set(["src/plot/Plot.js"]),
+};
+
+const allowedCorePlotImports = new Set([
+  "Plot.js",
+  "SvgPlotBase.js",
+  "WebGLPlotBase.js",
+  "PlotGroup.js",
+  "getComponentFromType.js",
+  "filterPlots.js",
+]);
+
+const domSelectorMethods = new Set([
+  "select",
+  "selectAll",
+  "querySelector",
+  "querySelectorAll",
+  "getElementById",
+]);
+
+async function main() {
+  const files = await collectSourceFiles(srcDir);
+  const violations = [];
+  const allowlisted = [];
+
+  for (const filePath of files) {
+    const fileText = await readFile(filePath, "utf8");
+    const relativePath = path.relative(rootDir, filePath);
+    const ast = parse(fileText, {
+      ecmaVersion: "latest",
+      sourceType: "module",
+      locations: true,
+    });
+
+    const report = (node, ruleId, message) => {
+      const finding = makeFinding(relativePath, node, ruleId, message);
+      if (allowlistedByRule[ruleId]?.has(relativePath)) {
+        allowlisted.push(finding);
+        return;
+      }
+      violations.push(finding);
+    };
+
+    checkImportBoundaries(relativePath, ast, report);
+    checkAwaitRequestUpdate(relativePath, ast, report);
+    checkRawRequestAnimationFrame(relativePath, ast, report);
+    checkBoardModalDom(relativePath, ast, report);
+    checkWebGLLifecycle(relativePath, ast, report);
+  }
+
+  if (jsonMode) {
+    process.stdout.write(
+      JSON.stringify(
+        {
+          violations,
+          allowlisted: includeAllowlisted ? allowlisted : [],
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+  } else {
+    violations.forEach((finding) => {
+      process.stdout.write(formatFinding(finding) + "\n");
+    });
+    if (includeAllowlisted) {
+      allowlisted.forEach((finding) => {
+        process.stdout.write(`${formatFinding(finding)} allowlisted\n`);
+      });
+    }
+    if (!violations.length) {
+      process.stdout.write("Architecture check passed.\n");
+    }
+  }
+
+  process.exitCode = violations.length ? 1 : 0;
+}
+
+async function collectSourceFiles(dir) {
+  const files = [];
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectSourceFiles(fullPath)));
+      continue;
+    }
+    if (entry.isFile() && fullPath.endsWith(".js")) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+function checkImportBoundaries(relativePath, ast, report) {
+  walkAst(ast, (node) => {
+    if (node.type !== "ImportDeclaration") return;
+    const source = node.source?.value;
+    if (typeof source !== "string") return;
+
+    if (relativePath.startsWith("src/core/") && isConcretePlotImport(source)) {
+      report(
+        node.source,
+        "core-no-concrete-plot-import",
+        "Core modules must not import plot modules directly.",
+      );
+    }
+
+    if (relativePath.startsWith("src/filters/") && isPlotImport(source)) {
+      report(
+        node.source,
+        "filters-no-plot-import",
+        "Filter modules must not import plot modules.",
+      );
+    }
+  });
+}
+
+function checkAwaitRequestUpdate(relativePath, ast, report) {
+  if (!relativePath.startsWith("src/")) return;
+  walkAst(ast, (node) => {
+    if (node.type !== "AwaitExpression") return;
+    const awaited = unwrapChain(node.argument);
+    if (!awaited || awaited.type !== "CallExpression") return;
+    if (getCalleeName(awaited.callee) !== "requestUpdate") return;
+    report(
+      node,
+      "no-await-request-update",
+      "Do not await requestUpdate(); it is a coalescing signal, not a completion API.",
+    );
+  });
+}
+
+function checkRawRequestAnimationFrame(relativePath, ast, report) {
+  if (!relativePath.startsWith("src/plot/")) return;
+  walkAst(ast, (node) => {
+    if (node.type !== "CallExpression") return;
+    if (getCalleeName(node.callee) !== "requestAnimationFrame") return;
+    report(
+      node,
+      "no-raw-raf-in-plot",
+      "Use the documented scheduling flow instead of raw requestAnimationFrame() in plot-layer files.",
+    );
+  });
+}
+
+function checkBoardModalDom(relativePath, ast, report) {
+  if (!relativePath.startsWith("src/plot/")) return;
+  walkAst(ast, (node) => {
+    if (node.type !== "CallExpression") return;
+    const calleeName = getCalleeName(node.callee);
+    if (!domSelectorMethods.has(calleeName)) return;
+    const selectorText = getStaticText(node.arguments?.[0]);
+    if (!selectorText || !selectorText.includes("modal")) return;
+    report(
+      node,
+      "plot-no-board-modal-dom",
+      "Plot-layer code must not query board modal DOM directly.",
+    );
+  });
+}
+
+function checkWebGLLifecycle(relativePath, ast, report) {
+  if (!relativePath.startsWith("src/plot/")) return;
+  walkAst(ast, (node) => {
+    if (node.type !== "ClassDeclaration" && node.type !== "ClassExpression") return;
+    if (getIdentifierName(node.superClass) !== "WebGLPlotBase") return;
+
+    const initBindingsMethod = getMethod(node, "initBindings");
+    if (initBindingsMethod && !hasSuperCall(initBindingsMethod.value.body, "initBindings")) {
+      report(
+        initBindingsMethod.key,
+        "require-super-init-bindings",
+        "WebGLPlotBase subclasses that override initBindings() must call super.initBindings().",
+      );
+    }
+
+    const removeMethod = getMethod(node, "remove");
+    if (removeMethod && !hasSuperCall(removeMethod.value.body, "remove")) {
+      report(
+        removeMethod.key,
+        "require-super-remove",
+        "WebGLPlotBase subclasses that override remove() must call super.remove().",
+      );
+    }
+  });
+}
+
+function isPlotImport(source) {
+  return source.includes("/plot/") || source.startsWith("../plot/") || source.startsWith("./plot/");
+}
+
+function isConcretePlotImport(source) {
+  if (!isPlotImport(source)) return false;
+  const basename = source.split("/").pop();
+  return !allowedCorePlotImports.has(basename);
+}
+
+function getMethod(classNode, methodName) {
+  return classNode.body.body.find((entry) => {
+    if (entry.type !== "MethodDefinition") return false;
+    return getPropertyName(entry.key) === methodName;
+  });
+}
+
+function hasSuperCall(node, methodName) {
+  let found = false;
+  walkAst(node, (child) => {
+    if (found || child.type !== "CallExpression") return;
+    const callee = unwrapChain(child.callee);
+    if (!callee || callee.type !== "MemberExpression") return;
+    if (callee.object?.type !== "Super") return;
+    if (getPropertyName(callee.property, callee.computed) !== methodName) return;
+    found = true;
+  });
+  return found;
+}
+
+function unwrapChain(node) {
+  return node?.type === "ChainExpression" ? node.expression : node;
+}
+
+function getCalleeName(callee) {
+  const unwrapped = unwrapChain(callee);
+  if (!unwrapped) return null;
+  if (unwrapped.type === "Identifier") return unwrapped.name;
+  if (unwrapped.type === "MemberExpression") {
+    return getPropertyName(unwrapped.property, unwrapped.computed);
+  }
+  return null;
+}
+
+function getIdentifierName(node) {
+  return node?.type === "Identifier" ? node.name : null;
+}
+
+function getPropertyName(node, computed = false) {
+  if (!node) return null;
+  if (!computed && node.type === "Identifier") return node.name;
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  return null;
+}
+
+function getStaticText(node) {
+  if (!node) return null;
+  if (node.type === "Literal" && typeof node.value === "string") {
+    return node.value;
+  }
+  if (node.type === "TemplateLiteral") {
+    return node.quasis.map((part) => part.value.cooked ?? "").join("${}");
+  }
+  return null;
+}
+
+function walkAst(node, visitor) {
+  if (!node || typeof node !== "object") return;
+  if (typeof node.type === "string") {
+    visitor(node);
+  }
+  for (const value of Object.values(node)) {
+    if (!value) continue;
+    if (Array.isArray(value)) {
+      value.forEach((entry) => walkAst(entry, visitor));
+      continue;
+    }
+    if (typeof value === "object") {
+      walkAst(value, visitor);
+    }
+  }
+}
+
+function makeFinding(relativePath, node, ruleId, message) {
+  const line = node.loc?.start?.line ?? 1;
+  const column = (node.loc?.start?.column ?? 0) + 1;
+  return { path: relativePath, line, column, ruleId, message };
+}
+
+function formatFinding(finding) {
+  return `${finding.path}:${finding.line}:${finding.column} ${finding.ruleId} ${finding.message}`;
+}
+
+main().catch((error) => {
+  process.stderr.write(`${error.stack || error}\n`);
+  process.exit(1);
+});
