@@ -171,6 +171,64 @@ test("failed models can retry and late results are released after removal", asyn
   assert.equal(viewer.modelRoot, null);
 });
 
+test("empty manifests and a shared camera leave the first local fit available", () => {
+  const viewer = createViewer("ExtractTilesViewer", { cameraSync: true });
+  const sharedCamera = { position: null };
+  viewer.ancestorIds = ["context", "group"];
+  viewer.sharedStateByAncestorId = { group: { state: { sharedCamera } } };
+  const bounds = { tiles: [{ aabbWorld: [[3, 1, -2], [5, 5, 2]] }] };
+
+  viewer.camera.position.set(7, 8, 9);
+  viewer.recenterCamera({ tiles: [] });
+  viewer.recenterCamera({ tiles: [{ tileId: "unbounded" }] });
+  sharedCamera.position = viewer.camera.position.clone();
+  viewer.recenterCamera(bounds);
+  assert.deepEqual(viewer.camera.position.toArray(), [7, 8, 9]);
+
+  sharedCamera.position = null;
+  viewer.recenterCamera(bounds);
+  assert.deepEqual(viewer.camera.position.toArray(), [4, 3, 7.5]);
+  viewer.remove();
+});
+
+test("tile camera angles use the initial target without controls and fall back to Y up", () => {
+  const viewer = createViewer("ExtractTilesViewer", {
+    setCameraFromDimensions: { position: { thetaX: "angle", r: "radius" } },
+  });
+  const angle = { name: "angle", state: { value: 0 } };
+  const radius = { name: "radius", state: { value: 9 } };
+  viewer.sharedStateByAncestorId = { context: { state: { dimensions: [angle, radius] } } };
+  viewer.recenterCamera({ tiles: [{ aabbWorld: [[3, 1, -2], [5, 5, 2]] }] });
+
+  // Zero radians is a valid angle. Without a live angle, restore the default up vector.
+  viewer.applyCameraDimensions();
+  assert.deepEqual(viewer.camera.position.toArray(), [4, 9, 0]);
+  assert.deepEqual(viewer.camera.up.toArray(), [0, 0, -1]);
+  angle.state.value = null;
+  viewer.applyCameraDimensions();
+  assert.deepEqual(viewer.camera.up.toArray(), [0, 1, 0]);
+
+  viewer.cameraDimConfig.position = { thetaZ: "angle", r: "radius", z: "height" };
+  angle.state.value = 0;
+  viewer.camera.position.z = 7.5;
+  viewer.applyCameraDimensions();
+  assert.equal(viewer.camera.up.y, -1);
+
+  // The target is five units from Z. This view is nearly parallel to the axis.
+  radius.state.value = 5.000001;
+  viewer.applyCameraDimensions();
+  assert.deepEqual(viewer.camera.up.toArray(), [0, 1, 0]);
+  assert.deepEqual(viewer.initialTarget.toArray(), [4, 3, 0]);
+
+  viewer.cameraDimConfig.up = { x: "angle", y: "angle", z: "vertical" };
+  viewer.sharedStateByAncestorId.context.state.dimensions.push({
+    name: "vertical", state: { value: 1 },
+  });
+  viewer.applyCameraDimensions();
+  assert.deepEqual(viewer.camera.up.toArray(), [0, 0, 1]);
+  viewer.remove();
+});
+
 test("each camera dimension change selects tiles and schedules one redraw", async (t) => {
   const viewer = createViewer("ExtractTilesViewer", {
     setCameraFromDimensions: { zoom: "scale", fov: "angle", position: { x: "offset" } },

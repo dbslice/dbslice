@@ -6,6 +6,81 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openBoard, waitForModels } from "./fixtures.mjs";
 
+test("a tiled viewer centres once and keeps a user rotation across timesteps", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  const bounds = [
+    [[3, 1, -2], [5, 5, 2]],
+    [[4, 2, -1], [6, 6, 3]],
+  ];
+  for (const [step, aabbWorld] of bounds.entries()) {
+    const tile = { tileId: step, aabbWorld, url: "/test/data/smoke/item_00/model.gltf" };
+    const manifest = { tiles: [tile] };
+    await page.route(`**/frame-${step}.json`, (route) => route.fulfill({ json: manifest }));
+  }
+
+  const viewer = await page.evaluateHandle(() => {
+    const context = window.testContext;
+    context.removeBoard(window.testBoard);
+    context.createDimension({ name: "frame", value: 0 });
+    context.createDimension({ name: "cameraX", value: 20 });
+    const board = context.addBoardFromJson({
+      position: { targetId: "board-root", width: 600, height: 480 },
+      boxes: [{
+        position: { width: 450, height: 360 },
+        component: {
+          type: "ExtractTilesViewer",
+          layout: { setCameraFromDimensions: { position: { x: "cameraX" } } },
+          fetchData: {
+            getUrlFromDimensions: {
+              dimensionNames: ["frame"],
+              urlTemplate: "/test/frame-${indx0}.json",
+            },
+          },
+        },
+      }],
+    });
+    board.make();
+    return board.boxes[0].component;
+  });
+
+  const pose = () => viewer.evaluate(({ camera, controls }) => ({
+    position: camera.position.toArray(),
+    rotation: camera.quaternion.toArray(),
+    target: controls.target.toArray(),
+    zoom: camera.zoom,
+  }));
+  await page.waitForFunction((plot) => plot.tileManager?.tiles.has(0), viewer);
+  const initial = await pose();
+  // Allow round-off when OrbitControls converts between Cartesian and spherical coordinates.
+  const rounded = (vector) => vector.map((value) => Number(value.toFixed(10)));
+  assert.deepEqual(rounded(initial.target), [4, 3, 0]);
+  assert.deepEqual(rounded(initial.position), [4, 3, 7.5]);
+
+  // A later dimension event can move the camera after the first fit.
+  await page.evaluate(() => {
+    window.testContext.setDimension({ name: "cameraX", dimensionState: { value: 6 } });
+  });
+  const beforeDrag = await pose();
+  assert.ok(Math.abs(beforeDrag.position[0] - 6) < 1e-10);
+  const area = await viewer.evaluate((plot) => plot.plotAreaId);
+  const rect = await page.locator(`#${area}`).boundingBox();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 25, y + 10, { steps: 3 });
+  await page.mouse.up();
+  const rotated = await pose();
+  assert.notDeepEqual(rotated.rotation, beforeDrag.rotation);
+
+  await page.evaluate(() => {
+    window.testContext.setDimension({ name: "frame", dimensionState: { value: 1 } });
+  });
+  await page.waitForFunction((plot) => plot.tileManager?.tiles.has(1), viewer);
+  assert.deepEqual(await pose(), rotated);
+});
+
 test("group cameras follow a local drag only when both viewers enable sync", async (t) => {
   const page = await openBoard(t);
   await waitForModels(page, 4);

@@ -113091,6 +113091,8 @@ class ExtractTilesViewer extends WebGLPlotBase {
     this.tileManager = null;
     this.manifestVersion = 0;
     this.cameraDimConfig = this.layout.setCameraFromDimensions || null;
+    this.firstCenter = true;
+    this.initialTarget = null;
   }
 
   initBindings() {
@@ -113140,7 +113142,12 @@ class ExtractTilesViewer extends WebGLPlotBase {
       const version = ++this.manifestVersion;
       const manifestUrl = this.fetchData?.url || this.requestState?.lastUrl || null;
       this.tileManager.loadManifest(manifest, version, manifestUrl);
-      this.recenterCamera(manifest);
+
+      // A new timestep can have different bounds. Keep the user's view once
+      // the first manifest with usable bounds has established the camera.
+      if (this.firstCenter) {
+        this.recenterCamera(manifest);
+      }
       this.newData = false;
     }
 
@@ -113227,7 +113234,7 @@ class ExtractTilesViewer extends WebGLPlotBase {
     };
 
     const position = this.camera.position.clone();
-    const target = this.controls ? this.controls.target.clone() : null;
+    const target = (this.controls?.target ?? this.initialTarget)?.clone() ?? null;
     applyCoordinates(config.position, position);
     applyCoordinates(config.target, target || position);
 
@@ -113261,21 +113268,23 @@ class ExtractTilesViewer extends WebGLPlotBase {
       if (Number.isFinite(z)) {
         this.camera.up.z = z;
       }
-    }
+    } else if (target) {
+      const thetaX = config.position?.thetaX;
+      const thetaZ = config.position?.thetaZ;
+      const viewDirection = target.clone().sub(position).normalize();
+      const up = new Vector3();
+      if (thetaX && Number.isFinite(readDimension(thetaX))) {
+        up.set(1, 0, 0).cross(viewDirection);
+      } else if (thetaZ && Number.isFinite(readDimension(thetaZ))) {
+        up.set(0, 0, 1).cross(viewDirection);
+      }
 
-    // Looking along the rotation axis gives a zero cross product. Keep the previous up vector.
-    if (!config.up && target) {
-      const view = target.clone().sub(position);
-      if (config.position?.thetaX) {
-        const up = new Vector3(1, 0, 0).cross(view).normalize();
-        if (up.lengthSq() > 1e-12) {
-          this.camera.up.copy(up);
-        }
-      } else if (config.position?.thetaZ) {
-        const up = new Vector3(0, 0, 1).cross(view).normalize();
-        if (up.lengthSq() > 1e-12) {
-          this.camera.up.copy(up);
-        }
+      // With unit vectors this is the squared sine of the angle between them.
+      // Fall back to world Y for a missing angle or a nearly axial view.
+      if (up.lengthSq() > 1e-9) {
+        this.camera.up.copy(up.normalize());
+      } else {
+        this.camera.up.set(0, 1, 0);
       }
     }
 
@@ -113306,13 +113315,13 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   recenterCamera(manifest) {
-    if (!this.camera || !manifest || !Array.isArray(manifest.tiles) || !manifest.tiles.length) {
+    if (!this.firstCenter || !this.camera) {
+      return;
+    }
+    if (!Array.isArray(manifest?.tiles) || !manifest.tiles.length) {
       return;
     }
     if (this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position) {
-      return;
-    }
-    if (this.cameraDimConfig) {
       return;
     }
 
@@ -113339,10 +113348,15 @@ class ExtractTilesViewer extends WebGLPlotBase {
     const distance = Math.max(radius * 2.5, 1.0);
     const direction = new Vector3(0, 0, 1);
     const position = center.clone().add(direction.multiplyScalar(distance));
+
+    // The initial fit also applies to dimension-controlled cameras. Later
+    // dimension changes can move the target without changing this reference.
+    this.initialTarget = center.clone();
     this.camera.position.copy(position);
     this.camera.lookAt(center);
     this.controls?.target.copy(center);
     this.controls?.update();
+    this.firstCenter = false;
   }
 
   remove() {
