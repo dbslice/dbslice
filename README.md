@@ -184,19 +184,30 @@ and retries on the next update.
 
 ### Working with board-box
 
-The local dbslice 3.1.0-rc.1 candidate pins board-box 0.2.54-rc.1 in
-`vendor/board-box-0.2.54-rc.1.tgz`. Run `npm ci` to install the pinned copy,
-then `npm test` to rebuild and check the browser module before `npm pack`.
-The dbslice package bundles the installed board-box dependency alongside the ES
-module, source, styles and TM3 converter. It can be installed without either
-repository.
+dbslice 3.1.0 requires board-box 0.2.54. In this checkout, `package-lock.json`
+resolves that version to `vendor/board-box-0.2.54.tgz`. Run `npm ci` to install
+the pinned copy, then `npm test` to rebuild and check the browser module before
+`npm pack`. The dbslice package bundles the installed board-box dependency
+alongside the ES module, source, styles and TM3 converter. It can be installed
+without either repository.
 
 To test a different board-box revision locally, run `npm ci`, `npm test`, `npm run build`
 and `npm pack` in its checkout. From dbslice, run
 `npm install --no-save /path/to/board-box-<version>.tgz` with the generated file,
-then `npm test`. Run `npm ci` to return to the pinned package. When updating the pin,
-copy the tested archive to `vendor/` and run
-`npm install --save-exact ./vendor/board-box-<version>.tgz`. Remove the superseded
-archive and verify a clean install.
+then `npm test`. Run `npm ci` to return to the pinned package.
+
+To update the pin, copy the tested archive to `vendor/` and set `version` below
+to the new board-box version. Keep the archive path in the
+lockfile and the exact version in `package.json` so consumers can verify the
+bundled dependency with `npm ls board-box`.
+
+```sh
+version=0.2.54
+npm install --save-exact "./vendor/board-box-$version.tgz"
+npm pkg set "dependencies.board-box=$version"
+npm install --package-lock-only
+```
+
+Remove the superseded archive and verify a clean install with `npm ci` and `npm test`.
 
 

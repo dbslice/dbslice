@@ -1,6 +1,6 @@
 {
   "name": "dbslice",
-  "version": "3.1.0-rc.1",
+  "version": "3.1.0",
   "description": "hierarchical data vis",
   "main": "src/index.js",
   "type": "module",
@@ -47,7 +47,7 @@
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^6.3.0",
     "@fortawesome/free-solid-svg-icons": "^6.3.0",
-    "board-box": "file:vendor/board-box-0.2.54-rc.1.tgz",
+    "board-box": "0.2.54",
     "bootstrap": "^5.2.2",
     "crossfilter2": "^1.5.4",
     "d3": "^4.13.0",
