@@ -22,22 +22,25 @@ class PlotGroup extends Plot {
       .style("will-change", "transform")
       .style("overflow", "hidden")
       .style("overflow-y", "auto");
-    plotArea.on("scroll", this.handleScroll.bind(this));
+    this.scrollArea = plotArea.on("scroll.plotGroup", () => {
+      this.boardServices.scheduler?.markDirty();
+    });
   }
 
   initBindings() {
     this.boxState.sharedCamera ??= { position: null, rotation: null, zoom: null };
     const source = this.ctrl?.fetchData;
     if (source) {
-      this.itemSelection = new ItemSelection(this, source, (itemIds) => {
-        this.refreshItemIds({ itemIds });
+      this.itemSelection = new ItemSelection(this, source, () => {
+        this.requestUpdate();
       });
-      this.refreshItemIds({ itemIds: this.itemSelection.itemIds });
     }
   }
 
-  async doUpdate() {
-    this.updatePlotAreaSize();
+  updateContent() {
+    if (this.itemSelection) {
+      this.refreshItemIds({ itemIds: this.itemSelection.itemIds });
+    }
   }
 
   refreshItemIds(data) {
@@ -73,8 +76,8 @@ class PlotGroup extends Plot {
       const box = new Box({
         x: 0,
         y: 0,
-        width: ctrl.layout.width,
-        height: ctrl.layout.height,
+        width: plotLayout.width,
+        height: plotLayout.height,
         component: plot
       });
       boxesToAdd.push(box);
@@ -82,8 +85,10 @@ class PlotGroup extends Plot {
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
   }
 
-  handleScroll() {
-    // no-op placeholder; kept for potential scroll-triggered renders
+  remove() {
+    this.scrollArea?.on(".plotGroup", null);
+    this.scrollArea = null;
+    super.remove();
   }
 
 }

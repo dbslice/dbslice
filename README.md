@@ -21,6 +21,20 @@ running server.
 Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
 manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
 
+### Plot lifecycle
+
+All plot families inherit `make()` and `update()` from `Plot`. Mounting creates the
+plot area and runs `initBindings()` once. Each update resolves any requested data,
+sizes the plot area and awaits `updateContent()`. A concrete plot implements that
+hook for its normal, resized and empty states. Existing custom plots should rename
+`doUpdate()` or `updateSceneFromData()` to `updateContent()`.
+
+Use `requestUpdate()` to coalesce changes into one animation frame. For WebGL,
+update the scene in `updateContent()`. The base schedules a redraw on success and
+draws in `renderScene()` during the board's render pass. Call `requestRender()` for
+camera changes and late tile arrivals. Preserve `super.initBindings()` in WebGL
+plots and `super.remove()` in every plot that owns cleanup.
+
 ### Plot data and selection
 
 A `Filter` selects dataset items. A transform converts a payload into the data a plot

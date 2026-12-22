@@ -1,3 +1,7 @@
+// Display a TM3 surface and its cuts on the shared WebGL canvas.
+//
+// TriMesh3D reads the mesh buffers, updates geometry and schedules derived cut data.
+
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
@@ -17,7 +21,6 @@ class TriMesh3D extends WebGLPlotBase {
     options.layout.cutWhileBrushing ??= false;
     options.layout.filterId ??= null;
     options.layout.highlightItems ??= false;
-    options.fetchData ??= {};
     super(options);
     if (this.layout.showXAxis) this.marginAdd.bottom += 32;
     if (this.layout.showYAxis) this.marginAdd.left += 35;
@@ -110,11 +113,11 @@ class TriMesh3D extends WebGLPlotBase {
       if (this._activeController && this.layout.cameraSync) {
         this.publishSharedCameraState();
       }
-      this.boardServices.scheduler?.markDirty?.();
+      this.requestRender();
     });
   }
 
-  async updateSceneFromData() {
+  updateContent() {
     if (this.camera?.isPerspectiveCamera) {
       const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
       if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
@@ -127,15 +130,16 @@ class TriMesh3D extends WebGLPlotBase {
       this.applySharedCameraState();
     }
 
-    if (this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
-      this.clearMeshes();
-      this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    if (!this.data?.byteLength || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
+      this.clearSurface();
       return;
     }
 
-    if (!this.data) return;
     this.getOffsets();
-    if (!this.offsets.length) return;
+    if (!this.nSteps || !this.nSurfs) {
+      this.clearSurface();
+      return;
+    }
 
     this.prepareColorScale();
     this.clearMeshes();
@@ -151,7 +155,6 @@ class TriMesh3D extends WebGLPlotBase {
     this.addColorBar();
 
     this.controls?.update();
-    this.boardServices.scheduler?.markDirty?.();
   }
 
   prepareColorScale() {
@@ -314,12 +317,25 @@ class TriMesh3D extends WebGLPlotBase {
     return { vertices, indices, values: valuesArr, uvs, nVerts, nTris };
   }
 
-  remove() {
+  clearSurface() {
+    for (const cut of this.cuts) {
+      this.boardServices.scheduler?.cancelJob(cut.jobKey);
+      cut.quadtrees = [];
+      cut.zps = [];
+      cut.sdists = [];
+    }
+    this.nSteps = 0;
+    this.nSurfs = 0;
+    this.offsets = [];
     this.clearMeshes();
     this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
-    this.controls?.dispose?.();
     this.textureLUT?.dispose?.();
     this.textureLUT = null;
+    this.overlay?.selectAll("*").remove();
+  }
+
+  remove() {
+    this.clearSurface();
     super.remove();
   }
 
@@ -523,14 +539,21 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.layout.cutWhileBrushing || !data.brushing) {
       this.scheduleCutEvaluation(name);
     }
-    this.boardServices.scheduler?.markDirty?.();
+    this.requestRender();
   }
 
   initCuts() {
     this.cuts = [];
     const cuts = this.layout.cuts || [];
     cuts.forEach((cutCfg) => {
-      const cut = { ...cutCfg, zps: [], sdists: [], quadtrees: [], value: cutCfg.value ?? 0 };
+      const cut = {
+        ...cutCfg,
+        jobKey: `cut-eval:${this.boxId}:${cutCfg.dimensionName}`,
+        zps: [],
+        sdists: [],
+        quadtrees: [],
+        value: cutCfg.value ?? 0
+      };
       this.cuts.push(cut);
     });
   }
@@ -594,15 +617,22 @@ class TriMesh3D extends WebGLPlotBase {
 
   scheduleCutEvaluation(dimensionName) {
     const cut = this.cuts.find((c) => c.dimensionName === dimensionName);
-    if (!cut || !this.boardServices.scheduler) return;
-    const key = `cut-eval:${this.boxId}:${dimensionName}`;
-    this.boardServices.scheduler.scheduleJob(key, () => {
+    const scheduler = this.boardServices.scheduler;
+    if (!cut || !scheduler || this.removed || !this.nSurfs) {
+      return;
+    }
+    const data = this.data;
+    scheduler.scheduleJob(cut.jobKey, () => {
+      // The scheduler may already have taken its snapshot of this frame's jobs.
+      if (this.removed || data !== this.data || !this.nSurfs) {
+        return;
+      }
       const lineSegments = this.getCutLine(cut);
       const save = this.contextEvents?.derivedData?.save;
       if (save && cut.dataStoreName) {
         save.state = { name: cut.dataStoreName, itemId: this.itemId, data: lineSegments };
       }
-      this.boardServices.scheduler.markDirty();
+      this.requestRender();
     });
   }
 

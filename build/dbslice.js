@@ -62377,7 +62377,9 @@ class Plot extends Component {
     this.marginAdd = { top: 0, right: 0, bottom: 0, left: 0 };
 
     this.data = options.data ?? {};
-    this.fetchData = options.fetchData ?? null;
+    // Some board descriptions use an empty object for a plot with no source.
+    const source = options.fetchData;
+    this.fetchData = source && Object.keys(source).length ? source : null;
 
     this.headerOffset = 0;
     this.newData = true;
@@ -62392,6 +62394,8 @@ class Plot extends Component {
     this.icons = [];
     this.subscriptions = [];
     this._pendingFrame = null;
+    this._mounted = false;
+    this._updateId = 0;
     this.removed = false;
     this.setCommonIcons();
   }
@@ -62508,34 +62512,55 @@ class Plot extends Component {
 
   // ---- Lifecycle ----
   make() {
+    if (this._mounted || this.removed) {
+      return;
+    }
+    this._mounted = true;
     this.updateHeader();
     this.createPlotArea();
     this.setLasts();
     this.captureBoxSharedState();
     this.initBindings();
-    this.update();
+    return this.update();
   }
 
   async update() {
     if (this.removed || (this.fetchingData && !this.fetchDataNow)) {
       return;
     }
+    const updateId = ++this._updateId;
     if (this.fetchData && this.fetchDataNow) {
       const ready = await this.getData();
-      if (!ready) {
+      if (!ready || this.removed || updateId !== this._updateId) {
         return;
       }
     }
-    if (this.removed || (this.fetchData && this.lastData === null)) {
+    if (this.fetchData && this.lastData === null) {
       return;
     }
 
     this.updateHeader();
     this.updatePlotAreaSize();
-    await this.doUpdate();
-    if (!this.removed) {
-      this.setLasts();
+    try {
+      await this.updateContent();
+    } catch (error) {
+      if (!this.removed && updateId === this._updateId) {
+        // Even a successfully decoded URL or manifest can fail during loading.
+        delete this.requestState.lastUrl;
+        this.setFetchError(error);
+      }
+      return;
     }
+
+    // A newer update can finish while an older model is still loading.
+    if (this.removed || updateId !== this._updateId) {
+      return;
+    }
+    if (this.fetchError) {
+      this.setFetchError(null);
+    }
+    this.setLasts();
+    this.requestRender?.();
   }
 
   requestUpdate() {
@@ -62551,7 +62576,8 @@ class Plot extends Component {
   // hooks to override in subclasses
   createPlotArea() {}
   initBindings() {}
-  async doUpdate() {}
+  async updateContent() {}
+
   // ---- Header + icons ----
   addTitle() {
     const container = select$1(`#${this.id}`);
@@ -102376,29 +102402,22 @@ class WebGLPlotBase extends Plot {
     this.stencilRects = [];
   }
 
-  make() {
-    this.updateHeader();
+  createPlotArea() {
     this.addPlotAreaDiv();
-    this.initOverlaySvg();
-    this.setLasts();
-    this.captureBoxSharedState();
-    this.initBindings();
-    this.update();
-  }
-
-  initOverlaySvg() {
     const container = select$1(`#${this.id}`);
-    container.select(".svg-overlay").remove();
     this.overlay = container
       .append("svg")
       .attr("class", "svg-overlay")
       .style("position", "absolute")
       .style("pointer-events", "none");
-    this.updateOverlaySizeAndPos();
+    this.updatePlotAreaSize();
   }
 
-  updateOverlaySizeAndPos() {
-    if (!this.overlay) return;
+  updatePlotAreaSize() {
+    super.updatePlotAreaSize();
+    if (!this.overlay) {
+      return;
+    }
     this.overlay
       .style("top", `${this.plotAreaTop}px`)
       .style("left", `${this.plotAreaLeft - this.marginTotal.left}px`)
@@ -102413,12 +102432,12 @@ class WebGLPlotBase extends Plot {
     this.renderer = this.contextServices?.renderer ?? null;
     const renderEvent = this.boardEvents?.webgl?.render ?? null;
 
-    if (renderEvent && !this.renderObserverId) {
+    if (renderEvent && this.renderObserverId === null) {
       const subId = renderEvent.subscribeWithData?.({
         observer: this.renderScene.bind(this),
         data: { boxId: this.boxId },
       });
-      if (subId) {
+      if (subId != null) {
         this.renderObserverId = subId;
         this.subscriptions.push({ observable: renderEvent, id: subId });
       }
@@ -102438,41 +102457,24 @@ class WebGLPlotBase extends Plot {
   ensureCamera() {}
   ensureControls() {}
 
-  async update() {
-    if (this.removed || (this.fetchingData && !this.fetchDataNow)) {
-      return;
-    }
-    if (this.fetchData && this.fetchDataNow) {
-      const ready = await this.getData();
-      if (!ready) {
-        return;
-      }
-    }
-    if (this.removed || (this.fetchData && this.lastData === null)) {
-      return;
-    }
-
-    this.updateHeader();
-    this.updatePlotAreaSize();
-    this.updateOverlaySizeAndPos();
-    const requestState = this.requestState;
-    try {
-      await this.updateSceneFromData();
-    } catch (error) {
-      if (!this.removed && requestState === this.requestState && !this.fetchingData) {
-        // A decoded manifest or model URL can still fail to produce a scene.
-        delete requestState.lastUrl;
-        this.setFetchError(error);
-      }
-      return;
-    }
-    if (!this.removed && requestState === this.requestState) {
-      this.setLasts();
+  requestRender() {
+    if (!this.removed) {
+      this.boardServices.scheduler?.markDirty();
     }
   }
 
-  async updateSceneFromData() {
-    // to be implemented by subclasses
+  remove() {
+    super.remove();
+    this.renderObserverId = null;
+    this.clearStencilRects();
+    this.controls?.dispose();
+    this.controls = null;
+    this.overlay?.remove();
+    this.overlay = null;
+    this.camera = null;
+    this.cameraLight = null;
+    this.scene = null;
+    this.renderer = null;
   }
 
   renderScene() {
@@ -102528,10 +102530,7 @@ class WebGLPlotBase extends Plot {
     this.renderer.render(this.scene, this.camera);
   }
 
-  refreshStencilRects(plotRect) {
-    const overlaps = this.getOverlappingBoxesInClipSpace(plotRect);
-
-    // remove previous rects
+  clearStencilRects() {
     this.stencilRects.forEach((uuid) => {
       const oldRect = this.scene.getObjectByProperty("uuid", uuid);
       if (!oldRect) return;
@@ -102540,7 +102539,11 @@ class WebGLPlotBase extends Plot {
       this.scene.remove(oldRect);
     });
     this.stencilRects = [];
+  }
 
+  refreshStencilRects(plotRect) {
+    const overlaps = this.getOverlappingBoxesInClipSpace(plotRect);
+    this.clearStencilRects();
     // reset stencil to 0 over the plot area
     this.addStencilRect({ left: -1, right: 1, top: 1, bottom: -1 }, 0, true);
 
@@ -104030,6 +104033,8 @@ class Line2 extends LineSegments2 {
 
 }
 
+// Display a TM3 surface and its cuts on the shared WebGL canvas.
+
 class TriMesh3D extends WebGLPlotBase {
   constructor(options = {}) {
     options.layout ??= {};
@@ -104039,7 +104044,6 @@ class TriMesh3D extends WebGLPlotBase {
     options.layout.cutWhileBrushing ??= false;
     options.layout.filterId ??= null;
     options.layout.highlightItems ??= false;
-    options.fetchData ??= {};
     super(options);
     if (this.layout.showXAxis) this.marginAdd.bottom += 32;
     if (this.layout.showYAxis) this.marginAdd.left += 35;
@@ -104132,11 +104136,11 @@ class TriMesh3D extends WebGLPlotBase {
       if (this._activeController && this.layout.cameraSync) {
         this.publishSharedCameraState();
       }
-      this.boardServices.scheduler?.markDirty?.();
+      this.requestRender();
     });
   }
 
-  async updateSceneFromData() {
+  updateContent() {
     if (this.camera?.isPerspectiveCamera) {
       const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
       if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
@@ -104149,15 +104153,16 @@ class TriMesh3D extends WebGLPlotBase {
       this.applySharedCameraState();
     }
 
-    if (this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
-      this.clearMeshes();
-      this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    if (!this.data?.byteLength || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
+      this.clearSurface();
       return;
     }
 
-    if (!this.data) return;
     this.getOffsets();
-    if (!this.offsets.length) return;
+    if (!this.nSteps || !this.nSurfs) {
+      this.clearSurface();
+      return;
+    }
 
     this.prepareColorScale();
     this.clearMeshes();
@@ -104173,7 +104178,6 @@ class TriMesh3D extends WebGLPlotBase {
     this.addColorBar();
 
     this.controls?.update();
-    this.boardServices.scheduler?.markDirty?.();
   }
 
   prepareColorScale() {
@@ -104336,12 +104340,25 @@ class TriMesh3D extends WebGLPlotBase {
     return { vertices, indices, values: valuesArr, uvs, nVerts, nTris };
   }
 
-  remove() {
+  clearSurface() {
+    for (const cut of this.cuts) {
+      this.boardServices.scheduler?.cancelJob(cut.jobKey);
+      cut.quadtrees = [];
+      cut.zps = [];
+      cut.sdists = [];
+    }
+    this.nSteps = 0;
+    this.nSurfs = 0;
+    this.offsets = [];
     this.clearMeshes();
     this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
-    this.controls?.dispose?.();
     this.textureLUT?.dispose?.();
     this.textureLUT = null;
+    this.overlay?.selectAll("*").remove();
+  }
+
+  remove() {
+    this.clearSurface();
     super.remove();
   }
 
@@ -104545,14 +104562,21 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.layout.cutWhileBrushing || !data.brushing) {
       this.scheduleCutEvaluation(name);
     }
-    this.boardServices.scheduler?.markDirty?.();
+    this.requestRender();
   }
 
   initCuts() {
     this.cuts = [];
     const cuts = this.layout.cuts || [];
     cuts.forEach((cutCfg) => {
-      const cut = { ...cutCfg, zps: [], sdists: [], quadtrees: [], value: cutCfg.value ?? 0 };
+      const cut = {
+        ...cutCfg,
+        jobKey: `cut-eval:${this.boxId}:${cutCfg.dimensionName}`,
+        zps: [],
+        sdists: [],
+        quadtrees: [],
+        value: cutCfg.value ?? 0
+      };
       this.cuts.push(cut);
     });
   }
@@ -104616,15 +104640,22 @@ class TriMesh3D extends WebGLPlotBase {
 
   scheduleCutEvaluation(dimensionName) {
     const cut = this.cuts.find((c) => c.dimensionName === dimensionName);
-    if (!cut || !this.boardServices.scheduler) return;
-    const key = `cut-eval:${this.boxId}:${dimensionName}`;
-    this.boardServices.scheduler.scheduleJob(key, () => {
+    const scheduler = this.boardServices.scheduler;
+    if (!cut || !scheduler || this.removed || !this.nSurfs) {
+      return;
+    }
+    const data = this.data;
+    scheduler.scheduleJob(cut.jobKey, () => {
+      // The scheduler may already have taken its snapshot of this frame's jobs.
+      if (this.removed || data !== this.data || !this.nSurfs) {
+        return;
+      }
       const lineSegments = this.getCutLine(cut);
       const save = this.contextEvents?.derivedData?.save;
       if (save && cut.dataStoreName) {
         save.state = { name: cut.dataStoreName, itemId: this.itemId, data: lineSegments };
       }
-      this.boardServices.scheduler.markDirty();
+      this.requestRender();
     });
   }
 
@@ -109487,11 +109518,11 @@ class GLTFViewer extends WebGLPlotBase {
       if (this._activeController && this.layout.cameraSync) {
         this.publishSharedCameraState();
       }
-      this.boardServices.scheduler?.markDirty?.();
+      this.requestRender();
     });
   }
 
-  async updateSceneFromData() {
+  async updateContent() {
     if (this.removed) {
       return;
     }
@@ -109516,7 +109547,6 @@ class GLTFViewer extends WebGLPlotBase {
     }
     if (!url) {
       this.clearModel();
-      this.boardServices.scheduler?.markDirty?.();
       return;
     }
 
@@ -109534,7 +109564,6 @@ class GLTFViewer extends WebGLPlotBase {
     }
 
     this.controls?.update();
-    this.boardServices.scheduler?.markDirty?.();
   }
 
   async loadModel(url, request) {
@@ -109646,15 +109675,12 @@ class GLTFViewer extends WebGLPlotBase {
   remove() {
     this._pendingModel = null;
     this.clearModel();
-    this.controls?.dispose?.();
-    this.controls = null;
-    this.camera = null;
-    this.scene = null;
     super.remove();
   }
 }
 
-// Base for SVG/D3 plots in the v3.1 architecture. Unused until wiring is added.
+// Create the local SVG surface and optional tooltip for a plot.
+
 class SvgPlotBase extends Plot {
   createPlotArea() {
     this.addPlotAreaSvg();
@@ -109724,17 +109750,18 @@ class LineSeries extends SvgPlotBase {
     }
   }
 
-  async doUpdate() {
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0 || !this.data?.series?.length) {
-      plotArea.on(".zoom", null);
+    const hasPoints = this.data?.series?.some((series) => series.data?.length);
+    if (width <= 0 || height <= 0 || !hasPoints) {
+      this.releaseZoom();
       plotArea.selectAll("*").remove();
       select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
       this.cuts.forEach((cut) => {
-        cut.lineAdded = false;
+        cut.line = null;
       });
       return;
     }
@@ -109767,7 +109794,9 @@ class LineSeries extends SvgPlotBase {
     const xScale = this.xScale;
     const yScale = this.yScale;
 
-    this.initCuts();
+    if (!this.cuts.length) {
+      this.initCuts();
+    }
 
     let line$1;
     if (!layout.segmentedLine) {
@@ -110011,6 +110040,7 @@ class LineSeries extends SvgPlotBase {
       target.call(zoom);
     };
 
+    this.zoomArea = plotArea;
     bindZoom(plotArea, "both");
     bindZoom(gX, "x");
     bindZoom(gY, "y");
@@ -110093,6 +110123,23 @@ class LineSeries extends SvgPlotBase {
       .on("mouseout", enableTips ? tipOffMeanLine : null);
   }
 
+  releaseZoom() {
+    for (const zoom of Object.values(this.zoom)) {
+      zoom.on("start zoom", null);
+    }
+    if (this.zoomArea) {
+      this.zoomArea.on(".zoom", null);
+      this.zoomArea.selectAll(".axis-x, .axis-y").on(".zoom", null);
+      this.zoomArea = null;
+    }
+  }
+
+  remove() {
+    this.releaseZoom();
+    this.cuts = [];
+    super.remove();
+  }
+
   highlightItems() {
     if (!this.filter) return;
     const plotArea = this.plotAreaSel;
@@ -110140,16 +110187,17 @@ class LineSeries extends SvgPlotBase {
       if (this.cuts.map(d => d.dimensionName).includes(cut.dimensionName)) {
         return;
       }
-      const cutToAdd = this.makeCutObject(cut);
+      const cutToAdd = { ...cut, line: null, brushing: false };
       let avgValue;
       if (cut.type == "x") {
         avgValue = mean$1(this.xDataRange);
       } else if (cut.type == "y") {
         avgValue = mean$1(this.yDataRange);
       }
-      const initValue = cut.value || avgValue;
+      const initValue = cut.value ?? avgValue;
       const dimensionName = cut.dimensionName;
-      if (requestCreateDimension) {
+      const existing = dimensions?.find((entry) => entry.name === dimensionName);
+      if (requestCreateDimension && existing?.state?.value == null) {
         requestCreateDimension.state = { name: dimensionName, value: initValue };
       }
       const dimension = dimensions?.find(d => d.name == dimensionName);
@@ -110211,11 +110259,9 @@ class LineSeries extends SvgPlotBase {
 
     const plotArea = this.plotAreaSel;
     this.cuts.forEach(cut => {
-      if (cut.lineAdded) return;
       const dimensionName = cut.dimensionName;
-      let cutLine = plotArea.select(`#${dimensionName}-cut-line`);
-      if (cutLine.empty()) {
-        cutLine = plotArea.append("path")
+      if (!cut.line) {
+        cut.line = plotArea.append("path")
           .attr("class", "cut-line")
           .attr("id", `${dimensionName}-cut-line`)
           .attr("fill", "none")
@@ -110228,17 +110274,17 @@ class LineSeries extends SvgPlotBase {
             .on("start", (event) => cutLineDragStart(event, dimensionName))
             .on("drag", (event) => cutLineDragged(event, dimensionName))
             .on("end", (event) => cutLineDragEnd(event, dimensionName)));
-        this.setCutLinePosition(dimensionName);
       }
-      cut.lineAdded = true;
+      this.setCutLinePosition(dimensionName);
     });
   }
 
   setCutLinePosition(dimensionName) {
     const cut = this.cuts.find(d => d.dimensionName == dimensionName);
-    if (!cut) return;
-    const plotArea = this.plotAreaSel;
-    const cutLine = plotArea.select(`#${dimensionName}-cut-line`);
+    if (!cut?.line) {
+      return;
+    }
+    const cutLine = cut.line;
     let pathData;
     if (cut.type == "x") {
       pathData = `M ${this.xScale(cut.value)} 0 L ${this.xScale(cut.value)} ${this.plotAreaHeight}`;
@@ -110351,8 +110397,6 @@ class LineSeriesGL extends WebGLPlotBase {
         }
       });
     }
-
-    this.initCuts();
   }
 
   ensureScene() {
@@ -110385,15 +110429,16 @@ class LineSeriesGL extends WebGLPlotBase {
       if (this._activeController && this.layout.cameraSync) {
         this.publishSharedCameraState();
       }
-      this.boardServices.scheduler?.markDirty?.();
-      this.updateCutLines();
-      this.addAxes();
+      this.requestRender();
+      if (this.lineUuids.length) {
+        this.updateCutLines();
+        this.addAxes();
+      }
     });
   }
 
-  async updateSceneFromData() {
+  updateContent() {
     if (this.camera?.isOrthographicCamera) {
-      Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
       const viewHeight = Math.max(1e-6, this.plotAreaHeight);
       const viewWidth = Math.max(1e-6, this.plotAreaWidth);
       this.camera.left = -viewWidth / 2;
@@ -110407,27 +110452,33 @@ class LineSeriesGL extends WebGLPlotBase {
       this.applySharedCameraState();
     }
 
-    if (!this.data || !this.data.series?.length) {
+    const hasPoints = this.data?.series?.some((series) => series.data?.length);
+    if (!hasPoints || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       this.clearLines();
       this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+      this.overlay?.selectAll("*").remove();
       return;
     }
 
     this.setRanges();
-    this.ensureCamera(); // adjust after ranges
-    this.ensureControls();
+    // Cuts default to the middle of the first usable range. Their dimension
+    // subscriptions survive subsequent resizes and empty selections.
+    if (!this.cuts.length) {
+      this.initCuts();
+    }
 
     this.clearLines();
     this.buildLines();
 
     this.addAxes();
     this.cuts.forEach((cut) => {
-      if (!cut.lineAdded) this.addCutLine(cut);
+      if (!cut.lineAdded) {
+        this.addCutLine(cut);
+      }
       this.setCutLinePosition(cut.dimensionName);
     });
 
     this.controls?.update();
-    this.boardServices.scheduler?.markDirty?.();
   }
 
   setRanges() {
@@ -110594,7 +110645,7 @@ class LineSeriesGL extends WebGLPlotBase {
       }
       obj.material.needsUpdate = true;
     });
-    this.boardServices.scheduler?.markDirty?.();
+    this.requestRender();
   }
 
   handleDerivedDataChange() {
@@ -110622,7 +110673,8 @@ class LineSeriesGL extends WebGLPlotBase {
         avgValue = mean$1(this.yRange);
       }
       const initValue = cut.value ?? avgValue;
-      if (requestCreateDimension) {
+      const existing = dimensions?.find((entry) => entry.name === cut.dimensionName);
+      if (requestCreateDimension && existing?.state?.value == null) {
         requestCreateDimension.state = { name: cut.dimensionName, value: initValue };
       }
       const dimension = dimensions?.find((d) => d.name == cut.dimensionName);
@@ -110696,169 +110748,172 @@ class LineSeriesGL extends WebGLPlotBase {
     else existing.material?.dispose?.();
     this.scene.remove(existing);
     this.cutLineMeshes.delete(name);
+    const cut = this.cuts.find((entry) => entry.dimensionName === name);
+    if (cut) {
+      cut.line = null;
+      cut.lineAdded = false;
+    }
   }
 
   remove() {
     this.clearLines();
     this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
-    this.controls?.dispose?.();
     super.remove();
   }
 }
 
+// Display one range input for each configured shared dimension.
+
 class DimensionSliders extends Plot {
+  constructor(options = {}) {
+    options.layout ??= {};
+    options.layout.margin ??= { top: 5, right: 5, bottom: 5, left: 5 };
+    super(options);
+    this.componentType = "DimensionSliders";
+    this.sliders = [];
+  }
 
-    constructor(options) {
-		if (!options) { options={}; }
-        options.layout = options.layout || {};
-		options.layout.margin = options.layout.margin || {top:5, right:5, bottom:5, left:5};
-        super(options);
-        this.componentType = "DimensionSliders";
-        this.sliders = [];
+  createPlotArea() {
+    this.addPlotAreaDiv();
+    this.container = this.plotAreaSel.append("div")
+      .attr("class", "sliders-container")
+      .style("width", "100%")
+      .style("pointer-events", "auto");
+  }
+
+  initBindings() {
+    this.syncSliders();
+  }
+
+  syncSliders() {
+    const previous = new Map(this.sliders.map((slider) => [slider.dimensionName, slider]));
+    const current = new Map();
+    for (const config of this.data?.sliders ?? []) {
+      const name = config.dimensionName || "dim1";
+      if (current.has(name)) {
+        continue;
+      }
+      const slider = previous.get(name) ?? this.bindSlider(name, config.value ?? 0);
+      previous.delete(name);
+      slider.min = config.min ?? 0;
+      slider.max = config.max ?? 1;
+      slider.step = config.step ?? 0.01;
+      current.set(name, slider);
     }
 
-    createPlotArea() {
-        this.addPlotAreaDiv();
-        const plotArea = this.plotAreaSel;
-        const slidersContainer = plotArea.select(".sliders-container");
-        if (slidersContainer.empty()) {
-            plotArea.append("div")
-                .attr("class","sliders-container")
-                .style("width","100%")
-                .style("pointer-events","auto");
-        }
+    for (const slider of previous.values()) {
+      if (slider.dimension) {
+        this.unsubscribe(slider.dimension, slider.subscriptionId);
+      }
+      slider.input?.on(".slider", null);
+      slider.row?.remove();
+    }
+    this.sliders = [...current.values()];
+  }
+
+  bindSlider(dimensionName, initialValue) {
+    const dimensions = this.contextState?.dimensions;
+    const create = this.contextEvents?.dimensions?.create;
+    let dimension = dimensions?.find((d) => d.name === dimensionName);
+    if (create && dimension?.state?.value == null) {
+      create.state = { name: dimensionName, value: initialValue };
+      dimension = dimensions?.find((d) => d.name === dimensionName);
     }
 
-    initBindings() {
-        this.initSliders();
+    const slider = {
+      dimensionName,
+      dimension,
+      value: dimension?.state?.value ?? initialValue,
+      brushing: false,
+    };
+    if (dimension) {
+      slider.subscriptionId = this.subscribe(dimension, ({ value }) => {
+        slider.value = value;
+        slider.input?.property("value", value);
+        slider.valueLabel?.text(value);
+      });
     }
+    return slider;
+  }
 
-    async doUpdate() {
-        this.updatePlotAreaSize();
-        this.initSliders();
-        this.addSliders();
+  updateContent() {
+    this.syncSliders();
+    const container = this.container.node();
+    this.sliders.forEach((slider, index) => {
+      if (!slider.row) {
+        this.addSlider(slider);
+      }
+      const row = slider.row.node();
+      if (container.children[index] !== row) {
+        container.insertBefore(row, container.children[index]);
+      }
+      slider.input
+        .attr("id", `${this.id}-slider-${index}`)
+        .attr("min", slider.min)
+        .attr("max", slider.max)
+        .attr("step", slider.step)
+        .property("value", slider.value);
+      slider.valueLabel.text(slider.value);
+    });
+  }
+
+  addSlider(slider) {
+    slider.row = this.container.append("div")
+      .attr("class", "dim-slider-container")
+      .style("width", "100%")
+      .style("display", "flex")
+      .style("align-items", "center");
+    slider.row.append("span")
+      .attr("class", "dim-slider-title")
+      .text(slider.dimensionName)
+      .style("flex", "1")
+      .style("margin-right", "5px");
+    slider.input = slider.row.append("input")
+      .attr("class", "dim-slider")
+      .attr("type", "range")
+      .attr("aria-label", slider.dimensionName)
+      .style("flex", "2")
+      .style("user-select", "auto")
+      .on("pointerdown.slider mousedown.slider", (event) => {
+        event.stopPropagation();
+        slider.brushing = true;
+      })
+      .on("input.slider", (event) => {
+        slider.value = +event.target.value;
+        slider.valueLabel.text(slider.value);
+        this.publishValue(slider);
+      })
+      .on("pointerup.slider pointercancel.slider", () => {
+        slider.brushing = false;
+        this.publishValue(slider);
+      });
+    slider.valueLabel = slider.row.append("span")
+      .attr("class", "dim-slider-value")
+      .style("margin-left", "5px")
+      .style("min-width", "50px");
+  }
+
+  publishValue(slider) {
+    const setDimension = this.contextEvents?.dimensions?.set;
+    if (setDimension) {
+      setDimension.state = {
+        name: slider.dimensionName,
+        dimensionState: { value: slider.value, brushing: slider.brushing },
+      };
     }
+  }
 
-    remove() {
-        super.remove();
+  remove() {
+    for (const slider of this.sliders) {
+      slider.input?.on(".slider", null);
     }
-
-    initSliders() {
-        if (!this.data?.sliders?.length) return;
-        const requestCreateDimension = this.contextEvents?.dimensions?.create;
-        const dimensions = this.contextState?.dimensions;
-        this.data.sliders.forEach( slider => {
-            const dimensionName = slider.dimensionName || "dim1";
-            if (this.sliders.some((s) => s.dimensionName === dimensionName)) {
-                return;
-            }
-            const sliderToAdd = {
-                name : slider.name || "slider",
-                dimensionName,
-                min: slider.min ?? 0,
-                max: slider.max ?? 1,
-                step: slider.step ?? 0.01,
-                sliderAdded : false,
-                brushing : false,
-                value : undefined
-            };
-            const initValue = slider.value ?? 0;
-            let dimension = dimensions?.find((d) => d.name === dimensionName);
-            if (requestCreateDimension && dimension?.state?.value == null) {
-                requestCreateDimension.state = {name:dimensionName, value:initValue};
-                dimension = dimensions?.find((d) => d.name === dimensionName);
-            }
-            const dimValue = dimension?.state?.value ?? initValue;
-            sliderToAdd.value = dimValue;
-            if (dimension) {
-                this.subscribe(dimension, (data) => {
-                    const s = this.sliders.find( d => d.dimensionName === dimensionName );
-                    if (!s) return;
-                    s.value = data.value;
-                    this.setSliderPosition(dimensionName);
-                });
-            }
-            this.sliders.push(sliderToAdd);
-
-        });
-    }
-    
-
-    addSliders() {
-        if ( !this.sliders.length ) return;
-
-        const sliderDragStart = (event,dimensionName) => {
-            event.stopPropagation();
-            const slider = this.sliders.find( d => d.dimensionName === dimensionName );
-            if (slider) slider.brushing = true;
-        };
-
-        const sliderDragged = (event,dimensionName) => {
-            const parent = select$1(event.target.parentNode);
-            const valueElement = parent.select(".dim-slider-value");
-            valueElement.text(event.target.value);
-            const slider = this.sliders.find( d => d.dimensionName === dimensionName );
-            const value = +event.target.value;
-            const requestSetDimension = this.contextEvents?.dimensions?.set;
-            if (requestSetDimension) {
-                requestSetDimension.state = { name:dimensionName, dimensionState:{value:value, brushing:slider?.brushing ?? false }};
-            }
-        };
-
-        const sliderDragEnd = (event,dimensionName) => {
-            const slider = this.sliders.find( d => d.dimensionName === dimensionName );
-            if (slider) slider.brushing = false;
-            const requestSetDimension = this.contextEvents?.dimensions?.set;
-            if (requestSetDimension && slider) {
-                requestSetDimension.state = { name:dimensionName, dimensionState:{value:slider.value, brushing:false }};
-            }
-        };
-
-        const plotArea = this.plotAreaSel;
-        const slidersContainer = plotArea.select(".sliders-container");
-        this.sliders.forEach((slider, index) => {
-            if ( slider.sliderAdded ) return;
-            const dimensionName = slider.dimensionName;
-            const sliderContainer = slidersContainer.append("div")
-                .attr("class", "dim-slider-container")
-                .style("width","100%")
-                .style("display","flex")
-                .style("align-items","center");
-            sliderContainer.append("span")
-                .attr("class", "dim-slider-title")
-                .text(dimensionName)
-                .style("flex","1")
-                .style("margin-right","5px");
-            slider.input = sliderContainer.append("input")
-                .attr("class", "dim-slider")
-                .attr("type","range")
-                .attr("id", `${this.id}-slider-${index}`)
-                .attr("aria-label", dimensionName)
-                .attr("min", slider.min)
-                .attr("max", slider.max)
-                .attr("step", slider.step)
-                .property("value", slider.value)
-                .style("flex","2")
-                .style("user-select","auto")
-                .on("pointerdown mousedown", (event) => sliderDragStart(event, dimensionName))
-                .on("input", (event) => sliderDragged(event, dimensionName))
-                .on("pointerup pointercancel", (event) => sliderDragEnd(event, dimensionName));
-            slider.valueLabel = sliderContainer.append("span")
-                .attr("class", "dim-slider-value")
-                .text(slider.value)
-                .style("margin-left","5px")
-                .style("min-width","50px") ;
-
-            slider.sliderAdded = true;
-        } );
-    }
-
-    setSliderPosition(dimensionName) {
-        const slider = this.sliders.find( d => d.dimensionName === dimensionName );
-        slider?.input?.property("value", slider.value);
-        slider?.valueLabel?.text(slider.value);
-    }
+    this.sliders = [];
+    this.container = null;
+    super.remove();
+  }
 }
+
+// Show category counts and publish selections to the dataset filter.
 
 class MetaDataBarChart extends SvgPlotBase {
   constructor(options = {}) {
@@ -110869,6 +110924,7 @@ class MetaDataBarChart extends SvgPlotBase {
     this.componentType = options.componentType || "MetaDataBarChart";
     this.filter = null;
     this.dimId = null;
+    this.group = null;
   }
 
   initBindings() {
@@ -110876,31 +110932,34 @@ class MetaDataBarChart extends SvgPlotBase {
     this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
     if (!this.filter) return;
 
-    this.dimId = this.filter.categoricalProperties.indexOf(this.data.property);
-
     this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
     if (this.layout.highlightItems && this.filter.highlightItemIds) {
       this.subscribe(this.filter.highlightItemIds, this.highlightItems);
     }
   }
 
-  async doUpdate() {
-    if (!this.filter) return;
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const margin = layout.margin;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
+    const property = this.data?.property;
+    const dimId = this.filter?.categoricalProperties.indexOf(property);
+    if (dimId !== this.dimId) {
+      // Crossfilter groups subscribe to future changes. Retain the current
+      // one across resizes and dispose it when the displayed property changes.
+      this.group?.dispose();
+      this.dimId = dimId;
+      this.group = this.filter?.categoricalDims[dimId]?.group();
+      plotArea.selectAll("*").remove();
+    }
+    if (!this.group || width <= 0 || height <= 0) {
       plotArea.selectAll("*").remove();
       return;
     }
 
-    const property = this.data.property;
-    const dimId = this.dimId;
-    const dim = this.filter.categoricalDims[dimId];
-    const group = dim.group();
-    let items = group.all();
+    let items = this.group.all();
     const selected = this.filter.categoricalFilterSelected[dimId];
 
     const removeZeroBar = layout.removeZeroBar ?? false;
@@ -110908,7 +110967,9 @@ class MetaDataBarChart extends SvgPlotBase {
       items = items.filter((item) => item.value > 0);
     }
 
-    const x = linear$1().range([0, width]).domain([0, max$1(items, (v) => v.value) || 0]);
+    // Avoid mapping zero to the middle of the axis when all counts are zero.
+    const maxCount = max$1(items, (item) => item.value) || 1;
+    const x = linear$1().range([0, width]).domain([0, maxCount]);
 
     const y = band()
       .range([0, height])
@@ -111008,7 +111069,7 @@ class MetaDataBarChart extends SvgPlotBase {
   }
 
   highlightItems() {
-    if (!this.filter) return;
+    if (!this.group || !this.data?.property) return;
     const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
     const plotArea = this.plotAreaSel;
     const bars = plotArea.selectAll("rect");
@@ -111033,6 +111094,12 @@ class MetaDataBarChart extends SvgPlotBase {
   handleFilterChange() {
     this.fetchDataNow = true;
     this.requestUpdate();
+  }
+
+  remove() {
+    this.group?.dispose();
+    this.group = null;
+    super.remove();
   }
 }
 
@@ -111328,30 +111395,29 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
     const filterId = this.data?.filterId;
     this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
     if (!this.filter) return;
-    this.dimId = this.filter.continuousProperties.indexOf(this.data.outputProperty);
     this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
   }
 
-  async doUpdate() {
-    if (!this.filter) return;
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const margin = layout.margin;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
+    this.dimId = this.filter?.continuousProperties.indexOf(this.data?.outputProperty);
+    const dim = this.filter?.continuousDims[this.dimId];
+    if (!dim || !this.data?.inputProperties?.length || width <= 0 || height <= 0) {
       plotArea.selectAll("*").remove();
       return;
     }
 
-    const dim = this.filter.continuousDims[this.dimId];
     const pointData = dim.top(Infinity);
     // A sample rank correlation requires at least two observations.
     if (pointData.length < 2) {
       plotArea.selectAll("*").remove();
       return;
     }
-    const inputProperties = this.data.inputProperties || [];
+    const inputProperties = this.data.inputProperties;
     const outputPropertyName = this.data.outputProperty;
     const outputValues = pointData.map((d) => d[outputPropertyName]);
 
@@ -111469,40 +111535,30 @@ class MetaDataScatter extends SvgPlotBase {
     this.filter = this.contextState?.filters?.find(f => f.id === filterId);
     if (!this.filter) return;
 
-    this.dimId = this.filter.continuousProperties.indexOf(this.data.xProperty);
-
     this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
     if (this.layout.highlightItems && this.filter.highlightItemIds) {
       this.subscribe(this.filter.highlightItemIds, this.highlightItems);
     }
   }
 
-  async doUpdate() {
-    if (!this.filter) return;
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const margin = layout.margin;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
-      plotArea.selectAll("*").remove();
-      return;
-    }
-
-    const xProperty = this.data.xProperty;
-    const yProperty = this.data.yProperty;
-    const cProperty = this.data.cProperty;
-    const highlightItemsFlag = layout.highlightItems;
-    const highlightItemIds = this.filter.highlightItemIds;
-    const dimId = this.dimId;
-    const dim = this.filter.continuousDims[dimId];
-    const pointData = dim.top(Infinity);
-    if (!pointData.length) {
-      plotArea.on(".zoom", null);
+    const { xProperty, yProperty, cProperty } = this.data ?? {};
+    this.dimId = this.filter?.continuousProperties.indexOf(xProperty);
+    const dim = this.filter?.continuousDims[this.dimId];
+    const pointData = dim?.top(Infinity);
+    if (width <= 0 || height <= 0 || !pointData?.length || !xProperty || !yProperty) {
+      this.releaseZoom();
       plotArea.selectAll("*").remove();
       select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
       return;
     }
+    const highlightItemsFlag = layout.highlightItems;
+    const highlightItemIds = this.filter.highlightItemIds;
 
     let xRange, yRange;
     if (!layout.xRange) {
@@ -111604,11 +111660,9 @@ class MetaDataScatter extends SvgPlotBase {
       const sortedJoiningLines = layout.orderBy !== undefined
         ? joiningLines.map(d => sort(d, d => d[layout.orderBy]))
         : joiningLines.map(d => sort(d, d => d[xProperty]));
-      plotArea.selectAll(".joining-line").remove();
-      const lines = plotArea.selectAll(".joining-lines").data(sortedJoiningLines);
-
-      lines.enter()
-        .append("path")
+      plotArea.selectAll(".joining-line")
+        .data(sortedJoiningLines)
+        .join("path")
         .attr("class", "joining-line")
         .attr("d", d => line$1(d))
         .style("stroke", "#848484")
@@ -111616,6 +111670,8 @@ class MetaDataScatter extends SvgPlotBase {
         .style("stroke-width", "2.5px")
         .attr("clip-path", `url(#${clipId})`)
         .lower();
+    } else {
+      plotArea.selectAll(".joining-line").remove();
     }
 
     const xAxis = axisBottom(xscale);
@@ -111718,6 +111774,7 @@ class MetaDataScatter extends SvgPlotBase {
     markers.on("mouseover", tipOn).on("mouseout", tipOff);
 
     // D3 dispatches the initial zoom synchronously, so both axes must already exist.
+    this.zoomArea = plotArea;
     this.zoom.on("zoom", zoomed);
     plotArea.call(this.zoom).call(this.zoom.transform, identity$2);
 
@@ -111736,8 +111793,19 @@ class MetaDataScatter extends SvgPlotBase {
     }
   }
 
+  releaseZoom() {
+    this.zoom.on("zoom", null);
+    this.zoomArea?.on(".zoom", null);
+    this.zoomArea = null;
+  }
+
+  remove() {
+    this.releaseZoom();
+    super.remove();
+  }
+
   highlightItems() {
-    if (!this.filter) return;
+    if (!this.filter || !this.data) return;
     const layout = this.layout;
     const plotArea = this.plotAreaSel;
     const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
@@ -111797,18 +111865,23 @@ class MetaDataHistogram extends SvgPlotBase {
       return;
     }
 
-    this.dimId = this.filter.continuousProperties.indexOf(this.data.property);
     this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
     if (this.layout.highlightItems && this.filter.highlightItemIds) {
       this.subscribe(this.filter.highlightItemIds, this.highlightItems);
     }
   }
 
-  async doUpdate() {
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    const { property } = this.data;
+    const property = this.data?.property;
+    const dimId = this.filter?.continuousProperties.indexOf(property);
+    if (dimId !== this.dimId) {
+      this.dimId = dimId;
+      this.xDomain = null;
+      this.brushing = false;
+    }
     const dim = this.filter?.continuousDims?.[this.dimId];
     const extent$1 = this.filter?.continuousExtents?.[property];
     if (!dim || extent$1?.[0] == null || width <= 0 || height <= 0) {
@@ -112055,11 +112128,11 @@ class ExtractTilesViewer extends WebGLPlotBase {
       if (this.tileManager) {
         this.tileManager.tick();
       }
-      this.boardServices.scheduler?.markDirty?.();
+      this.requestRender();
     });
   }
 
-  async updateSceneFromData() {
+  updateContent() {
     if (this.removed) {
       return;
     }
@@ -112076,12 +112149,18 @@ class ExtractTilesViewer extends WebGLPlotBase {
       this.applySharedCameraState();
     }
 
+    if (!this.data) {
+      this.tileManager?.dispose();
+      this.tileManager = null;
+      return;
+    }
+
     if (!this.tileManager) {
       this.tileManager = new TileManager({
         scene: this.scene,
         camera: this.camera,
         renderer: this.renderer || this.contextServices.renderer,
-        onSceneChanged: () => this.boardServices.scheduler?.markDirty?.(),
+        onSceneChanged: () => this.requestRender(),
         options: this.layout.tileOptions || {}
       });
     } else {
@@ -112094,8 +112173,8 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
     this.tileManager.setOptions(this.layout.tileOptions || {});
 
-    if (this.newData && this.data) {
-      const manifest = this.data?.manifest || this.data;
+    const manifest = this.data.manifest ?? this.data;
+    if (this.newData || this.tileManager.manifest !== manifest) {
       const version = ++this.manifestVersion;
       const manifestUrl = this.fetchData?.url || this.requestState?.lastUrl || null;
       this.tileManager.loadManifest(manifest, version, manifestUrl);
@@ -112106,7 +112185,6 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
     this.tileManager.tick();
     this.controls?.update();
-    this.boardServices.scheduler?.markDirty?.();
   }
 
   publishSharedCameraState() {
@@ -112309,9 +112387,7 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
   remove() {
     super.remove();
-    this.controls?.dispose?.();
     this.tileManager?.dispose();
-    this.controls = null;
     if (this._controlsDom && this._domHandlers) {
       this._controlsDom.removeEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
       ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
@@ -112321,8 +112397,6 @@ class ExtractTilesViewer extends WebGLPlotBase {
     }
     this._controlsDom = null;
     this._domHandlers = null;
-    this.scene = null;
-    this.camera = null;
     this.tileManager = null;
   }
 }
@@ -112969,22 +113043,25 @@ class PlotGroup extends Plot {
       .style("will-change", "transform")
       .style("overflow", "hidden")
       .style("overflow-y", "auto");
-    plotArea.on("scroll", this.handleScroll.bind(this));
+    this.scrollArea = plotArea.on("scroll.plotGroup", () => {
+      this.boardServices.scheduler?.markDirty();
+    });
   }
 
   initBindings() {
     this.boxState.sharedCamera ??= { position: null, rotation: null, zoom: null };
     const source = this.ctrl?.fetchData;
     if (source) {
-      this.itemSelection = new ItemSelection(this, source, (itemIds) => {
-        this.refreshItemIds({ itemIds });
+      this.itemSelection = new ItemSelection(this, source, () => {
+        this.requestUpdate();
       });
-      this.refreshItemIds({ itemIds: this.itemSelection.itemIds });
     }
   }
 
-  async doUpdate() {
-    this.updatePlotAreaSize();
+  updateContent() {
+    if (this.itemSelection) {
+      this.refreshItemIds({ itemIds: this.itemSelection.itemIds });
+    }
   }
 
   refreshItemIds(data) {
@@ -113020,8 +113097,8 @@ class PlotGroup extends Plot {
       const box = new Box({
         x: 0,
         y: 0,
-        width: ctrl.layout.width,
-        height: ctrl.layout.height,
+        width: plotLayout.width,
+        height: plotLayout.height,
         component: plot
       });
       boxesToAdd.push(box);
@@ -113029,14 +113106,17 @@ class PlotGroup extends Plot {
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
   }
 
-  handleScroll() {
-    // no-op placeholder; kept for potential scroll-triggered renders
+  remove() {
+    this.scrollArea?.on(".plotGroup", null);
+    this.scrollArea = null;
+    super.remove();
   }
 
 }
 
-// Minimal rAF-coalescing scheduler for v3.1 plots. Can drive WebGL renders and
-// deferred jobs without tying into existing wiring yet.
+// Coalesce redraws and deferred work on the board's animation frame.
+//
+// Scheduler runs the latest job for each key. Plots cancel their jobs on removal.
 class Scheduler {
   constructor(renderEvent) {
     this.renderEvent = renderEvent || null;
@@ -113053,6 +113133,10 @@ class Scheduler {
   scheduleJob(key, fn) {
     if (!key || !fn) return;
     this.jobs.set(key, fn);
+  }
+
+  cancelJob(key) {
+    this.jobs.delete(key);
   }
 
   _loop() {

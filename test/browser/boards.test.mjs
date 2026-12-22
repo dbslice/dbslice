@@ -1,71 +1,8 @@
-// Exercise the checked-in boards in Chrome using local assets and a fresh page per test.
-//
-// openBoard serves fixtures without a listening server and reports startup and runtime errors.
+// Exercise interactions, selection changes and nested box ownership on the reference boards.
+
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { after, before, test } from "node:test";
-import { chromium } from "playwright-core";
-
-const origin = "http://dbslice.test";
-const mixed = "/test/plot-tests/smoke-mixed/index.html";
-let browser;
-
-before(async () => {
-  const executablePath = process.env.CHROME_PATH;
-  const options = { args: ["--enable-unsafe-swiftshader"] };
-  if (executablePath) {
-    options.executablePath = executablePath;
-  } else if (!existsSync(chromium.executablePath())) {
-    options.channel = "chrome";
-  }
-  browser = await chromium.launch(options);
-});
-
-after(async () => {
-  await browser?.close();
-});
-
-async function openBoard(t, path = mixed) {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
-  const errors = [];
-  t.after(async () => {
-    await page.close();
-    assert.deepEqual(errors, []);
-  });
-
-  page.setDefaultTimeout(8000);
-  page.on("pageerror", (error) => errors.push(error.stack));
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      errors.push(message.text());
-    }
-  });
-
-  await page.route("**/*", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin !== origin || !/^\/(test|build|src\/style)\//.test(url.pathname)) {
-      return route.abort();
-    }
-    const file = "." + url.pathname;
-    if (!existsSync(file)) {
-      return route.fulfill({ status: 404 });
-    }
-    return route.fulfill({ path: file });
-  });
-
-  await page.goto(origin + path);
-  await page.waitForFunction(() => window.testBoard);
-  return page;
-}
-
-async function waitForModels(page, count) {
-  await page.waitForFunction((expected) => {
-    const viewers = window.testBoard.getAllBoxes.filter(
-      (box) => box.component?.componentType === "GLTFViewer"
-    );
-    return viewers.length === expected && viewers.every((box) => box.component.modelRoot);
-  }, count);
-}
+import { test } from "node:test";
+import { openBoard, waitForModels } from "./fixtures.mjs";
 
 test("the reference and metadata pages mount their plots", async (t) => {
   const reference = await openBoard(t, "/test/index.html");

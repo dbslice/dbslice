@@ -23,8 +23,7 @@ function makePlot(PlotClass, fetchData) {
   plot.setLasts = () => {};
   const displayed = [];
   const record = () => displayed.push(plot.data);
-  plot.doUpdate = record;
-  plot.updateSceneFromData = record;
+  plot.updateContent = record;
   return { plot, traffic, displayed, time: dimensions[0].state };
 }
 
@@ -133,14 +132,47 @@ for (const PlotClass of [Plot, LineSeriesGL]) {
 test("a failed scene can read the same dimension URL again", async (t) => {
   const { plot } = makePlot(LineSeriesGL, source);
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({}));
-  plot.updateSceneFromData = () => {
+  plot.updateContent = () => {
     throw new Error("invalid manifest");
   };
   await plot.update();
   assert.match(plot.fetchError.message, /invalid manifest/);
-  plot.updateSceneFromData = () => {};
+  plot.updateContent = () => {};
   await plot.update();
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(plot.fetchError, null);
   assert.equal(plot.requestState.lastUrl, "time-1.json");
+});
+
+test("only the latest completed content update records geometry and requests a draw", async () => {
+  const { plot } = makePlot(LineSeriesGL, null);
+  const stages = [];
+  plot.updateHeader = () => stages.push("header");
+  plot.updatePlotAreaSize = () => stages.push("size");
+  plot.setLasts = () => stages.push("record");
+  const scheduler = { markDirty: () => stages.push("redraw") };
+  plot.sharedStateByAncestorId.board.services = { scheduler };
+  const pending = [];
+  plot.updateContent = () => {
+    stages.push("content");
+    return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+  };
+
+  const oldUpdate = plot.update();
+  const currentUpdate = plot.update();
+  const start = ["header", "size", "content"];
+  assert.deepEqual(stages, [...start, ...start]);
+  pending[1].resolve();
+  await currentUpdate;
+  pending[0].reject(new Error("superseded"));
+  await oldUpdate;
+  assert.equal(plot.fetchError, null);
+  assert.deepEqual(stages, [...start, ...start, "record", "redraw"]);
+
+  stages.length = 0;
+  const removedUpdate = plot.update();
+  plot.remove();
+  pending[2].resolve();
+  await removedUpdate;
+  assert.deepEqual(stages, start);
 });

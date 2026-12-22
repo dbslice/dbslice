@@ -16,30 +16,29 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
     const filterId = this.data?.filterId;
     this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
     if (!this.filter) return;
-    this.dimId = this.filter.continuousProperties.indexOf(this.data.outputProperty);
     this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
   }
 
-  async doUpdate() {
-    if (!this.filter) return;
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const margin = layout.margin;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
+    this.dimId = this.filter?.continuousProperties.indexOf(this.data?.outputProperty);
+    const dim = this.filter?.continuousDims[this.dimId];
+    if (!dim || !this.data?.inputProperties?.length || width <= 0 || height <= 0) {
       plotArea.selectAll("*").remove();
       return;
     }
 
-    const dim = this.filter.continuousDims[this.dimId];
     const pointData = dim.top(Infinity);
     // A sample rank correlation requires at least two observations.
     if (pointData.length < 2) {
       plotArea.selectAll("*").remove();
       return;
     }
-    const inputProperties = this.data.inputProperties || [];
+    const inputProperties = this.data.inputProperties;
     const outputPropertyName = this.data.outputProperty;
     const outputValues = pointData.map((d) => d[outputPropertyName]);
 

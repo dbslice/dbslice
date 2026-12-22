@@ -1,0 +1,149 @@
+// Exercise plot resizing, control replacement and teardown on the mixed board.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { openBoard, waitForModels } from "./fixtures.mjs";
+
+test("histogram resize updates both axes without another fetch or subscription", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  let requests = 0;
+  await page.route("**/histogram-input.json", (route) => {
+    requests++;
+    return route.fulfill({ json: { filterId: "filter-0", property: "Average f" } });
+  });
+
+  const result = await page.evaluate(async () => {
+    const box = window.testBoard.boxes.find((b) => b.component.componentType === "MetaDataHistogram");
+    const plot = box.component;
+    const { itemIdsInFilter, highlightItemIds } = plot.filter;
+    const counts = () => [itemIdsInFilter.observers.length, highlightItemIds.observers.length];
+    const axes = () => {
+      const svg = document.getElementById(plot.plotAreaId);
+      return [
+        svg.querySelector(".x-axis .domain").getBBox().width,
+        svg.querySelector(".y-axis .domain").getBBox().height,
+      ];
+    };
+
+    // Give the fixture's inline configuration a real fetch so retries are observable.
+    plot.fetchData = { url: "/histogram-input.json" };
+    plot.fetchDataNow = true;
+    await plot.update();
+    const before = counts();
+    const [width, height] = axes();
+    box.width += 60;
+    box.height += 40;
+    box.update();
+    await plot.update();
+    const [newWidth, newHeight] = axes();
+    const resized = counts();
+    plot.removePlot();
+    return { before, resized, after: counts(), growth: [newWidth - width, newHeight - height] };
+  });
+
+  assert.equal(requests, 1);
+  assert.deepEqual(result.growth, [60, 40]);
+  assert.deepEqual(result.resized, result.before);
+  assert.deepEqual(result.after, result.before.map((count) => count - 1));
+  assert.equal(await page.locator(".gbrush").count(), 0);
+});
+
+test("slider replacement preserves live values and releases obsolete bindings", async (t) => {
+  const page = await openBoard(t);
+  const plot = await page.evaluateHandle(() => {
+    return window.testBoard.boxes.find((b) => b.component.componentType === "DimensionSliders").component;
+  });
+  const cut = "Cut position";
+  const time = "Time step";
+  await page.getByRole("slider", { name: cut }).press("ArrowRight");
+
+  async function replace(names, expectedValues, expectedObservers) {
+    const observers = await plot.evaluate(async (sliders, names) => {
+      sliders.data = { sliders: names.map((dimensionName) => ({ dimensionName, value: 0.2 })) };
+      await sliders.update();
+      await sliders.update();
+      return sliders.contextState.dimensions.map((dim) => dim.observers.length);
+    }, names);
+    assert.deepEqual(observers, expectedObservers);
+    assert.deepEqual(await page.locator(".dim-slider-title").allTextContents(), names);
+    assert.deepEqual(await page.locator(".dim-slider-value").allTextContents(), expectedValues);
+  }
+
+  await replace([cut, time], ["0.6", "0.2"], [1, 1]);
+  await replace([time, cut], ["0.2", "0.6"], [1, 1]);
+  await replace([time], ["0.2"], [0, 1]);
+  await replace([], [], [0, 0]);
+  await replace([cut], ["0.6"], [1, 0]);
+  const remaining = await plot.evaluate((sliders) => {
+    sliders.removePlot();
+    return sliders.contextState.dimensions.map((dim) => dim.observers.length);
+  });
+  assert.deepEqual(remaining, [0, 0]);
+  assert.equal(await page.getByRole("slider").count(), 0);
+});
+
+test("changing metadata properties replaces the active dimension and its group", async (t) => {
+  const page = await openBoard(t);
+  const result = await page.evaluate(async () => {
+    const [histogram, bars] = window.testBoard.boxes.map((box) => box.component);
+    const firstGroup = bars.group;
+    await bars.update();
+    const retained = bars.group === firstGroup;
+    histogram.data = { filterId: "filter-0", property: "Peak f" };
+    bars.data = { filterId: "filter-0", property: "Simulation type" };
+    await histogram.update();
+    await bars.update();
+    const label = histogram.plotAreaSel.select(".x-axis-label").text();
+    const categories = bars.group.all().map((entry) => entry.key);
+    const index = histogram.dimId;
+    bars.data = {};
+    await bars.update();
+    const empty = !bars.group && bars.plotAreaSel.selectAll("rect").empty();
+    return { retained, label, categories, index, empty };
+  });
+  assert.deepEqual(result, {
+    retained: true,
+    label: "Peak f",
+    categories: ["Laminar", "Turbulent"],
+    index: 2,
+    empty: true,
+  });
+});
+
+test("a line cut keeps its dimension through empty data and releases it on removal", async (t) => {
+  const page = await openBoard(t);
+  await page.locator(".plot-series").nth(3).waitFor();
+  const lifecycle = await page.evaluate(async () => {
+    const box = window.testBoard.boxes.find((entry) => entry.component.componentType === "LineSeries");
+    const lines = box.component;
+    const data = lines.data;
+    const dimensionName = "Line cut";
+    lines.layout.cuts = [{ type: "x", dimensionName, value: 0 }];
+    await lines.update();
+    const dimension = lines.contextState.dimensions.find((entry) => entry.name === dimensionName);
+    const state = () => ({
+      value: dimension.state.value,
+      observers: dimension.observers.length,
+      paths: document.querySelectorAll(".cut-line").length,
+    });
+
+    const initial = state();
+    lines.data = { series: [] };
+    await lines.update();
+    const empty = state();
+    dimension.state = { value: 0.3, brushing: false };
+    lines.data = data;
+    await lines.update();
+    await lines.update();
+    const restored = state();
+    lines.removePlot();
+    return [initial, empty, restored, state()];
+  });
+  assert.deepEqual(lifecycle, [
+    { value: 0, observers: 1, paths: 1 },
+    { value: 0, observers: 1, paths: 0 },
+    { value: 0.3, observers: 1, paths: 1 },
+    { value: 0.3, observers: 0, paths: 0 },
+  ]);
+});

@@ -23,40 +23,30 @@ class MetaDataScatter extends SvgPlotBase {
     this.filter = this.contextState?.filters?.find(f => f.id === filterId);
     if (!this.filter) return;
 
-    this.dimId = this.filter.continuousProperties.indexOf(this.data.xProperty);
-
     this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
     if (this.layout.highlightItems && this.filter.highlightItemIds) {
       this.subscribe(this.filter.highlightItemIds, this.highlightItems);
     }
   }
 
-  async doUpdate() {
-    if (!this.filter) return;
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const margin = layout.margin;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
-      plotArea.selectAll("*").remove();
-      return;
-    }
-
-    const xProperty = this.data.xProperty;
-    const yProperty = this.data.yProperty;
-    const cProperty = this.data.cProperty;
-    const highlightItemsFlag = layout.highlightItems;
-    const highlightItemIds = this.filter.highlightItemIds;
-    const dimId = this.dimId;
-    const dim = this.filter.continuousDims[dimId];
-    const pointData = dim.top(Infinity);
-    if (!pointData.length) {
-      plotArea.on(".zoom", null);
+    const { xProperty, yProperty, cProperty } = this.data ?? {};
+    this.dimId = this.filter?.continuousProperties.indexOf(xProperty);
+    const dim = this.filter?.continuousDims[this.dimId];
+    const pointData = dim?.top(Infinity);
+    if (width <= 0 || height <= 0 || !pointData?.length || !xProperty || !yProperty) {
+      this.releaseZoom();
       plotArea.selectAll("*").remove();
       d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0);
       return;
     }
+    const highlightItemsFlag = layout.highlightItems;
+    const highlightItemIds = this.filter.highlightItemIds;
 
     let xRange, yRange;
     if (!layout.xRange) {
@@ -158,11 +148,9 @@ class MetaDataScatter extends SvgPlotBase {
       const sortedJoiningLines = layout.orderBy !== undefined
         ? joiningLines.map(d => d3.sort(d, d => d[layout.orderBy]))
         : joiningLines.map(d => d3.sort(d, d => d[xProperty]));
-      plotArea.selectAll(".joining-line").remove();
-      const lines = plotArea.selectAll(".joining-lines").data(sortedJoiningLines);
-
-      lines.enter()
-        .append("path")
+      plotArea.selectAll(".joining-line")
+        .data(sortedJoiningLines)
+        .join("path")
         .attr("class", "joining-line")
         .attr("d", d => line(d))
         .style("stroke", "#848484")
@@ -170,6 +158,8 @@ class MetaDataScatter extends SvgPlotBase {
         .style("stroke-width", "2.5px")
         .attr("clip-path", `url(#${clipId})`)
         .lower();
+    } else {
+      plotArea.selectAll(".joining-line").remove();
     }
 
     const xAxis = d3.axisBottom(xscale);
@@ -272,6 +262,7 @@ class MetaDataScatter extends SvgPlotBase {
     markers.on("mouseover", tipOn).on("mouseout", tipOff);
 
     // D3 dispatches the initial zoom synchronously, so both axes must already exist.
+    this.zoomArea = plotArea;
     this.zoom.on("zoom", zoomed);
     plotArea.call(this.zoom).call(this.zoom.transform, d3.zoomIdentity);
 
@@ -290,8 +281,19 @@ class MetaDataScatter extends SvgPlotBase {
     }
   }
 
+  releaseZoom() {
+    this.zoom.on("zoom", null);
+    this.zoomArea?.on(".zoom", null);
+    this.zoomArea = null;
+  }
+
+  remove() {
+    this.releaseZoom();
+    super.remove();
+  }
+
   highlightItems() {
-    if (!this.filter) return;
+    if (!this.filter || !this.data) return;
     const layout = this.layout;
     const plotArea = this.plotAreaSel;
     const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;

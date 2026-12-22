@@ -19,7 +19,9 @@ class Plot extends Component {
     this.marginAdd = { top: 0, right: 0, bottom: 0, left: 0 };
 
     this.data = options.data ?? {};
-    this.fetchData = options.fetchData ?? null;
+    // Some board descriptions use an empty object for a plot with no source.
+    const source = options.fetchData;
+    this.fetchData = source && Object.keys(source).length ? source : null;
 
     this.headerOffset = 0;
     this.newData = true;
@@ -34,6 +36,8 @@ class Plot extends Component {
     this.icons = [];
     this.subscriptions = [];
     this._pendingFrame = null;
+    this._mounted = false;
+    this._updateId = 0;
     this.removed = false;
     this.setCommonIcons();
   }
@@ -150,34 +154,55 @@ class Plot extends Component {
 
   // ---- Lifecycle ----
   make() {
+    if (this._mounted || this.removed) {
+      return;
+    }
+    this._mounted = true;
     this.updateHeader();
     this.createPlotArea();
     this.setLasts();
     this.captureBoxSharedState();
     this.initBindings();
-    this.update();
+    return this.update();
   }
 
   async update() {
     if (this.removed || (this.fetchingData && !this.fetchDataNow)) {
       return;
     }
+    const updateId = ++this._updateId;
     if (this.fetchData && this.fetchDataNow) {
       const ready = await this.getData();
-      if (!ready) {
+      if (!ready || this.removed || updateId !== this._updateId) {
         return;
       }
     }
-    if (this.removed || (this.fetchData && this.lastData === null)) {
+    if (this.fetchData && this.lastData === null) {
       return;
     }
 
     this.updateHeader();
     this.updatePlotAreaSize();
-    await this.doUpdate();
-    if (!this.removed) {
-      this.setLasts();
+    try {
+      await this.updateContent();
+    } catch (error) {
+      if (!this.removed && updateId === this._updateId) {
+        // Even a successfully decoded URL or manifest can fail during loading.
+        delete this.requestState.lastUrl;
+        this.setFetchError(error);
+      }
+      return;
     }
+
+    // A newer update can finish while an older model is still loading.
+    if (this.removed || updateId !== this._updateId) {
+      return;
+    }
+    if (this.fetchError) {
+      this.setFetchError(null);
+    }
+    this.setLasts();
+    this.requestRender?.();
   }
 
   requestUpdate() {
@@ -193,7 +218,8 @@ class Plot extends Component {
   // hooks to override in subclasses
   createPlotArea() {}
   initBindings() {}
-  async doUpdate() {}
+  async updateContent() {}
+
   // ---- Header + icons ----
   addTitle() {
     const container = d3.select(`#${this.id}`);

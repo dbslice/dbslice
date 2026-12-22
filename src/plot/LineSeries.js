@@ -59,17 +59,18 @@ class LineSeries extends SvgPlotBase {
     }
   }
 
-  async doUpdate() {
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0 || !this.data?.series?.length) {
-      plotArea.on(".zoom", null);
+    const hasPoints = this.data?.series?.some((series) => series.data?.length);
+    if (width <= 0 || height <= 0 || !hasPoints) {
+      this.releaseZoom();
       plotArea.selectAll("*").remove();
       d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0);
       this.cuts.forEach((cut) => {
-        cut.lineAdded = false;
+        cut.line = null;
       });
       return;
     }
@@ -102,7 +103,9 @@ class LineSeries extends SvgPlotBase {
     const xScale = this.xScale;
     const yScale = this.yScale;
 
-    this.initCuts();
+    if (!this.cuts.length) {
+      this.initCuts();
+    }
 
     let line;
     if (!layout.segmentedLine) {
@@ -346,6 +349,7 @@ class LineSeries extends SvgPlotBase {
       target.call(zoom);
     };
 
+    this.zoomArea = plotArea;
     bindZoom(plotArea, "both");
     bindZoom(gX, "x");
     bindZoom(gY, "y");
@@ -428,6 +432,23 @@ class LineSeries extends SvgPlotBase {
       .on("mouseout", enableTips ? tipOffMeanLine : null);
   }
 
+  releaseZoom() {
+    for (const zoom of Object.values(this.zoom)) {
+      zoom.on("start zoom", null);
+    }
+    if (this.zoomArea) {
+      this.zoomArea.on(".zoom", null);
+      this.zoomArea.selectAll(".axis-x, .axis-y").on(".zoom", null);
+      this.zoomArea = null;
+    }
+  }
+
+  remove() {
+    this.releaseZoom();
+    this.cuts = [];
+    super.remove();
+  }
+
   highlightItems() {
     if (!this.filter) return;
     const plotArea = this.plotAreaSel;
@@ -475,16 +496,17 @@ class LineSeries extends SvgPlotBase {
       if (this.cuts.map(d => d.dimensionName).includes(cut.dimensionName)) {
         return;
       }
-      const cutToAdd = this.makeCutObject(cut);
+      const cutToAdd = { ...cut, line: null, brushing: false };
       let avgValue;
       if (cut.type == "x") {
         avgValue = d3.mean(this.xDataRange);
       } else if (cut.type == "y") {
         avgValue = d3.mean(this.yDataRange);
       }
-      const initValue = cut.value || avgValue;
+      const initValue = cut.value ?? avgValue;
       const dimensionName = cut.dimensionName;
-      if (requestCreateDimension) {
+      const existing = dimensions?.find((entry) => entry.name === dimensionName);
+      if (requestCreateDimension && existing?.state?.value == null) {
         requestCreateDimension.state = { name: dimensionName, value: initValue };
       }
       const dimension = dimensions?.find(d => d.name == dimensionName);
@@ -546,11 +568,9 @@ class LineSeries extends SvgPlotBase {
 
     const plotArea = this.plotAreaSel;
     this.cuts.forEach(cut => {
-      if (cut.lineAdded) return;
       const dimensionName = cut.dimensionName;
-      let cutLine = plotArea.select(`#${dimensionName}-cut-line`);
-      if (cutLine.empty()) {
-        cutLine = plotArea.append("path")
+      if (!cut.line) {
+        cut.line = plotArea.append("path")
           .attr("class", "cut-line")
           .attr("id", `${dimensionName}-cut-line`)
           .attr("fill", "none")
@@ -563,17 +583,17 @@ class LineSeries extends SvgPlotBase {
             .on("start", (event) => cutLineDragStart(event, dimensionName))
             .on("drag", (event) => cutLineDragged(event, dimensionName))
             .on("end", (event) => cutLineDragEnd(event, dimensionName)));
-        this.setCutLinePosition(dimensionName);
       }
-      cut.lineAdded = true;
+      this.setCutLinePosition(dimensionName);
     });
   }
 
   setCutLinePosition(dimensionName) {
     const cut = this.cuts.find(d => d.dimensionName == dimensionName);
-    if (!cut) return;
-    const plotArea = this.plotAreaSel;
-    const cutLine = plotArea.select(`#${dimensionName}-cut-line`);
+    if (!cut?.line) {
+      return;
+    }
+    const cutLine = cut.line;
     let pathData;
     if (cut.type == "x") {
       pathData = `M ${this.xScale(cut.value)} 0 L ${this.xScale(cut.value)} ${this.plotAreaHeight}`;

@@ -1,7 +1,10 @@
-import * as d3 from "d3v7";
-import { Plot } from "./Plot";
+// Create the local SVG surface and optional tooltip for a plot.
+//
+// SvgPlotBase leaves scales, marks and interaction to the concrete plot.
 
-// Base for SVG/D3 plots in the v3.1 architecture. Unused until wiring is added.
+import * as d3 from "d3v7";
+import { Plot } from "./Plot.js";
+
 export class SvgPlotBase extends Plot {
   createPlotArea() {
     this.addPlotAreaSvg();

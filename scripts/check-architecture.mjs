@@ -56,7 +56,7 @@ async function main() {
     checkAwaitRequestUpdate(relativePath, ast, report);
     checkRawRequestAnimationFrame(relativePath, ast, report);
     checkBoardModalDom(relativePath, ast, report);
-    checkWebGLLifecycle(relativePath, ast, report);
+    checkPlotLifecycle(relativePath, ast, report);
   }
 
   if (jsonMode) {
@@ -171,14 +171,30 @@ function checkBoardModalDom(relativePath, ast, report) {
   });
 }
 
-function checkWebGLLifecycle(relativePath, ast, report) {
+function checkPlotLifecycle(relativePath, ast, report) {
   if (!relativePath.startsWith("src/plot/")) return;
   walkAst(ast, (node) => {
     if (node.type !== "ClassDeclaration" && node.type !== "ClassExpression") return;
-    if (getIdentifierName(node.superClass) !== "WebGLPlotBase") return;
+    const parent = getIdentifierName(node.superClass);
+    const families = ["SvgPlotBase", "WebGLPlotBase"];
+    if (parent !== "Plot" && !families.includes(parent)) {
+      return;
+    }
+
+    for (const name of ["make", "update"]) {
+      const override = getMethod(node, name);
+      if (override) {
+        report(override.key, "inherit-plot-lifecycle", `Inherit Plot.${name}() for every plot family.`);
+      }
+    }
+    const isBase = families.includes(getIdentifierName(node.id));
+    if (!isBase && !getMethod(node, "updateContent")) {
+      report(node, "require-update-content", "Implement updateContent() in each concrete plot.");
+    }
 
     const initBindingsMethod = getMethod(node, "initBindings");
-    if (initBindingsMethod && !hasSuperCall(initBindingsMethod.value.body, "initBindings")) {
+    if (parent === "WebGLPlotBase" && initBindingsMethod &&
+        !hasSuperCall(initBindingsMethod.value.body, "initBindings")) {
       report(
         initBindingsMethod.key,
         "require-super-init-bindings",
@@ -191,7 +207,7 @@ function checkWebGLLifecycle(relativePath, ast, report) {
       report(
         removeMethod.key,
         "require-super-remove",
-        "WebGLPlotBase subclasses that override remove() must call super.remove().",
+        "Plot subclasses that override remove() must call super.remove().",
       );
     }
   });

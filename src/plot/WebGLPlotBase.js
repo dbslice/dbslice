@@ -1,10 +1,10 @@
 // Manage the scene, overlay and shared-canvas render pass for a WebGL plot.
 //
-// WebGLPlotBase accepts new data before asking the viewer to update its scene.
+// WebGLPlotBase schedules redraws after content changes and draws only during renderScene.
 
 import * as d3 from "d3v7";
 import * as THREE from "three";
-import { Plot } from "./Plot";
+import { Plot } from "./Plot.js";
 
 export class WebGLPlotBase extends Plot {
   constructor(options = {}) {
@@ -18,29 +18,22 @@ export class WebGLPlotBase extends Plot {
     this.stencilRects = [];
   }
 
-  make() {
-    this.updateHeader();
+  createPlotArea() {
     this.addPlotAreaDiv();
-    this.initOverlaySvg();
-    this.setLasts();
-    this.captureBoxSharedState();
-    this.initBindings();
-    this.update();
-  }
-
-  initOverlaySvg() {
     const container = d3.select(`#${this.id}`);
-    container.select(".svg-overlay").remove();
     this.overlay = container
       .append("svg")
       .attr("class", "svg-overlay")
       .style("position", "absolute")
       .style("pointer-events", "none");
-    this.updateOverlaySizeAndPos();
+    this.updatePlotAreaSize();
   }
 
-  updateOverlaySizeAndPos() {
-    if (!this.overlay) return;
+  updatePlotAreaSize() {
+    super.updatePlotAreaSize();
+    if (!this.overlay) {
+      return;
+    }
     this.overlay
       .style("top", `${this.plotAreaTop}px`)
       .style("left", `${this.plotAreaLeft - this.marginTotal.left}px`)
@@ -55,12 +48,12 @@ export class WebGLPlotBase extends Plot {
     this.renderer = this.contextServices?.renderer ?? null;
     const renderEvent = this.boardEvents?.webgl?.render ?? null;
 
-    if (renderEvent && !this.renderObserverId) {
+    if (renderEvent && this.renderObserverId === null) {
       const subId = renderEvent.subscribeWithData?.({
         observer: this.renderScene.bind(this),
         data: { boxId: this.boxId },
       });
-      if (subId) {
+      if (subId != null) {
         this.renderObserverId = subId;
         this.subscriptions.push({ observable: renderEvent, id: subId });
       }
@@ -80,41 +73,24 @@ export class WebGLPlotBase extends Plot {
   ensureCamera() {}
   ensureControls() {}
 
-  async update() {
-    if (this.removed || (this.fetchingData && !this.fetchDataNow)) {
-      return;
-    }
-    if (this.fetchData && this.fetchDataNow) {
-      const ready = await this.getData();
-      if (!ready) {
-        return;
-      }
-    }
-    if (this.removed || (this.fetchData && this.lastData === null)) {
-      return;
-    }
-
-    this.updateHeader();
-    this.updatePlotAreaSize();
-    this.updateOverlaySizeAndPos();
-    const requestState = this.requestState;
-    try {
-      await this.updateSceneFromData();
-    } catch (error) {
-      if (!this.removed && requestState === this.requestState && !this.fetchingData) {
-        // A decoded manifest or model URL can still fail to produce a scene.
-        delete requestState.lastUrl;
-        this.setFetchError(error);
-      }
-      return;
-    }
-    if (!this.removed && requestState === this.requestState) {
-      this.setLasts();
+  requestRender() {
+    if (!this.removed) {
+      this.boardServices.scheduler?.markDirty();
     }
   }
 
-  async updateSceneFromData() {
-    // to be implemented by subclasses
+  remove() {
+    super.remove();
+    this.renderObserverId = null;
+    this.clearStencilRects();
+    this.controls?.dispose();
+    this.controls = null;
+    this.overlay?.remove();
+    this.overlay = null;
+    this.camera = null;
+    this.cameraLight = null;
+    this.scene = null;
+    this.renderer = null;
   }
 
   renderScene() {
@@ -170,10 +146,7 @@ export class WebGLPlotBase extends Plot {
     this.renderer.render(this.scene, this.camera);
   }
 
-  refreshStencilRects(plotRect) {
-    const overlaps = this.getOverlappingBoxesInClipSpace(plotRect);
-
-    // remove previous rects
+  clearStencilRects() {
     this.stencilRects.forEach((uuid) => {
       const oldRect = this.scene.getObjectByProperty("uuid", uuid);
       if (!oldRect) return;
@@ -182,7 +155,11 @@ export class WebGLPlotBase extends Plot {
       this.scene.remove(oldRect);
     });
     this.stencilRects = [];
+  }
 
+  refreshStencilRects(plotRect) {
+    const overlaps = this.getOverlappingBoxesInClipSpace(plotRect);
+    this.clearStencilRects();
     // reset stencil to 0 over the plot area
     this.addStencilRect({ left: -1, right: 1, top: 1, bottom: -1 }, 0, true);
 

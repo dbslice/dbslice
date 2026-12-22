@@ -26,18 +26,23 @@ class MetaDataHistogram extends SvgPlotBase {
       return;
     }
 
-    this.dimId = this.filter.continuousProperties.indexOf(this.data.property);
     this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
     if (this.layout.highlightItems && this.filter.highlightItemIds) {
       this.subscribe(this.filter.highlightItemIds, this.highlightItems);
     }
   }
 
-  async doUpdate() {
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    const { property } = this.data;
+    const property = this.data?.property;
+    const dimId = this.filter?.continuousProperties.indexOf(property);
+    if (dimId !== this.dimId) {
+      this.dimId = dimId;
+      this.xDomain = null;
+      this.brushing = false;
+    }
     const dim = this.filter?.continuousDims?.[this.dimId];
     const extent = this.filter?.continuousExtents?.[property];
     if (!dim || extent?.[0] == null || width <= 0 || height <= 0) {

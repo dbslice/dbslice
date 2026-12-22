@@ -1,5 +1,6 @@
-// Minimal rAF-coalescing scheduler for v3.1 plots. Can drive WebGL renders and
-// deferred jobs without tying into existing wiring yet.
+// Coalesce redraws and deferred work on the board's animation frame.
+//
+// Scheduler runs the latest job for each key. Plots cancel their jobs on removal.
 export class Scheduler {
   constructor(renderEvent) {
     this.renderEvent = renderEvent || null;
@@ -16,6 +17,10 @@ export class Scheduler {
   scheduleJob(key, fn) {
     if (!key || !fn) return;
     this.jobs.set(key, fn);
+  }
+
+  cancelJob(key) {
+    this.jobs.delete(key);
   }
 
   _loop() {

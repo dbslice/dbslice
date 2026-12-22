@@ -59,11 +59,11 @@ class GLTFViewer extends WebGLPlotBase {
       if (this._activeController && this.layout.cameraSync) {
         this.publishSharedCameraState();
       }
-      this.boardServices.scheduler?.markDirty?.();
+      this.requestRender();
     });
   }
 
-  async updateSceneFromData() {
+  async updateContent() {
     if (this.removed) {
       return;
     }
@@ -88,7 +88,6 @@ class GLTFViewer extends WebGLPlotBase {
     }
     if (!url) {
       this.clearModel();
-      this.boardServices.scheduler?.markDirty?.();
       return;
     }
 
@@ -106,7 +105,6 @@ class GLTFViewer extends WebGLPlotBase {
     }
 
     this.controls?.update();
-    this.boardServices.scheduler?.markDirty?.();
   }
 
   async loadModel(url, request) {
@@ -218,10 +216,6 @@ class GLTFViewer extends WebGLPlotBase {
   remove() {
     this._pendingModel = null;
     this.clearModel();
-    this.controls?.dispose?.();
-    this.controls = null;
-    this.camera = null;
-    this.scene = null;
     super.remove();
   }
 }

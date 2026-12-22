@@ -56,8 +56,6 @@ class LineSeriesGL extends WebGLPlotBase {
         }
       });
     }
-
-    this.initCuts();
   }
 
   ensureScene() {
@@ -90,15 +88,16 @@ class LineSeriesGL extends WebGLPlotBase {
       if (this._activeController && this.layout.cameraSync) {
         this.publishSharedCameraState();
       }
-      this.boardServices.scheduler?.markDirty?.();
-      this.updateCutLines();
-      this.addAxes();
+      this.requestRender();
+      if (this.lineUuids.length) {
+        this.updateCutLines();
+        this.addAxes();
+      }
     });
   }
 
-  async updateSceneFromData() {
+  updateContent() {
     if (this.camera?.isOrthographicCamera) {
-      const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
       const viewHeight = Math.max(1e-6, this.plotAreaHeight);
       const viewWidth = Math.max(1e-6, this.plotAreaWidth);
       this.camera.left = -viewWidth / 2;
@@ -112,27 +111,33 @@ class LineSeriesGL extends WebGLPlotBase {
       this.applySharedCameraState();
     }
 
-    if (!this.data || !this.data.series?.length) {
+    const hasPoints = this.data?.series?.some((series) => series.data?.length);
+    if (!hasPoints || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       this.clearLines();
       this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+      this.overlay?.selectAll("*").remove();
       return;
     }
 
     this.setRanges();
-    this.ensureCamera(); // adjust after ranges
-    this.ensureControls();
+    // Cuts default to the middle of the first usable range. Their dimension
+    // subscriptions survive subsequent resizes and empty selections.
+    if (!this.cuts.length) {
+      this.initCuts();
+    }
 
     this.clearLines();
     this.buildLines();
 
     this.addAxes();
     this.cuts.forEach((cut) => {
-      if (!cut.lineAdded) this.addCutLine(cut);
+      if (!cut.lineAdded) {
+        this.addCutLine(cut);
+      }
       this.setCutLinePosition(cut.dimensionName);
     });
 
     this.controls?.update();
-    this.boardServices.scheduler?.markDirty?.();
   }
 
   setRanges() {
@@ -299,7 +304,7 @@ class LineSeriesGL extends WebGLPlotBase {
       }
       obj.material.needsUpdate = true;
     });
-    this.boardServices.scheduler?.markDirty?.();
+    this.requestRender();
   }
 
   handleDerivedDataChange() {
@@ -327,7 +332,8 @@ class LineSeriesGL extends WebGLPlotBase {
         avgValue = d3.mean(this.yRange);
       }
       const initValue = cut.value ?? avgValue;
-      if (requestCreateDimension) {
+      const existing = dimensions?.find((entry) => entry.name === cut.dimensionName);
+      if (requestCreateDimension && existing?.state?.value == null) {
         requestCreateDimension.state = { name: cut.dimensionName, value: initValue };
       }
       const dimension = dimensions?.find((d) => d.name == cut.dimensionName);
@@ -401,12 +407,16 @@ class LineSeriesGL extends WebGLPlotBase {
     else existing.material?.dispose?.();
     this.scene.remove(existing);
     this.cutLineMeshes.delete(name);
+    const cut = this.cuts.find((entry) => entry.dimensionName === name);
+    if (cut) {
+      cut.line = null;
+      cut.lineAdded = false;
+    }
   }
 
   remove() {
     this.clearLines();
     this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
-    this.controls?.dispose?.();
     super.remove();
   }
 }

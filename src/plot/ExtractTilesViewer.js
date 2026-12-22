@@ -105,11 +105,11 @@ class ExtractTilesViewer extends WebGLPlotBase {
       if (this.tileManager) {
         this.tileManager.tick();
       }
-      this.boardServices.scheduler?.markDirty?.();
+      this.requestRender();
     });
   }
 
-  async updateSceneFromData() {
+  updateContent() {
     if (this.removed) {
       return;
     }
@@ -126,12 +126,18 @@ class ExtractTilesViewer extends WebGLPlotBase {
       this.applySharedCameraState();
     }
 
+    if (!this.data) {
+      this.tileManager?.dispose();
+      this.tileManager = null;
+      return;
+    }
+
     if (!this.tileManager) {
       this.tileManager = new TileManager({
         scene: this.scene,
         camera: this.camera,
         renderer: this.renderer || this.contextServices.renderer,
-        onSceneChanged: () => this.boardServices.scheduler?.markDirty?.(),
+        onSceneChanged: () => this.requestRender(),
         options: this.layout.tileOptions || {}
       });
     } else {
@@ -144,8 +150,8 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
     this.tileManager.setOptions(this.layout.tileOptions || {});
 
-    if (this.newData && this.data) {
-      const manifest = this.data?.manifest || this.data;
+    const manifest = this.data.manifest ?? this.data;
+    if (this.newData || this.tileManager.manifest !== manifest) {
       const version = ++this.manifestVersion;
       const manifestUrl = this.fetchData?.url || this.requestState?.lastUrl || null;
       this.tileManager.loadManifest(manifest, version, manifestUrl);
@@ -156,7 +162,6 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
     this.tileManager.tick();
     this.controls?.update();
-    this.boardServices.scheduler?.markDirty?.();
   }
 
   publishSharedCameraState() {
@@ -359,9 +364,7 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
   remove() {
     super.remove();
-    this.controls?.dispose?.();
     this.tileManager?.dispose();
-    this.controls = null;
     if (this._controlsDom && this._domHandlers) {
       this._controlsDom.removeEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
       ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
@@ -371,8 +374,6 @@ class ExtractTilesViewer extends WebGLPlotBase {
     }
     this._controlsDom = null;
     this._domHandlers = null;
-    this.scene = null;
-    this.camera = null;
     this.tileManager = null;
   }
 }

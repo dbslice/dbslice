@@ -1,3 +1,7 @@
+// Show category counts and publish selections to the dataset filter.
+//
+// MetaDataBarChart owns one Crossfilter group for the displayed property.
+
 import * as d3 from "d3v7";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
@@ -10,6 +14,7 @@ class MetaDataBarChart extends SvgPlotBase {
     this.componentType = options.componentType || "MetaDataBarChart";
     this.filter = null;
     this.dimId = null;
+    this.group = null;
   }
 
   initBindings() {
@@ -17,31 +22,34 @@ class MetaDataBarChart extends SvgPlotBase {
     this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
     if (!this.filter) return;
 
-    this.dimId = this.filter.categoricalProperties.indexOf(this.data.property);
-
     this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
     if (this.layout.highlightItems && this.filter.highlightItemIds) {
       this.subscribe(this.filter.highlightItemIds, this.highlightItems);
     }
   }
 
-  async doUpdate() {
-    if (!this.filter) return;
+  updateContent() {
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const margin = layout.margin;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
+    const property = this.data?.property;
+    const dimId = this.filter?.categoricalProperties.indexOf(property);
+    if (dimId !== this.dimId) {
+      // Crossfilter groups subscribe to future changes. Retain the current
+      // one across resizes and dispose it when the displayed property changes.
+      this.group?.dispose();
+      this.dimId = dimId;
+      this.group = this.filter?.categoricalDims[dimId]?.group();
+      plotArea.selectAll("*").remove();
+    }
+    if (!this.group || width <= 0 || height <= 0) {
       plotArea.selectAll("*").remove();
       return;
     }
 
-    const property = this.data.property;
-    const dimId = this.dimId;
-    const dim = this.filter.categoricalDims[dimId];
-    const group = dim.group();
-    let items = group.all();
+    let items = this.group.all();
     const selected = this.filter.categoricalFilterSelected[dimId];
 
     const removeZeroBar = layout.removeZeroBar ?? false;
@@ -49,7 +57,9 @@ class MetaDataBarChart extends SvgPlotBase {
       items = items.filter((item) => item.value > 0);
     }
 
-    const x = d3.scaleLinear().range([0, width]).domain([0, d3.max(items, (v) => v.value) || 0]);
+    // Avoid mapping zero to the middle of the axis when all counts are zero.
+    const maxCount = d3.max(items, (item) => item.value) || 1;
+    const x = d3.scaleLinear().range([0, width]).domain([0, maxCount]);
 
     const y = d3
       .scaleBand()
@@ -150,7 +160,7 @@ class MetaDataBarChart extends SvgPlotBase {
   }
 
   highlightItems() {
-    if (!this.filter) return;
+    if (!this.group || !this.data?.property) return;
     const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
     const plotArea = this.plotAreaSel;
     const bars = plotArea.selectAll("rect");
@@ -175,6 +185,12 @@ class MetaDataBarChart extends SvgPlotBase {
   handleFilterChange() {
     this.fetchDataNow = true;
     this.requestUpdate();
+  }
+
+  remove() {
+    this.group?.dispose();
+    this.group = null;
+    super.remove();
   }
 }
 
