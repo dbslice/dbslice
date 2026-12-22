@@ -6,9 +6,10 @@ import * as THREE from "three";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 import { interpolateSpectral } from "d3-scale-chromatic";
 import * as d3 from "d3v7";
-import { makeQuadTree, getLine } from "./cutQuadTrees.js";
-import { Line2 } from "three/examples/jsm/lines/Line2.js";
-import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { getLine, indexCutSurface } from "./cutQuadTrees.js";
+import { bindMeshCutDrag, clearMeshCutGuide, previewMeshCut } from "./meshCutGuide.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 
 class TriMesh3D extends WebGLPlotBase {
@@ -21,11 +22,22 @@ class TriMesh3D extends WebGLPlotBase {
     options.layout.filterId ??= null;
     options.layout.highlightItems ??= false;
     super(options);
-    if (this.layout.showXAxis) this.marginAdd.bottom += 32;
-    if (this.layout.showYAxis) this.marginAdd.left += 35;
-    if (this.layout.showColorBar) this.marginAdd.right += 50;
+    if (this.layout.showXAxis) {
+      this.marginAdd.bottom += 32;
+      this.marginAdd.right += 12;
+    }
+    if (this.layout.showYAxis) {
+      this.marginAdd.left += 35;
+      this.marginAdd.top += 5;
+    }
+    if (this.layout.showColorBar) {
+      this.marginAdd.right += 50;
+    }
     this.componentType = options.componentType || "TriMesh3D";
     this.meshUuids = [];
+    this.surfaceData = null;
+    this.bounds = null;
+    this.twoD = false;
     this.offsets = [];
     this.nSteps = 0;
     this.nSurfs = 0;
@@ -38,6 +50,8 @@ class TriMesh3D extends WebGLPlotBase {
   initBindings() {
     super.initBindings();
 
+    // The first and last axis labels can extend beyond the overlay by half a tick label.
+    this.overlay?.style("overflow", "visible");
     this.initCuts();
     const initialValues = new Map();
     for (const cut of this.cuts) {
@@ -52,11 +66,86 @@ class TriMesh3D extends WebGLPlotBase {
     for (const cut of this.cuts) {
       cut.value = values.get(cut.dimensionName) ?? cut.value;
     }
+    if (this.cuts.length) {
+      this.releaseCutDrag = bindMeshCutDrag(this);
+    }
+  }
+
+  getCameraSpec() {
+    if (!this.bounds) {
+      return null;
+    }
+    if (!this.twoD) {
+      return super.getCameraSpec();
+    }
+
+    // Sections at constant X use world Y across the screen and Z upwards.
+    const centre = this.bounds.getCenter(new THREE.Vector3());
+    const size = this.bounds.getSize(new THREE.Vector3());
+    const distance = 5 * (size.length() || 1);
+    return {
+      ...super.getCameraSpec("ortho"),
+      position: [centre.x + distance, centre.y, centre.z],
+      lookAt: centre.toArray(),
+      up: [0, 0, 1],
+      near: distance / 100,
+      far: 2 * distance,
+    };
+  }
+
+  configureControls(controls) {
+    if (this.twoD) {
+      controls.enableRotate = false;
+      controls.enableDamping = false;
+    }
+  }
+
+  resizeCamera() {
+    if (!this.twoD || !this.camera || !this.bounds) {
+      super.resizeCamera();
+      return;
+    }
+    const size = this.bounds.getSize(new THREE.Vector3());
+    let width = size.y || size.z || 1;
+    let height = size.z || size.y || 1;
+    if (this.layout.twoDSameScale) {
+      const aspect = this.plotAreaWidth / Math.max(1, this.plotAreaHeight);
+      if (aspect <= 0) {
+        return;
+      }
+      height = Math.max(height, width / aspect);
+      width = height * aspect;
+    }
+    this.camera.left = -width / 2;
+    this.camera.right = width / 2;
+    this.camera.top = height / 2;
+    this.camera.bottom = -height / 2;
+    this.camera.updateProjectionMatrix();
+  }
+
+  onControlsChange() {
+    this.addAxes();
+    for (const cut of this.cuts) {
+      if (cut.guide) {
+        previewMeshCut(this, cut);
+      }
+    }
   }
 
   updateContent() {
-    if (!this.data?.byteLength || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
+    if (!this.data?.byteLength) {
       this.clearSurface();
+      return;
+    }
+    if (this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
+      return;
+    }
+    const dataChanged = this.data !== this.surfaceData || this.newData;
+    const [min, max] = this.layout.vScale ?? [0, 1];
+    const scaleChanged = min !== this.vScale[0] || max !== this.vScale[1];
+    if (!dataChanged && !scaleChanged && this.colourMap === this.layout.colourMap) {
+      this.onControlsChange();
+      this.addColorBar();
       return;
     }
 
@@ -68,15 +157,34 @@ class TriMesh3D extends WebGLPlotBase {
 
     this.prepareColorScale();
     this.clearMeshes();
-    this.buildMeshesForStep(0);
+    const surfaces = this.buildMeshesForStep(0);
+    const bounds = new THREE.Box3();
+    for (const surface of surfaces) {
+      bounds.union(surface.bounds);
+    }
+    if (bounds.isEmpty()) {
+      this.clearSurface();
+      return;
+    }
 
-    this.cuts.forEach((cut) => {
-      this.setZp(cut);
-      this.makeQuadTrees(cut);
-      this.updateCutLines(cut.dimensionName);
-    });
+    const planar = bounds.min.x === bounds.max.x;
+    const changeProjection = this.camera && Boolean(this.camera.isOrthographicCamera) !== planar;
+    if (changeProjection || (planar && !this.bounds?.equals(bounds))) {
+      this.releaseCamera();
+    }
+    this.bounds = bounds;
+    this.twoD = planar;
+    this.ensureCamera();
+    this.ensureControls();
+    this.surfaceData = this.data;
+    this.newData = false;
 
-    this.addAxes();
+    if (dataChanged) {
+      for (const cut of this.cuts) {
+        this.prepareCut(cut, surfaces);
+      }
+    }
+    this.onControlsChange();
     this.addColorBar();
   }
 
@@ -87,7 +195,8 @@ class TriMesh3D extends WebGLPlotBase {
     }
     const layout = this.layout;
     const vScale = layout.vScale ?? [0, 1];
-    this.vScale = vScale;
+    this.vScale = [...vScale];
+    this.colourMap = layout.colourMap;
     const color = layout.colourMap
       ? d3.scaleSequential(layout.colourMap)
       : d3.scaleSequential((t) => interpolateSpectral(1 - t));
@@ -123,31 +232,44 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   buildMeshesForStep(iStep) {
-    if (!this.offsets?.length) return;
+    const surfaces = [];
     for (let iSurf = 0; iSurf < (this.nSurfs || 0); iSurf++) {
       const surf = this.getSurface(iStep, iSurf);
-      if (!surf) continue;
+      if (!surf) {
+        continue;
+      }
       const geom = new THREE.BufferGeometry();
       geom.setAttribute("position", new THREE.BufferAttribute(surf.vertices, 3));
       geom.setAttribute("uv", new THREE.BufferAttribute(surf.uvs, 2));
       geom.setIndex(new THREE.BufferAttribute(surf.indices, 1));
-      geom.computeVertexNormals();
-      const material = new THREE.MeshPhongMaterial({
-        color: 0xffffff,
+      geom.computeBoundingBox();
+      const bounds = geom.boundingBox;
+      surfaces.push({ ...surf, bounds });
+      const options = {
         side: THREE.DoubleSide,
-        wireframe: false,
         map: this.textureLUT,
-        shininess: 60,
-        specular: new THREE.Color(0xffffff),
         stencilWrite: true,
         stencilRef: 1,
         stencilFunc: THREE.NotEqualStencilFunc,
-      });
+      };
+      let material;
+      if (bounds.min.x === bounds.max.x) {
+        // A head-on specular highlight can hide the entire field on a flat section.
+        material = new THREE.MeshBasicMaterial({ ...options, toneMapped: false });
+      } else {
+        geom.computeVertexNormals();
+        material = new THREE.MeshPhongMaterial({
+          ...options,
+          shininess: 60,
+          specular: new THREE.Color(0xffffff),
+        });
+      }
       const mesh = new THREE.Mesh(geom, material);
       mesh.renderOrder = 1;
       this.meshUuids.push(mesh.uuid);
       this.scene.add(mesh);
     }
+    return surfaces;
   }
 
   getOffsets() {
@@ -243,10 +365,13 @@ class TriMesh3D extends WebGLPlotBase {
   clearSurface() {
     for (const cut of this.cuts) {
       this.boardServices.scheduler?.cancelJob(cut.jobKey);
-      cut.quadtrees = [];
-      cut.zps = [];
-      cut.sdists = [];
+      clearMeshCutGuide(this, cut);
+      cut.surfaces = [];
+      this.publishCut(cut, []);
     }
+    this.surfaceData = null;
+    this.bounds = null;
+    this.twoD = false;
     this.nSteps = 0;
     this.nSurfs = 0;
     this.offsets = [];
@@ -258,35 +383,28 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   remove() {
+    this.releaseCutDrag?.();
     this.clearSurface();
     super.remove();
   }
 
   addAxes() {
-    if (!this.layout.showXAxis && !this.layout.showYAxis) return;
-    if (!this.camera?.isOrthographicCamera && !this.camera?.isPerspectiveCamera) return;
-
-    // Raycast to find visible ranges in camera plane (following original logic)
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    const planeNormal = new THREE.Vector3(1, 0, 0);
-    const plane = new THREE.Plane(planeNormal);
-    pointer.x = -1;
-    pointer.y = -1;
-    raycaster.setFromCamera(pointer, this.camera);
-    const intersectBottomLeft = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
-    pointer.x = 1;
-    pointer.y = 1;
-    raycaster.setFromCamera(pointer, this.camera);
-    const intersectTopRight = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
-    const xRangeVisible = [intersectBottomLeft.y, intersectTopRight.y];
-    const yRangeVisible = [intersectBottomLeft.z, intersectTopRight.z];
+    if (!this.layout.showXAxis && !this.layout.showYAxis) {
+      return;
+    }
+    if (!this.twoD || !this.camera) {
+      this.overlay?.selectAll(".x-axis, .y-axis").remove();
+      return;
+    }
+    const { position, right, top, zoom } = this.camera;
+    const xRangeVisible = [position.y - right / zoom, position.y + right / zoom];
+    const yRangeVisible = [position.z - top / zoom, position.z + top / zoom];
     this.xRangeVisible = xRangeVisible;
     this.yRangeVisible = yRangeVisible;
 
     const xScale = d3.scaleLinear().domain(xRangeVisible).range([0, this.plotAreaWidth]);
     const yScale = d3.scaleLinear().domain(yRangeVisible).range([this.plotAreaHeight, 0]);
-    const overlay = d3.select(`#${this.id}`).select(".svg-overlay");
+    const overlay = this.overlay;
     const standOff = 2;
 
     if (this.layout.showXAxis) {
@@ -352,7 +470,7 @@ class TriMesh3D extends WebGLPlotBase {
 
   addColorBar() {
     if (!this.layout.showColorBar || !this.colorScale) return;
-    const overlay = d3.select(`#${this.id}`).select(".svg-overlay");
+    const overlay = this.overlay;
     const scaleHeight = this.plotAreaHeight / 2;
     const colorScale = this.colorScale;
     const vScale = this.vScale;
@@ -413,141 +531,149 @@ class TriMesh3D extends WebGLPlotBase {
     this.meshUuids = [];
   }
 
-  onCutDimensionChange(name, data) {
-    const cut = this.cuts.find((c) => c.dimensionName === name);
-    if (!cut) return;
-    cut.value = data.value;
-    this.updateCutLines(name);
-    if (this.layout.cutWhileBrushing || !data.brushing) {
-      this.scheduleCutEvaluation(name);
-    }
-    this.requestRender();
-  }
-
   initCuts() {
-    this.cuts = [];
-    const cuts = this.layout.cuts || [];
-    cuts.forEach((cutCfg) => {
-      const cut = {
-        ...cutCfg,
-        jobKey: `cut-eval:${this.boxId}:${cutCfg.dimensionName}`,
-        zps: [],
-        sdists: [],
-        quadtrees: [],
-        value: cutCfg.value ?? 0
-      };
-      this.cuts.push(cut);
-    });
-  }
-
-  setZp(cut) {
-    cut.zps = [];
-    cut.sdists = [];
-    for (let iSurf = 0; iSurf < this.nSurfs; iSurf++) {
-      const surf = this.getSurface(0, iSurf);
-      if (!surf) continue;
-      const vertices = surf.vertices;
-      const zp = new Float32Array(surf.nVerts);
-      const sdist = new Float32Array(surf.nVerts);
-      for (let iVert = 0; iVert < surf.nVerts; iVert++) {
-        const vert = [vertices[iVert * 3], vertices[iVert * 3 + 1], vertices[iVert * 3 + 2]];
-        if (cut.type == "x") {
-          zp[iVert] = vert[1];
-          sdist[iVert] = vert[2];
-        } else if (cut.type == "y") {
-          zp[iVert] = vert[2];
-          sdist[iVert] = vert[1];
-        } else if (cut.type == "r") {
-          zp[iVert] = Math.sqrt(vert[1] ** 2 + vert[2] ** 2);
-          const theta = Math.atan2(vert[1], vert[2]);
-          sdist[iVert] = theta;
-        } else if (cut.type == "theta") {
-          zp[iVert] = Math.atan2(vert[2], vert[1]);
-          sdist[iVert] = Math.sqrt(vert[1] ** 2 + vert[2] ** 2);
-        }
+    const names = new Set();
+    for (const spec of this.layout.cuts) {
+      const dimensionName = spec.dimensionName ?? "dim1";
+      if (names.has(dimensionName)) {
+        continue;
       }
-      cut.zps.push(zp);
-      cut.sdists.push(sdist);
+      names.add(dimensionName);
+      this.cuts.push({
+        type: "x",
+        dataStoreName: "cutData",
+        ...spec,
+        dimensionName,
+        jobKey: `cut-eval:${this.boxId}:${dimensionName}`,
+        surfaces: [],
+        published: false,
+        brushing: false,
+      });
     }
   }
 
-  makeQuadTrees(cut) {
-    cut.quadtrees = [];
-    for (let iSurf = 0; iSurf < this.nSurfs; iSurf++) {
-      const surf = this.getSurface(0, iSurf);
-      if (!surf) continue;
-      const indices = surf.indices;
-      const zp = cut.zps[iSurf];
-      cut.quadtrees.push(makeQuadTree(indices, zp));
+  prepareCut(cut, surfaces) {
+    this.removeCutLineMesh(cut.dimensionName);
+    cut.surfaces = surfaces.map((surface) => indexCutSurface(surface, cut.type));
+
+    // Preserve the historical mean of the surface means, regardless of mesh density.
+    // An existing shared value or an explicit zero takes precedence.
+    if (cut.value == null) {
+      cut.value = d3.mean(cut.surfaces, (surface) => d3.mean(surface.zp));
+      const set = this.contextEvents.dimensions?.set;
+      if (set) {
+        set.state = {
+          name: cut.dimensionName,
+          dimensionState: { value: cut.value, brushing: false },
+        };
+        return;
+      }
     }
+    const dimension = this.contextState?.dimensions?.find((d) => d.name === cut.dimensionName);
+    this.onCutDimensionChange(cut.dimensionName, dimension?.state ?? cut);
   }
 
-  getCutLine(cut) {
-    let lineSegmentsAll = [];
-    for (let iSurf = 0; iSurf < this.nSurfs; iSurf++) {
-      const surf = this.getSurface(0, iSurf);
-      if (!surf) continue;
-      const line = getLine(
-        { ...surf, zp: cut.zps[iSurf], sdist: cut.sdists[iSurf] },
-        cut.quadtrees[iSurf],
-        cut.value
-      );
-      lineSegmentsAll = lineSegmentsAll.concat(line);
+  onCutDimensionChange(name, { value, brushing = false }) {
+    const cut = this.cuts.find((entry) => entry.dimensionName === name);
+    if (!cut || this.removed) {
+      return;
     }
-    return lineSegmentsAll;
+    cut.value = value;
+    cut.brushing = brushing;
+    if (!cut.surfaces.length) {
+      return;
+    }
+
+    if (this.previewOnly(cut)) {
+      // A new drag can start while the previous release is still queued.
+      this.boardServices.scheduler?.cancelJob(cut.jobKey);
+      this.removeCutLineMesh(name);
+      previewMeshCut(this, cut);
+      this.requestRender();
+      return;
+    }
+    this.scheduleCutEvaluation(name);
+  }
+
+  previewOnly(cut) {
+    const live = cut.cutWhileBrushing ?? this.layout.cutWhileBrushing;
+    return cut.brushing && !live;
+  }
+
+  /** The profile and the scene share edge weights. Each profile segment contains
+   * two [distance, value] samples. Positions receive the two corresponding XYZ triples. */
+  getCutLine(cut, positions) {
+    const profile = [];
+    for (const surface of cut.surfaces) {
+      const segments = getLine(surface, surface.tree, cut.value, positions);
+      for (const segment of segments) {
+        profile.push(segment);
+      }
+    }
+    return profile;
   }
 
   scheduleCutEvaluation(dimensionName) {
-    const cut = this.cuts.find((c) => c.dimensionName === dimensionName);
+    const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
     const scheduler = this.boardServices.scheduler;
-    if (!cut || !scheduler || this.removed || !this.nSurfs) {
+    if (!cut || !scheduler || this.removed || !cut.surfaces.length) {
       return;
     }
-    const data = this.data;
+
+    const surfaces = cut.surfaces;
     scheduler.scheduleJob(cut.jobKey, () => {
-      // The scheduler may already have taken its snapshot of this frame's jobs.
-      if (this.removed || data !== this.data || !this.nSurfs) {
+      if (this.removed || surfaces !== cut.surfaces || this.data !== this.surfaceData) {
         return;
       }
-      const lineSegments = this.getCutLine(cut);
-      const save = this.contextEvents?.derivedData?.save;
-      if (save && cut.dataStoreName) {
-        save.state = { name: cut.dataStoreName, itemId: this.itemId, data: lineSegments };
+      // The scheduler may already have taken a snapshot when the next drag starts.
+      if (this.previewOnly(cut)) {
+        return;
       }
+      const positions = [];
+      const profile = this.getCutLine(cut, positions);
+      clearMeshCutGuide(this, cut);
+      this.updateCutLines(cut, positions);
+      this.publishCut(cut, profile);
       this.requestRender();
     });
   }
 
-  updateCutLines(dimensionName) {
-    const cut = this.cuts.find((c) => c.dimensionName === dimensionName);
-    if (!cut) return;
-    const lineSegments = this.getCutLine(cut);
-    if (!lineSegments || !lineSegments.length) {
-      this.removeCutLineMesh(dimensionName);
+  publishCut(cut, profile) {
+    const save = this.contextEvents.derivedData?.save;
+    if (!save || !cut.dataStoreName) {
       return;
     }
-    const positions = lineSegments.flat();
-    const geom = new LineGeometry();
-    geom.setPositions(positions);
+    // A cut that never met the surface needs no row. Clear a previous result
+    // when a cut moves outside the mesh or the source becomes empty.
+    if (!profile.length && !cut.published) {
+      return;
+    }
+    cut.published = profile.length > 0;
+    save.state = { name: cut.dataStoreName, itemId: this.itemId, data: profile };
+  }
 
-    const mat = new LineMaterial({
-      color: 0xd0d5db,
+  updateCutLines(cut, positions) {
+    this.removeCutLineMesh(cut.dimensionName);
+    if (!positions.length) {
+      return;
+    }
+    // The spatial index visits triangles in arbitrary order. Connecting consecutive
+    // hits would draw spurious lines across holes and between separate surfaces.
+    const geometry = new LineSegmentsGeometry();
+    geometry.setPositions(positions);
+    const material = new LineMaterial({
+      color: cut.brushing ? 0x42d4f5 : 0xd0d5db,
       linewidth: 3,
-      worldUnits: false,
-      dashed: false,
+      depthTest: false,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.NotEqualStencilFunc,
     });
-    mat.stencilWrite = true;
-    mat.stencilRef = 1;
-    mat.stencilFunc = THREE.NotEqualStencilFunc;
-    mat.depthTest = false;
-    mat.resolution.set(this.plotAreaWidth, this.plotAreaHeight);
+    material.resolution.set(this.plotAreaWidth, this.plotAreaHeight);
 
-    const line = new Line2(geom, mat);
-    line.computeLineDistances();
+    const line = new LineSegments2(geometry, material);
     line.renderOrder = 2;
-
-    this.removeCutLineMesh(dimensionName);
-    this.cutLineMeshes.set(dimensionName, line);
+    this.cutLineMeshes.set(cut.dimensionName, line);
     this.scene.add(line);
   }
 

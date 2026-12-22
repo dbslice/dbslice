@@ -128,12 +128,19 @@ export class WebGLPlotBase extends Plot {
       return;
     }
     const spec = this.getCameraSpec();
+    // A mesh can only choose its projection after reading its surface bounds.
+    if (!spec) {
+      return;
+    }
     if (spec.type === "ortho") {
       this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, spec.near, spec.far);
     } else {
       this.camera = new THREE.PerspectiveCamera(spec.fov, 1, spec.near, spec.far);
     }
     this.camera.position.fromArray(spec.position);
+    if (spec.up) {
+      this.camera.up.fromArray(spec.up);
+    }
     this.camera.lookAt(...spec.lookAt);
     this.camera.zoom = spec.zoom ?? 1;
     this.resizeCamera();
@@ -167,7 +174,7 @@ export class WebGLPlotBase extends Plot {
   }
 
   ensureControls() {
-    if (this.controls) {
+    if (this.controls || !this.camera) {
       return;
     }
     const dom = this.plotAreaSel.node();
@@ -259,10 +266,7 @@ export class WebGLPlotBase extends Plot {
     }
   }
 
-  remove() {
-    super.remove();
-    this.renderObserverId = null;
-    this.clearStencilRects();
+  releaseCamera() {
     if (this._controlHandlers) {
       for (const [type, handler] of Object.entries(this._controlHandlers)) {
         this.controls.removeEventListener(type, handler);
@@ -274,10 +278,18 @@ export class WebGLPlotBase extends Plot {
     this._activeController = false;
     this.controls?.dispose();
     this.controls = null;
-    this.overlay?.remove();
-    this.overlay = null;
+    this.camera?.removeFromParent();
     this.camera = null;
     this.cameraLight = null;
+  }
+
+  remove() {
+    super.remove();
+    this.renderObserverId = null;
+    this.clearStencilRects();
+    this.releaseCamera();
+    this.overlay?.remove();
+    this.overlay = null;
     this.scene = null;
     this.renderer = null;
   }

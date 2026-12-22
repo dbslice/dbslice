@@ -541,10 +541,21 @@ class LineSeries extends SvgPlotBase {
       yMin = d3.min(this.data.series, d => d3.min(d.data, d => d.y));
       yMax = d3.max(this.data.series, d => d3.max(d.data, d => d.y));
     } else {
-      xMin = d3.min(this.data.series, d => d3.min(d.data, d => d[0][0]));
-      xMax = d3.max(this.data.series, d => d3.max(d.data, d => d[0][0]));
-      yMin = d3.min(this.data.series, d => d3.min(d.data, d => d[0][1]));
-      yMax = d3.max(this.data.series, d => d3.max(d.data, d => d[0][1]));
+      // An unordered mesh segment can have an extreme at either endpoint.
+      xMin = Infinity;
+      xMax = -Infinity;
+      yMin = Infinity;
+      yMax = -Infinity;
+      for (const series of this.data.series) {
+        for (const segment of series.data) {
+          for (const [x, y] of segment) {
+            xMin = Math.min(xMin, x);
+            xMax = Math.max(xMax, x);
+            yMin = Math.min(yMin, y);
+            yMax = Math.max(yMax, y);
+          }
+        }
+      }
     }
 
     this.xDataRange = [xMin, xMax];

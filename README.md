@@ -69,6 +69,35 @@ Call `board.remove()` or `context.removeBoard(boardOrId)` to stop that board's
 scheduler, release its plots and restore the mount element. Create a new board to
 reuse the element. Other boards keep their shared renderer.
 
+### Mesh cuts and profiles
+
+On a constant-X surface, `TriMesh3D` displays Y across the plot and Z upwards.
+Drag a cut to preview its position. The linked profile updates on release. Set
+`cutWhileBrushing: true` on an individual cut or on the layout for live updates.
+Other views can move the same cut through its shared dimension.
+
+For example, put the following entry in `layout.cuts` to sample the centre of
+the [test plane](test/data/item_00/f_plane_xmid.tm3).
+
+```json
+{ "type": "x", "dimensionName": "meshY", "value": 0.5, "dataStoreName": "profile" }
+```
+
+| Cut type | Coordinate held constant | Profile coordinate |
+| --- | --- | --- |
+| `x` | Y | Z |
+| `y` | Z | Y |
+| `r` | Radius in the YZ plane | `atan2(Y, Z)` in radians |
+| `theta` | `atan2(Z, Y)` in radians | Radius in the YZ plane |
+
+The mesh interpolates vertex coordinates and field values along triangle edges.
+The derived store holds pairs of `[profile coordinate, value]` samples per segment
+and one row per item. Give each standalone mesh its own `itemId` when sharing a store.
+Use `fetchData.derivedDataName: "profile"` and `dataFilterType: "lineSeriesFromDerivedData"`
+on the receiving plot. Use `layout.segmentedLine: true` in `LineSeries` to keep gaps.
+For a single continuous profile, `dataFilterConfig.joinSegments: true` sorts and
+joins the samples for `LineSeriesGL`.
+
 ### Plot data and selection
 
 A `Filter` selects dataset items. A transform converts a payload into the data a plot

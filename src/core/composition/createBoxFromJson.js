@@ -11,7 +11,7 @@ function createBoxFromJson(boxJson) {
   const type = comp.type;
   const ctrl = comp.ctrl || null;
   const componentClass = getComponentFromType(type);
-  const component = new componentClass({ layout, data, fetchData, type, ctrl });
+  const component = new componentClass({ layout, data, fetchData, type, ctrl, itemId: comp.itemId });
   return new Box({ ...position, ...options, component });
 }
 
