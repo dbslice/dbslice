@@ -8,7 +8,11 @@ import { Plot } from "./Plot.js";
 export class SvgPlotBase extends Plot {
   createPlotArea() {
     this.addPlotAreaSvg();
-    if (this.layout.enableTips === false) return;
+
+    if (this.layout.enableTips === false) {
+      return;
+    }
+
     const container = d3.select(`#${this.id}`);
     container.select(".tool-tip").remove();
     container

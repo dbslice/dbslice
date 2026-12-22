@@ -3,7 +3,7 @@
 // PlotGroup changes only the viewers whose item IDs enter or leave the selection.
 
 import { ItemSelection } from "./ItemSelection.js";
-import { Plot } from './Plot.js';
+import { Plot } from "./Plot.js";
 import { createItemBox } from "../core/composition/createItemBox.js";
 
 class PlotGroup extends Plot {
@@ -29,6 +29,7 @@ class PlotGroup extends Plot {
   initBindings() {
     super.initBindings();
     this.boxState.sharedCamera ??= { position: null, rotation: null, zoom: null };
+
     const source = this.ctrl?.fetchData;
     if (source) {
       this.itemSelection = new ItemSelection(this, source, () => {
@@ -47,22 +48,28 @@ class PlotGroup extends Plot {
     if (data.brushing || this.removed) {
       return;
     }
-    const needed = new Set(data.itemIds);
+
+    const itemIdsToAdd = new Set(data.itemIds);
     const boxesToRemove = [];
     for (const box of this.boxState.boxes) {
       // A hand-placed sibling belongs to the board even when the selection is empty.
       if (box.persist !== false) {
         continue;
       }
-      if (!needed.delete(box.itemId)) {
+
+      // Keep one viewer per selected item. Unmatched IDs stay in selection order.
+      const keepViewer = itemIdsToAdd.delete(box.itemId);
+      if (!keepViewer) {
         boxesToRemove.push(box.boxId);
       }
     }
-    if (!needed.size && !boxesToRemove.length) {
+
+    if (itemIdsToAdd.size === 0 && boxesToRemove.length === 0) {
       return;
     }
+
     const highlightFilterId = this.itemSelection?.highlightFilterId;
-    const boxesToAdd = Array.from(needed, (itemId) => {
+    const boxesToAdd = Array.from(itemIdsToAdd, (itemId) => {
       return createItemBox(this.ctrl, itemId, highlightFilterId);
     });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
@@ -73,7 +80,6 @@ class PlotGroup extends Plot {
     this.scrollArea = null;
     super.remove();
   }
-
 }
 
 export { PlotGroup };

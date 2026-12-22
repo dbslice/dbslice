@@ -6,6 +6,7 @@ import { Box } from "../Box.js";
 import { getComponentFromType } from "../../plot/getComponentFromType.js";
 
 export function createItemBox(ctrl, itemId, highlightFilterId) {
+  // Each child requests one file. The group alone follows changes to the item list.
   const fetchData = { ...ctrl.fetchData };
   fetchData.url = fetchData.urlTemplate.replace("${itemId}", itemId);
   delete fetchData.urlTemplate;
@@ -20,8 +21,10 @@ export function createItemBox(ctrl, itemId, highlightFilterId) {
   if (layout.title) {
     layout.title = layout.title.replace("${itemId}", itemId);
   }
+
   const ComponentClass = getComponentFromType(ctrl.type);
   const component = new ComponentClass({ itemId, fetchData, layout });
+
   // The group's saved controller will create this viewer again on load.
   return new Box({
     x: 0,

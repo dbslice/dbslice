@@ -25,6 +25,7 @@ export class WebGLRenderEvent extends Observable {
 
   set state(value) {
     this._state = value;
+    // A flagged Observable signals a redraw without arguments and resets after delivery.
     const pulse = this.flag && value;
     const args = pulse ? [] : [value];
 
@@ -60,11 +61,11 @@ export class Scheduler {
     }
   }
 
-  scheduleJob(key, fn) {
-    if (this.stopped || !key || !fn) {
+  scheduleJob(key, job) {
+    if (this.stopped || !key || !job) {
       return;
     }
-    this.jobs.set(key, fn);
+    this.jobs.set(key, job);
   }
 
   cancelJob(key) {
@@ -99,8 +100,11 @@ export class Scheduler {
       if (!this.jobs.size) {
         return;
       }
-      // A job can remove a plot or the entire board during this frame.
-      for (const [key, job] of [...this.jobs]) {
+
+      // Work queued by a job waits for the next frame. An earlier job may
+      // cancel or replace one in this snapshot, so check its identity again.
+      const pending = [...this.jobs];
+      for (const [key, job] of pending) {
         if (this.jobs.get(key) !== job) {
           continue;
         }

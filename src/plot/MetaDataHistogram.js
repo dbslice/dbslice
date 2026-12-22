@@ -2,6 +2,7 @@
 //
 // MetaDataHistogram reads the original extent for its axis and draws the filter's
 // selection independently, so resizing a plot cannot change the selected items.
+
 import * as d3 from "d3v7";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
@@ -29,42 +30,48 @@ class MetaDataHistogram extends SvgPlotBase {
     const plotArea = this.plotAreaSel;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
+
     const property = this.data?.property;
     const dimId = this.filter?.continuousProperties.indexOf(property);
-    const dim = this.filter?.continuousDims?.[dimId];
-    if (dim !== this.dimension) {
-      this.dimension = dim;
+    const dimension = this.filter?.continuousDims?.[dimId];
+    if (dimension !== this.dimension) {
+      this.dimension = dimension;
       this.dimId = dimId;
       this.xDomain = null;
       this.brushing = false;
     }
-    const extent = this.filter?.continuousExtents?.[property];
-    if (!dim || extent?.[0] == null || width <= 0 || height <= 0) {
+    const fullExtent = this.filter?.continuousExtents?.[property];
+    if (!dimension || fullExtent?.[0] == null || width <= 0 || height <= 0) {
       plotArea.selectAll("*").remove();
       return;
     }
 
-    // Count the same population as the other plots, including this brush's filter.
+    // Count rows passing every filter, including this histogram's brush.
+    const filteredItems = dimension.top(Infinity);
+
     // During a gesture, retain the domain used to convert pointer pixels to values.
-    const items = dim.top(Infinity);
     if (!this.xDomain || !this.brushing) {
-      let bounds = extent;
-      if (this.xDomain && this.layout.reBin && items.length) {
-        const selected = d3.extent(items, (item) => item[property]);
-        if (selected[0] < selected[1]) {
-          bounds = selected;
+      let bounds = fullExtent;
+      if (this.xDomain && this.layout.reBin && filteredItems.length) {
+        const selectedExtent = d3.extent(filteredItems, (item) => item[property]);
+        if (selectedExtent[0] < selectedExtent[1]) {
+          bounds = selectedExtent;
         }
       }
+
+      // A constant property still needs a visible interval, including at zero.
       const [min, max] = bounds;
       const span = max - min || Math.abs(min) || 1;
       this.xDomain = [min - 0.05 * span, max + 0.05 * span];
     }
 
     const x = d3.scaleLinear().domain(this.xDomain).range([0, width]);
-    const bins = d3.bin()
+    const binItems = d3.bin()
       .value((item) => item[property])
       .domain(x.domain())
-      .thresholds(x.ticks(20))(items);
+      .thresholds(x.ticks(20));
+    const bins = binItems(filteredItems);
+
     // A [0, 0] domain would make every zero-count bar appear half full.
     const maxCount = d3.max(bins, (bin) => bin.length) || 1;
     const y = d3.scaleLinear().domain([0, maxCount]).range([height, 0]);
@@ -75,13 +82,14 @@ class MetaDataHistogram extends SvgPlotBase {
     if (bars.empty()) {
       bars = plotArea.append("g").attr("class", "gbars");
     }
+    const gapPx = 1;
     bars.selectAll(".bar")
       .data(bins)
       .join("rect")
       .attr("class", "bar")
-      .attr("x", (bin) => x(bin.x0) + 1)
+      .attr("x", (bin) => x(bin.x0) + gapPx)
       .attr("y", (bin) => y(bin.length))
-      .attr("width", (bin) => Math.max(0, x(bin.x1) - x(bin.x0) - 1))
+      .attr("width", (bin) => Math.max(0, x(bin.x1) - x(bin.x0) - gapPx))
       .attr("height", (bin) => height - y(bin.length))
       .style("fill", this.layout.colour ?? "cornflowerblue");
 
@@ -103,10 +111,10 @@ class MetaDataHistogram extends SvgPlotBase {
         }
         event.sourceEvent.stopPropagation();
         this.brushing = event.type !== "end";
-        const range = event.selection ? event.selection.map(x.invert) : [];
+        const valueRange = event.selection ? event.selection.map(x.invert) : [];
         this.filter.requestSetContinuousFilterRange.state = {
           dimId,
-          range,
+          range: valueRange,
           brushing: this.brushing,
         };
       });
@@ -115,10 +123,11 @@ class MetaDataHistogram extends SvgPlotBase {
     if (group.empty()) {
       group = this.plotAreaSel.append("g").attr("class", "gbrush");
     }
-    const range = this.filter.continuousFilterSelectedRanges[dimId];
+
+    const valueRange = this.filter.continuousFilterSelectedRanges[dimId];
     const toPixel = x.copy().clamp(true);
-    const selection = range?.length ? range.map(toPixel) : null;
-    group.call(brush).call(brush.move, selection);
+    const pixelRange = valueRange?.length ? valueRange.map(toPixel) : null;
+    group.call(brush).call(brush.move, pixelRange);
   }
 
   drawAxes(x, y) {
@@ -136,24 +145,24 @@ class MetaDataHistogram extends SvgPlotBase {
       yAxis.tickFormat(d3.format(yTickFormat));
     }
 
-    let gX = plotArea.select(".x-axis");
-    if (gX.empty()) {
-      gX = plotArea.append("g").attr("class", "x-axis");
-      gX.append("text")
+    let xAxisGroup = plotArea.select(".x-axis");
+    if (xAxisGroup.empty()) {
+      xAxisGroup = plotArea.append("g").attr("class", "x-axis");
+      xAxisGroup.append("text")
         .attr("class", "x-axis-label")
         .attr("fill", "#000")
         .attr("text-anchor", "end");
     }
-    gX.attr("transform", `translate(0,${this.plotAreaHeight})`).call(xAxis);
-    gX.select(".x-axis-label")
+    xAxisGroup.attr("transform", `translate(0,${this.plotAreaHeight})`).call(xAxis);
+    xAxisGroup.select(".x-axis-label")
       .attr("x", this.plotAreaWidth)
       .attr("y", margin.bottom - 2)
       .text(this.data.property);
 
-    let gY = plotArea.select(".y-axis");
-    if (gY.empty()) {
-      gY = plotArea.append("g").attr("class", "y-axis");
-      gY.append("text")
+    let yAxisGroup = plotArea.select(".y-axis");
+    if (yAxisGroup.empty()) {
+      yAxisGroup = plotArea.append("g").attr("class", "y-axis");
+      yAxisGroup.append("text")
         .attr("class", "y-axis-label")
         .attr("fill", "#000")
         .attr("transform", "rotate(-90)")
@@ -162,7 +171,7 @@ class MetaDataHistogram extends SvgPlotBase {
         .attr("text-anchor", "end")
         .text("Number of Items");
     }
-    gY.call(yAxis);
+    yAxisGroup.call(yAxis);
   }
 
   highlightItems(ids = this.highlightedItemIds) {

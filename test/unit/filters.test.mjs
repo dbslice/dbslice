@@ -18,6 +18,30 @@ function makeDataset() {
   return dataset;
 }
 
+test("retained rows determine generated IDs, labels, categories and bounds", () => {
+  const dataset = new Dataset({
+    data: [
+      { group: "control", model: "A", x: 20 },
+      { group: "study", model: "C", x: 4 },
+      { group: "study", model: "B", x: 0 },
+    ],
+    metaDataFilter: true,
+    metaDataFilterKey: "group",
+    metaDataFilterValue: "study",
+    generateItemIds: true,
+    setLabelstoItemIds: true,
+    generateLabelsFromMetaData: ["model", "x"],
+  });
+  dataset.applyOptions();
+  const filter = dataset.createFilter();
+
+  assert.deepEqual(filter.itemIdsInFilter.state.itemIds, ["item0000", "item0001"]);
+  assert.deepEqual(dataset.data.map((row) => row.label), ["C; 4", "B; 0"]);
+  assert.deepEqual(filter.categoricalProperties, ["group", "model"]);
+  assert.deepEqual(filter.categoricalUniqueValues.model, ["C", "B"]);
+  assert.deepEqual(filter.continuousExtents.x, [0, 4]);
+});
+
 test("each filter owns its bounds and snapshots the selected interval", () => {
   const dataset = makeDataset();
   const first = dataset.createFilter();

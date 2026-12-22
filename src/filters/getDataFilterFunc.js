@@ -11,16 +11,20 @@ import { triMeshFromComponents } from "./triMeshFromComponents.js";
 
 function lineTransform(transform) {
   return (payload, context, config = {}) => {
+    // Direct callers supply the item IDs and configuration as separate arguments.
     if (Array.isArray(context) || context == null) {
       return transform(payload, context ?? [], config);
     }
 
-    // A single URL can supply one line or CSV table without the per-item array.
-    const singleTable = Array.isArray(payload) && payload.length > 0
-      && !Array.isArray(payload[0]) && typeof payload[0] === "object";
+    // A single URL can supply one line, parsed table or text file. Per-item
+    // requests already have an outer array in the order of the selected IDs.
+    const singleTable = Array.isArray(payload)
+      && payload.length > 0
+      && !Array.isArray(payload[0])
+      && typeof payload[0] === "object";
     const singleFile = !context.itemsOnPlot && (singleTable || typeof payload === "string");
-    const lines = singleFile ? [payload] : payload;
-    return transform(lines, context.itemsOnPlot ?? [], context.config ?? {});
+    const responses = singleFile ? [payload] : payload;
+    return transform(responses, context.itemsOnPlot ?? [], context.config ?? {});
   };
 }
 

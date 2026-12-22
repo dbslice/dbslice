@@ -2,122 +2,118 @@
 //
 // Box exposes the current board-box children and dispatches item selections.
 
-import { Box as bbBox, Observable } from 'board-box';
-import { createFilterPlotBox } from './composition/filterPlotRegistry.js';
-import * as d3 from 'd3v7';
+import { Box as BaseBox } from "board-box";
+import * as d3 from "d3v7";
+import { createFilterPlotBox } from "./composition/filterPlotRegistry.js";
+import { createCommand } from "./services/createCommand.js";
 
+class Box extends BaseBox {
+  constructor(options) {
+    options ||= {};
+    options.boxesSharedStateKeys = ["boxId", "itemId"];
+    super(options);
 
-class Box extends bbBox {
-    constructor(options) {
-        if (!options) { options={} }
-        options.boxesSharedStateKeys = ["boxId", "itemId"];
-        super(options);
-        const requestFetchDataByItemIds = new Observable({flag: false, state: {}});
-        requestFetchDataByItemIds.subscribe( this.fetchDataByItemIds.bind(this) );   
-        const requestFetchDataByFilter = new Observable({flag: false, state: {}});
-        requestFetchDataByFilter.subscribe( this.fetchDataByFilter.bind(this) );
-        const requestAddFilterPlot = new Observable({flag: false, state: {}});
-        requestAddFilterPlot.subscribe( this.addFilterPlot.bind(this) );
-        const requestRemovePlot = new Observable({flag: false, state: {}});
-        requestRemovePlot.subscribe( this.removePlot.bind(this));
+    const fetchByItemIds = createCommand(this, this.fetchDataByItemIds);
+    const fetchByFilter = createCommand(this, this.fetchDataByFilter);
+    const addFilterPlot = createCommand(this, this.addFilterPlot);
+    const removePlot = createCommand(this, this.removePlot);
 
-        // board-box replaces its descriptor array on every mutation.
-        const owner = this;
-        this.sharedState = {
-            ...this.sharedState,
-            state: {
-                get boxes() {
-                    return owner.sharedState.boxes;
-                }
-            },
-            services: {},
-            events: {
-                boxes: {
-                    update: this.sharedState.requestUpdateBoxes
-                },
-                data: {
-                    fetchByItemIds: requestFetchDataByItemIds,
-                    fetchByFilter: requestFetchDataByFilter
-                },
-                plots: {
-                    addFilterPlot: requestAddFilterPlot,
-                    removePlot: requestRemovePlot
-                }
-            }
-        };
+    // board-box replaces the array on every mutation. Read it from the owner
+    // so a plot holding onto state always sees the latest child descriptors.
+    const owner = this;
+    this.sharedState = {
+      ...this.sharedState,
+      state: {
+        get boxes() {
+          return owner.sharedState.boxes;
+        },
+      },
+      services: {},
+      events: {
+        boxes: { update: this.sharedState.requestUpdateBoxes },
+        data: { fetchByItemIds, fetchByFilter },
+        plots: { addFilterPlot, removePlot },
+      },
+    };
 
-        if (this.component) {
-            this.locationForChildBoxes ??= "component-plot-area";
+    if (this.component) {
+      this.locationForChildBoxes ??= "component-plot-area";
+    }
+  }
+
+  make() {
+    super.make();
+    // Only a click on the board background should open the plot group selector.
+    d3.select(`#${this.id}`).on("click", (event) => {
+      event.stopPropagation();
+    });
+  }
+
+  fetchDataByItemIds({ itemIds }) {
+    this.selectItems({ itemIds });
+  }
+
+  fetchDataByFilter({ filterId }) {
+    const filters = this.sharedStateByAncestorId?.context?.state?.filters ?? [];
+    const filter = filters.find((entry) => entry.id === filterId);
+    if (filter) {
+      this.selectItems({ filter });
+    }
+  }
+
+  selectItems(selection) {
+    if (this.component?.itemSelection) {
+      this.component.itemSelection.select(selection);
+
+      // A controlled group can retain viewers across filter changes. Update
+      // the highlight source on its generated children after membership settles.
+      if (selection.filter && this.component.ctrl) {
+        for (const child of this.boxes) {
+          if (child.persist === false) {
+            child.component.bindHighlight({ filterId: selection.filter.id });
+          }
         }
+      }
+      return;
     }
 
-    make() {
-        super.make();
-        const boxDiv = d3.select(`#${this.id}`);
-        boxDiv.on("click", (event)=>{
-            event.stopPropagation();})
+    if (selection.filter && this.component?.filter) {
+      this.component.bindFilter({ filterId: selection.filter.id });
+      return;
     }
 
-    fetchDataByItemIds({ itemIds }) {
-        this.selectItems({ itemIds });
+    // Static groups pass the selection to the plots placed inside them.
+    for (const child of this.boxes) {
+      child.selectItems(selection);
+    }
+  }
+
+  addFilterPlot(data) {
+    const box = createFilterPlotBox({
+      BoxClass: this.constructor,
+      plotType: data.plotType,
+      filterId: data.filterId,
+      dataProperties: data.dataProperties,
+    });
+    if (!box) {
+      return;
     }
 
-    fetchDataByFilter({ filterId }) {
-        const filters = this.sharedStateByAncestorId?.context?.state?.filters ?? [];
-        const filter = filters.find((entry) => entry.id === filterId);
-        if (filter) {
-            this.selectItems({ filter });
-        }
-    }
+    this.updateBoxes({ boxesToAdd: [box], boxesToRemove: [] });
+  }
 
-    selectItems(selection) {
-        // A controlled group owns its generated viewers. A static group
-        // passes the selection to the plots placed inside it.
-        if (this.component?.itemSelection) {
-            this.component.itemSelection.select(selection);
-            // Viewers present in both filters keep their scenes and controls.
-            if (selection.filter && this.component.ctrl) {
-                for (const child of this.boxes) {
-                    if (child.persist === false) {
-                        child.component.bindHighlight({ filterId: selection.filter.id });
-                    }
-                }
-            }
-            return;
-        }
-        if (selection.filter && this.component?.filter) {
-            this.component.bindFilter({ filterId: selection.filter.id });
-            return;
-        }
-        for (const box of this.boxes) {
-            box.selectItems(selection);
-        }
-    }
+  removePlot(data) {
+    const idToRemove = data.id;
+    this.updateBoxes({ boxesToAdd: [], boxesToRemove: [idToRemove] });
+  }
 
-    addFilterPlot(data) {
-        const box = createFilterPlotBox({
-            BoxClass: this.constructor,
-            plotType: data.plotType,
-            filterId: data.filterId,
-            dataProperties: data.dataProperties
-        });
-        if (!box) return;
-        this.updateBoxes({boxesToAdd:[box], boxesToRemove:[]});
+  customOnUpdateEnd() {
+    const board = this.sharedStateByAncestorId?.[this.boardId];
+    const render = board?.events?.webgl?.render;
+    if (render) {
+      render.state = true;
     }
-
-    removePlot(data) {
-        //console.log("removePlot");
-        //console.log(data);
-        const idToRemove = data.id;
-        this.updateBoxes({boxesToAdd:[], boxesToRemove:[idToRemove]});
-    }
-
-    customOnUpdateEnd() {
-        const requestWebGLRender = this.sharedStateByAncestorId?.[this.boardId]?.events?.webgl?.render;
-        if (requestWebGLRender) requestWebGLRender.state = true;
-    }
-    
-
+  }
 }
 
 export { Box };

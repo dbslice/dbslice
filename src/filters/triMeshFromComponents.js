@@ -35,6 +35,8 @@ async function triMeshFromComponents(rawData, config) {
   const vertexBytes = new Uint8Array(await readFixedBuffer(vertices));
   const indexBytes = new Uint8Array(await readFixedBuffer(indices));
   const valueBytes = new Uint8Array(rawData);
+
+  // Copy the pieces byte for byte to preserve the original TM3 offsets.
   const valuesOffset = vertexBytes.byteLength + indexBytes.byteLength;
   const combined = new Uint8Array(valuesOffset + valueBytes.byteLength);
   combined.set(vertexBytes);

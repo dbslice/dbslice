@@ -1,12 +1,14 @@
-// Display a TM3 surface and its cuts on the shared WebGL canvas.
+// Display the first timestep of a TM3 mesh on the shared WebGL canvas.
 //
-// TriMesh3D reads the mesh buffers, updates geometry and schedules derived cut data.
+// TriMesh3D reads the surface geometry and first field, colours the triangles
+// and publishes the profiles corresponding to the cut lines in the scene.
 
 import * as THREE from "three";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 import { interpolateSpectral } from "d3-scale-chromatic";
 import * as d3 from "d3v7";
 import { getLine, indexCutSurface } from "./cutQuadTrees.js";
+import { disposeMesh } from "./disposeMesh.js";
 import { bindMeshCutDrag, clearMeshCutGuide, previewMeshCut } from "./meshCutGuide.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -24,6 +26,7 @@ class TriMesh3D extends WebGLPlotBase {
     options.layout.filterId ??= null;
     options.layout.highlightItems ??= false;
     super(options);
+
     if (this.layout.showXAxis) {
       this.marginAdd.bottom += 32;
       this.marginAdd.right += 12;
@@ -35,6 +38,7 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.layout.showColorBar) {
       this.marginAdd.right += 50;
     }
+
     this.meshUuids = [];
     this.surfaceData = null;
     this.bounds = null;
@@ -42,8 +46,10 @@ class TriMesh3D extends WebGLPlotBase {
     this.offsets = [];
     this.nSteps = 0;
     this.nSurfs = 0;
+
     this.vScale = [0, 1];
     this.colorScale = null;
+
     this.cuts = [];
     this.cutLineMeshes = new Map();
   }
@@ -53,20 +59,23 @@ class TriMesh3D extends WebGLPlotBase {
 
     // The first and last axis labels can extend beyond the overlay by half a tick label.
     this.overlay?.style("overflow", "visible");
+
     this.initCuts();
     const initialValues = new Map();
     for (const cut of this.cuts) {
       initialValues.set(cut.dimensionName, cut.value);
     }
-    const values = this.bindDimensions({
+
+    const dimensionValues = this.bindDimensions({
       role: "cuts",
       names: initialValues.keys(),
       initialValues,
       onChange: this.onCutDimensionChange,
     });
     for (const cut of this.cuts) {
-      cut.value = values.get(cut.dimensionName) ?? cut.value;
+      cut.value = dimensionValues.get(cut.dimensionName) ?? cut.value;
     }
+
     if (this.cuts.length) {
       this.releaseCutDrag = bindMeshCutDrag(this);
     }
@@ -80,9 +89,10 @@ class TriMesh3D extends WebGLPlotBase {
       return super.getCameraSpec();
     }
 
-    // Sections at constant X use world Y across the screen and Z upwards.
+    // Look along negative X. World Y runs across the screen and Z points up.
     const centre = this.bounds.getCenter(new THREE.Vector3());
     const size = this.bounds.getSize(new THREE.Vector3());
+    // Keep a non-zero camera distance even for a section with zero span.
     const distance = 5 * (size.length() || 1);
     return {
       ...super.getCameraSpec("ortho"),
@@ -106,21 +116,26 @@ class TriMesh3D extends WebGLPlotBase {
       super.resizeCamera();
       return;
     }
+
+    // A degenerate axis borrows the other span, or one world unit for a point.
     const size = this.bounds.getSize(new THREE.Vector3());
-    let width = size.y || size.z || 1;
-    let height = size.z || size.y || 1;
+    let viewWidth = size.y || size.z || 1;
+    let viewHeight = size.z || size.y || 1;
+
+    // Expand the view to fit the plot while keeping equal pixels per world unit.
     if (this.layout.twoDSameScale) {
-      const aspect = this.plotAreaWidth / Math.max(1, this.plotAreaHeight);
-      if (aspect <= 0) {
+      const plotAspect = this.plotAreaWidth / Math.max(1, this.plotAreaHeight);
+      if (plotAspect <= 0) {
         return;
       }
-      height = Math.max(height, width / aspect);
-      width = height * aspect;
+      viewHeight = Math.max(viewHeight, viewWidth / plotAspect);
+      viewWidth = viewHeight * plotAspect;
     }
-    this.camera.left = -width / 2;
-    this.camera.right = width / 2;
-    this.camera.top = height / 2;
-    this.camera.bottom = -height / 2;
+
+    this.camera.left = -viewWidth / 2;
+    this.camera.right = viewWidth / 2;
+    this.camera.top = viewHeight / 2;
+    this.camera.bottom = -viewHeight / 2;
     this.camera.updateProjectionMatrix();
   }
 
@@ -141,6 +156,7 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       return;
     }
+
     const dataChanged = this.data !== this.surfaceData || this.newData;
     const [min, max] = this.layout.vScale ?? [0, 1];
     const scaleChanged = min !== this.vScale[0] || max !== this.vScale[1];
@@ -158,6 +174,8 @@ class TriMesh3D extends WebGLPlotBase {
 
     this.prepareColorScale();
     this.clearMeshes();
+
+    // Use the combined bounds. Several flat sections can form a 3D stack.
     const surfaces = this.buildMeshesForStep(0);
     const bounds = new THREE.Box3();
     for (const surface of surfaces) {
@@ -168,18 +186,20 @@ class TriMesh3D extends WebGLPlotBase {
       return;
     }
 
-    const planar = bounds.min.x === bounds.max.x;
-    const changeProjection = this.camera && Boolean(this.camera.isOrthographicCamera) !== planar;
-    if (changeProjection || (planar && !this.bounds?.equals(bounds))) {
+    const constantX = bounds.min.x === bounds.max.x;
+    const projectionChanged = this.camera && Boolean(this.camera.isOrthographicCamera) !== constantX;
+    if (projectionChanged || (constantX && !this.bounds?.equals(bounds))) {
       this.releaseCamera();
     }
     this.bounds = bounds;
-    this.twoD = planar;
+    this.twoD = constantX;
     this.ensureCamera();
     this.ensureControls();
+
     this.surfaceData = this.data;
     this.newData = false;
 
+    // Recolouring a surface leaves the cut coordinates and field samples unchanged.
     if (dataChanged) {
       for (const cut of this.cuts) {
         this.prepareCut(cut, surfaces);
@@ -194,6 +214,7 @@ class TriMesh3D extends WebGLPlotBase {
       this.textureLUT.dispose();
       this.textureLUT = null;
     }
+
     const layout = this.layout;
     const vScale = layout.vScale ?? [0, 1];
     this.vScale = [...vScale];
@@ -203,20 +224,23 @@ class TriMesh3D extends WebGLPlotBase {
       : d3.scaleSequential((t) => interpolateSpectral(1 - t));
     color.domain([0, 1]);
     this.colorScale = color;
+
+    // The texture is one row of RGBA samples spanning both ends of the colour map.
     const textureWidth = 512;
     const textureHeight = 1;
-    const texData = new Uint8Array(4 * textureWidth * textureHeight);
-    let k = 0;
+    const rgba = new Uint8Array(4 * textureWidth * textureHeight);
+    let offset = 0;
     for (let i = 0; i < textureWidth; i++) {
       const t = i / (textureWidth - 1);
-      const col = d3.rgb(color(t));
-      texData[k++] = col.r;
-      texData[k++] = col.g;
-      texData[k++] = col.b;
-      texData[k++] = 255;
+      const rgb = d3.rgb(color(t));
+      rgba[offset++] = rgb.r;
+      rgba[offset++] = rgb.g;
+      rgba[offset++] = rgb.b;
+      rgba[offset++] = 255;
     }
+
     this.textureLUT = new THREE.DataTexture(
-      texData,
+      rgba,
       textureWidth,
       textureHeight,
       THREE.RGBAFormat,
@@ -235,18 +259,20 @@ class TriMesh3D extends WebGLPlotBase {
   buildMeshesForStep(iStep) {
     const surfaces = [];
     for (let iSurf = 0; iSurf < (this.nSurfs || 0); iSurf++) {
-      const surf = this.getSurface(iStep, iSurf);
-      if (!surf) {
+      const surface = this.getSurface(iStep, iSurf);
+      if (!surface) {
         continue;
       }
-      const geom = new THREE.BufferGeometry();
-      geom.setAttribute("position", new THREE.BufferAttribute(surf.vertices, 3));
-      geom.setAttribute("uv", new THREE.BufferAttribute(surf.uvs, 2));
-      geom.setIndex(new THREE.BufferAttribute(surf.indices, 1));
-      geom.computeBoundingBox();
-      const bounds = geom.boundingBox;
-      surfaces.push({ ...surf, bounds });
-      const options = {
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(surface.vertices, 3));
+      geometry.setAttribute("uv", new THREE.BufferAttribute(surface.uvs, 2));
+      geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
+      geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox;
+      surfaces.push({ ...surface, bounds });
+
+      const materialOptions = {
         side: THREE.DoubleSide,
         map: this.textureLUT,
         stencilWrite: true,
@@ -256,16 +282,17 @@ class TriMesh3D extends WebGLPlotBase {
       let material;
       if (bounds.min.x === bounds.max.x) {
         // A head-on specular highlight can hide the entire field on a flat section.
-        material = new THREE.MeshBasicMaterial({ ...options, toneMapped: false });
+        material = new THREE.MeshBasicMaterial({ ...materialOptions, toneMapped: false });
       } else {
-        geom.computeVertexNormals();
+        geometry.computeVertexNormals();
         material = new THREE.MeshPhongMaterial({
-          ...options,
+          ...materialOptions,
           shininess: 60,
           specular: new THREE.Color(0xffffff),
         });
       }
-      const mesh = new THREE.Mesh(geom, material);
+
+      const mesh = new THREE.Mesh(geometry, material);
       mesh.renderOrder = 1;
       this.meshUuids.push(mesh.uuid);
       this.scene.add(mesh);
@@ -273,32 +300,40 @@ class TriMesh3D extends WebGLPlotBase {
     return surfaces;
   }
 
-  /** Index every TM3 snapshot before replacing the current mesh.
-   * All offsets are bytes from the start of the file. Field samples stay in the buffer. */
+  /**
+   * Index all TM3 steps before replacing the current mesh. Offsets are in bytes
+   * from the start of the file. The samples stay in the original buffer.
+   */
   getOffsets() {
     const buffer = this.data;
     if (!buffer) {
       return;
     }
-    let cursor = 0;
 
-    function takeBytes(count, block) {
-      const start = cursor;
-      cursor += count;
-      if (cursor > buffer.byteLength) {
+    const nameBytes = 96;
+    const countBytes = Int32Array.BYTES_PER_ELEMENT;
+    const floatBytes = Float32Array.BYTES_PER_ELEMENT;
+    const indexBytes = Uint32Array.BYTES_PER_ELEMENT;
+    let nextByte = 0;
+
+    function takeBytes(byteCount, block) {
+      const start = nextByte;
+      nextByte += byteCount;
+      if (nextByte > buffer.byteLength) {
         throw new RangeError(`TM3 has incomplete ${block} at byte ${start}`);
       }
       return start;
     }
 
     function readName() {
-      const start = takeBytes(96, "name");
-      const bytes = new Uint8Array(buffer, start, 96);
-      return String.fromCharCode(...bytes).split("\u0000")[0].trim();
+      const start = takeBytes(nameBytes, "name");
+      const bytes = new Uint8Array(buffer, start, nameBytes);
+      const paddedName = String.fromCharCode(...bytes);
+      return paddedName.split("\u0000")[0].trim();
     }
 
-    const header = takeBytes(8, "file header");
-    const [nSteps, nSurfs] = new Int32Array(buffer, header, 2);
+    const headerOffset = takeBytes(2 * countBytes, "file header");
+    const [nSteps, nSurfs] = new Int32Array(buffer, headerOffset, 2);
     if (nSteps < 0 || nSurfs < 0) {
       throw new RangeError("TM3 has a negative step or surface count");
     }
@@ -308,15 +343,18 @@ class TriMesh3D extends WebGLPlotBase {
       const surfaces = [];
       for (let iSurf = 0; iSurf < nSurfs; iSurf++) {
         const name = readName();
-        const counts = takeBytes(12, "surface counts");
-        const [nVerts, storedTriangles, nValues] = new Int32Array(buffer, counts, 3);
+        const countsOffset = takeBytes(3 * countBytes, "surface counts");
+        const [nVerts, storedTriangles, nValues] = new Int32Array(buffer, countsOffset, 3);
         if (nVerts < 0 || storedTriangles < 0 || nValues < 0) {
           throw new RangeError(`TM3 has a negative count on surface ${name} at step ${iStep}`);
         }
         if (nVerts > 0 && !nValues) {
           throw new RangeError(`TM3 has no field on surface ${name} at step ${iStep}`);
         }
-        const bounds = new Float32Array(buffer, takeBytes(28, "surface bounds"), 7);
+
+        // Maximum radius followed by the lower and upper bounds on each world axis.
+        const boundsOffset = takeBytes(7 * floatBytes, "surface bounds");
+        const bounds = new Float32Array(buffer, boundsOffset, 7);
 
         // A zero triangle count on a later step reuses this surface's step-zero
         // geometry. Its field headers and samples still belong to the current step.
@@ -324,28 +362,33 @@ class TriMesh3D extends WebGLPlotBase {
         let indicesOffset;
         let nTris = storedTriangles;
         if (nVerts > 0 && storedTriangles === 0) {
-          const initial = offsets[0]?.[iSurf];
-          if (!initial?.nTris) {
+          const initialSurface = offsets[0]?.[iSurf];
+          if (!initialSurface?.nTris) {
             throw new RangeError(`TM3 is missing geometry for surface ${name} at step 0`);
           }
-          if (nVerts !== initial.nVerts) {
-            throw new RangeError(`TM3 vertex count changed for fixed surface ${name} at step ${iStep}`);
+          if (nVerts !== initialSurface.nVerts) {
+            throw new RangeError(
+              `TM3 vertex count changed for fixed surface ${name} at step ${iStep}`
+            );
           }
-          verticesOffset = initial.verticesOffset;
-          indicesOffset = initial.indicesOffset;
-          nTris = initial.nTris;
+
+          verticesOffset = initialSurface.verticesOffset;
+          indicesOffset = initialSurface.indicesOffset;
+          nTris = initialSurface.nTris;
         } else {
-          verticesOffset = takeBytes(nVerts * 3 * 4, "vertices");
-          indicesOffset = takeBytes(nTris * 3 * 4, "triangle indices");
+          verticesOffset = takeBytes(nVerts * 3 * floatBytes, "vertices");
+          indicesOffset = takeBytes(nTris * 3 * indexBytes, "triangle indices");
         }
 
         const values = [];
         for (let iValue = 0; iValue < nValues; iValue++) {
-          const field = readName();
-          const range = new Float32Array(buffer, takeBytes(8, "field range"), 2);
-          const offset = takeBytes(nVerts * 4, `values for ${field} at step ${iStep}`);
-          values.push({ name: field, range, offset });
+          const fieldName = readName();
+          const rangeOffset = takeBytes(2 * floatBytes, "field range");
+          const range = new Float32Array(buffer, rangeOffset, 2);
+          const offset = takeBytes(nVerts * floatBytes, `values for ${fieldName} at step ${iStep}`);
+          values.push({ name: fieldName, range, offset });
         }
+
         surfaces.push({
           name,
           nVerts,
@@ -362,6 +405,7 @@ class TriMesh3D extends WebGLPlotBase {
       }
       offsets.push(surfaces);
     }
+
     this.nSteps = nSteps;
     this.nSurfs = nSurfs;
     this.offsets = offsets;
@@ -372,14 +416,17 @@ class TriMesh3D extends WebGLPlotBase {
     if (!surface?.nVerts) {
       return null;
     }
+
     const { nVerts, nTris, verticesOffset, indicesOffset } = surface;
     const vertices = new Float32Array(this.data, verticesOffset, nVerts * 3);
     const indices = new Uint32Array(this.data, indicesOffset, nTris * 3);
 
     // TM3 has no encoding flag. Cuts use the first field exactly as stored.
-    // Only the texture coordinate depends on vScale, in those same units.
     const field = surface.values[0];
     const values = new Float32Array(this.data, field.offset, nVerts);
+
+    // Map the colour limits to U, using a unit span for coincident limits.
+    // V stays at the centre of the texture's single row.
     const [min, max] = this.vScale;
     const span = max - min || 1;
     const uvs = new Float32Array(nVerts * 2);
@@ -397,12 +444,14 @@ class TriMesh3D extends WebGLPlotBase {
       cut.surfaces = [];
       this.publishCut(cut, []);
     }
+
     this.surfaceData = null;
     this.bounds = null;
     this.twoD = false;
     this.nSteps = 0;
     this.nSurfs = 0;
     this.offsets = [];
+
     this.clearMeshes();
     this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
     this.textureLUT?.dispose?.();
@@ -424,32 +473,39 @@ class TriMesh3D extends WebGLPlotBase {
       this.overlay?.selectAll(".x-axis, .y-axis").remove();
       return;
     }
-    const { position, right, top, zoom } = this.camera;
-    const xRangeVisible = [position.y - right / zoom, position.y + right / zoom];
-    const yRangeVisible = [position.z - top / zoom, position.z + top / zoom];
-    this.xRangeVisible = xRangeVisible;
-    this.yRangeVisible = yRangeVisible;
 
-    const xScale = d3.scaleLinear().domain(xRangeVisible).range([0, this.plotAreaWidth]);
-    const yScale = d3.scaleLinear().domain(yRangeVisible).range([this.plotAreaHeight, 0]);
+    // The orthographic camera looks along negative X. Only the vertical SVG
+    // pixel range runs in the opposite direction to its world coordinate.
+    const { position, right, top, zoom } = this.camera;
+    const visibleY = [position.y - right / zoom, position.y + right / zoom];
+    const visibleZ = [position.z - top / zoom, position.z + top / zoom];
+    this.xRangeVisible = visibleY;
+    this.yRangeVisible = visibleZ;
+
+    const xScale = d3.scaleLinear().domain(visibleY).range([0, this.plotAreaWidth]);
+    const yScale = d3.scaleLinear().domain(visibleZ).range([this.plotAreaHeight, 0]);
     const overlay = this.overlay;
-    const standOff = 2;
+    const axisGapPx = 2;
 
     if (this.layout.showXAxis) {
       const xAxis = d3.axisBottom(xScale);
-      if (this.layout.xTickNumber) xAxis.ticks(this.layout.xTickNumber);
-      let gX = overlay.select(".x-axis");
-      if (gX.empty()) {
-        gX = overlay
+      if (this.layout.xTickNumber) {
+        xAxis.ticks(this.layout.xTickNumber);
+      }
+
+      const bottomPx = this.plotAreaHeight + axisGapPx;
+      const transform = `translate(${this.marginTotal.left},${bottomPx})`;
+      let xAxisGroup = overlay.select(".x-axis");
+      if (xAxisGroup.empty()) {
+        xAxisGroup = overlay
           .append("g")
           .attr("class", "x-axis")
-          .attr("transform", `translate(${this.marginTotal.left},${this.plotAreaHeight + standOff})`)
+          .attr("transform", transform)
           .style("pointer-events", "bounding-box")
           .call(xAxis);
-        gX.selectAll(".tick").style("pointer-events", "none");
-        gX.selectAll(".tick text").style("cursor", "default").style("user-select", "none");
-        gX.style("cursor", "grab");
-        gX.append("text")
+        styleAxisTicks(xAxisGroup);
+
+        xAxisGroup.append("text")
           .attr("class", "x-axis-text")
           .attr("fill", "#000")
           .attr("x", this.plotAreaWidth)
@@ -459,29 +515,30 @@ class TriMesh3D extends WebGLPlotBase {
           .style("user-select", "none")
           .text(this.layout.xAxisLabel);
       } else {
-        gX
-          .attr("transform", `translate(${this.marginTotal.left},${this.plotAreaHeight + standOff})`)
-          .call(xAxis);
-        gX.select(".x-axis-text").attr("x", this.plotAreaWidth);
+        xAxisGroup.attr("transform", transform).call(xAxis);
+        xAxisGroup.select(".x-axis-text").attr("x", this.plotAreaWidth);
       }
     }
 
     if (this.layout.showYAxis) {
       const yAxis = d3.axisLeft(yScale);
-      if (this.layout.yTickNumber) yAxis.ticks(this.layout.yTickNumber);
-      let gY = overlay.select(".y-axis");
-      if (gY.empty()) {
-        gY = overlay
+      if (this.layout.yTickNumber) {
+        yAxis.ticks(this.layout.yTickNumber);
+      }
+
+      const leftPx = this.marginTotal.left - axisGapPx;
+      const transform = `translate(${leftPx},0)`;
+      let yAxisGroup = overlay.select(".y-axis");
+      if (yAxisGroup.empty()) {
+        yAxisGroup = overlay
           .append("g")
           .attr("class", "y-axis")
-          .attr("transform", `translate(${this.marginTotal.left - standOff},0)`)
+          .attr("transform", transform)
           .style("pointer-events", "bounding-box")
           .call(yAxis);
-        gY.selectAll(".tick").style("pointer-events", "none");
-        gY.selectAll(".tick text").style("cursor", "default").style("user-select", "none");
-        gY.style("cursor", "grab");
-        gY
-          .append("text")
+        styleAxisTicks(yAxisGroup);
+
+        yAxisGroup.append("text")
           .attr("fill", "#000")
           .attr("transform", "rotate(-90)")
           .attr("x", 0)
@@ -491,70 +548,83 @@ class TriMesh3D extends WebGLPlotBase {
           .style("user-select", "none")
           .text(this.layout.yAxisLabel);
       } else {
-        gY.attr("transform", `translate(${this.marginTotal.left - standOff},0)`).call(yAxis);
+        yAxisGroup.attr("transform", transform).call(yAxis);
       }
     }
   }
 
   addColorBar() {
-    if (!this.layout.showColorBar || !this.colorScale) return;
+    if (!this.layout.showColorBar || !this.colorScale) {
+      return;
+    }
+
     const overlay = this.overlay;
-    const scaleHeight = this.plotAreaHeight / 2;
+    const heightPx = this.plotAreaHeight / 2;
     const colorScale = this.colorScale;
     const vScale = this.vScale;
 
     let defs = overlay.select("defs");
-    if (defs.empty()) defs = overlay.append("defs");
+    if (defs.empty()) {
+      defs = overlay.append("defs");
+    }
+
     const gradientId = `${this.id}-colorbar-gradient`;
     let gradient = defs.select(`#${gradientId}`);
     if (gradient.empty()) {
-      gradient = defs.append("linearGradient").attr("id", gradientId).attr("x1", "0%").attr("y1", "100%").attr("x2", "0%").attr("y2", "0%");
+      gradient = defs.append("linearGradient")
+        .attr("id", gradientId)
+        .attr("x1", "0%")
+        .attr("y1", "100%")
+        .attr("x2", "0%")
+        .attr("y2", "0%");
     }
+
+    // Sample the same palette as the mesh. The tick labels use the stored field units.
     gradient.selectAll("stop").remove();
-    const nStops = 10;
-    for (let i = 0; i <= nStops; i++) {
-      const t = i / nStops;
-      gradient.append("stop").attr("offset", `${t * 100}%`).attr("stop-color", colorScale(t));
+    const intervals = 10;
+    for (let i = 0; i <= intervals; i++) {
+      const t = i / intervals;
+      gradient.append("stop")
+        .attr("offset", `${t * 100}%`)
+        .attr("stop-color", colorScale(t));
     }
 
-    let g = overlay.select(".color-bar");
-    if (g.empty()) {
-      g = overlay.append("g").attr("class", "color-bar");
+    let colorBar = overlay.select(".color-bar");
+    if (colorBar.empty()) {
+      colorBar = overlay.append("g").attr("class", "color-bar");
     }
 
-    const x = this.plotAreaWidth + this.marginTotal.left + 10;
-    const y = this.plotAreaHeight / 4;
-    const width = 20;
-    g.selectAll("rect.color-bar-rect")
+    const leftPx = this.plotAreaWidth + this.marginTotal.left + 10;
+    const topPx = this.plotAreaHeight / 4;
+    const widthPx = 20;
+    colorBar.selectAll("rect.color-bar-rect")
       .data([null])
       .join("rect")
       .attr("class", "color-bar-rect")
-      .attr("x", x)
-      .attr("y", y)
-      .attr("width", width)
-      .attr("height", scaleHeight)
+      .attr("x", leftPx)
+      .attr("y", topPx)
+      .attr("width", widthPx)
+      .attr("height", heightPx)
       .style("fill", `url(#${gradientId})`)
       .style("stroke", "black")
       .style("stroke-width", 1);
 
-    const vAxisScale = d3.scaleLinear().domain(vScale).range([scaleHeight + y, y]);
-    const vAxis = d3.axisRight(vAxisScale).ticks(5);
-    g.selectAll("g.color-bar-axis")
+    const fieldScale = d3.scaleLinear().domain(vScale).range([heightPx + topPx, topPx]);
+    const fieldAxis = d3.axisRight(fieldScale).ticks(5);
+    colorBar.selectAll("g.color-bar-axis")
       .data([null])
       .join("g")
       .attr("class", "color-bar-axis")
-      .attr("transform", `translate(${x + width},0)`)
-      .call(vAxis);
+      .attr("transform", `translate(${leftPx + widthPx},0)`)
+      .call(fieldAxis);
   }
 
   clearMeshes() {
     this.meshUuids.forEach((uuid) => {
-      const old = this.scene.getObjectByProperty("uuid", uuid);
-      if (!old) return;
-      old.geometry?.dispose?.();
-      if (Array.isArray(old.material)) old.material.forEach((m) => m?.dispose?.());
-      else old.material?.dispose?.();
-      this.scene.remove(old);
+      const mesh = this.scene.getObjectByProperty("uuid", uuid);
+      if (mesh) {
+        disposeMesh(this.scene, mesh);
+      }
     });
     this.meshUuids = [];
   }
@@ -566,6 +636,7 @@ class TriMesh3D extends WebGLPlotBase {
       if (names.has(dimensionName)) {
         continue;
       }
+
       names.add(dimensionName);
       this.cuts.push({
         type: "x",
@@ -584,20 +655,24 @@ class TriMesh3D extends WebGLPlotBase {
     this.removeCutLineMesh(cut.dimensionName);
     cut.surfaces = surfaces.map((surface) => indexCutSurface(surface, cut.type));
 
-    // Preserve the historical mean of the surface means, regardless of mesh density.
-    // An existing shared value or an explicit zero takes precedence.
+    // Each surface contributes one mean, regardless of its vertex count.
+    // A shared or explicit value, including zero, takes precedence.
     if (cut.value == null) {
-      cut.value = d3.mean(cut.surfaces, (surface) => d3.mean(surface.zp));
-      const set = this.contextEvents.dimensions?.set;
-      if (set) {
-        set.state = {
+      const surfaceMean = (surface) => d3.mean(surface.zp);
+      cut.value = d3.mean(cut.surfaces, surfaceMean);
+      const setDimension = this.contextEvents.dimensions?.set;
+      if (setDimension) {
+        setDimension.state = {
           name: cut.dimensionName,
           dimensionState: { value: cut.value, brushing: false },
         };
         return;
       }
     }
-    const dimension = this.contextState?.dimensions?.find((d) => d.name === cut.dimensionName);
+
+    const dimension = this.contextState?.dimensions?.find((entry) => {
+      return entry.name === cut.dimensionName;
+    });
     this.onCutDimensionChange(cut.dimensionName, dimension?.state ?? cut);
   }
 
@@ -606,6 +681,7 @@ class TriMesh3D extends WebGLPlotBase {
     if (!cut || this.removed) {
       return;
     }
+
     cut.value = value;
     cut.brushing = brushing;
     if (!cut.surfaces.length) {
@@ -628,8 +704,10 @@ class TriMesh3D extends WebGLPlotBase {
     return cut.brushing && !live;
   }
 
-  /** The profile and the scene share edge weights. Each profile segment contains
-   * two [distance, value] samples. Positions receive the two corresponding XYZ triples. */
+  /**
+   * Each segment has two [profile coordinate, field value] samples. The same edge weights
+   * give the two world-space XYZ triples appended to positions.
+   */
   getCutLine(cut, positions) {
     const profile = [];
     for (const surface of cut.surfaces) {
@@ -648,17 +726,21 @@ class TriMesh3D extends WebGLPlotBase {
       return;
     }
 
-    const surfaces = cut.surfaces;
+    const scheduledSurfaces = cut.surfaces;
     scheduler.scheduleJob(cut.jobKey, () => {
-      if (this.removed || surfaces !== cut.surfaces || this.data !== this.surfaceData) {
+      // A replacement mesh invalidates the queued intersection.
+      if (this.removed || scheduledSurfaces !== cut.surfaces || this.data !== this.surfaceData) {
         return;
       }
+
       // The scheduler may already have taken a snapshot when the next drag starts.
       if (this.previewOnly(cut)) {
         return;
       }
+
       const positions = [];
       const profile = this.getCutLine(cut, positions);
+
       clearMeshCutGuide(this, cut);
       this.updateCutLines(cut, positions);
       this.publishCut(cut, profile);
@@ -667,17 +749,18 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   publishCut(cut, profile) {
-    const save = this.contextEvents.derivedData?.save;
-    if (!save || !cut.dataStoreName) {
+    const saveDerivedData = this.contextEvents.derivedData?.save;
+    if (!saveDerivedData || !cut.dataStoreName) {
       return;
     }
+
     // A cut that never met the surface needs no row. Clear a previous result
     // when a cut moves outside the mesh or the source becomes empty.
     if (!profile.length && !cut.published) {
       return;
     }
     cut.published = profile.length > 0;
-    save.state = { name: cut.dataStoreName, itemId: this.itemId, data: profile };
+    saveDerivedData.state = { name: cut.dataStoreName, itemId: this.itemId, data: profile };
   }
 
   updateCutLines(cut, positions) {
@@ -685,6 +768,7 @@ class TriMesh3D extends WebGLPlotBase {
     if (!positions.length) {
       return;
     }
+
     // The spatial index visits triangles in arbitrary order. Connecting consecutive
     // hits would draw spurious lines across holes and between separate surfaces.
     const geometry = new LineSegmentsGeometry();
@@ -706,14 +790,21 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   removeCutLineMesh(name) {
-    const existing = this.cutLineMeshes.get(name);
-    if (!existing) return;
-    existing.geometry?.dispose?.();
-    if (Array.isArray(existing.material)) existing.material.forEach((m) => m?.dispose?.());
-    else existing.material?.dispose?.();
-    this.scene.remove(existing);
+    const line = this.cutLineMeshes.get(name);
+    if (!line) {
+      return;
+    }
+    disposeMesh(this.scene, line);
     this.cutLineMeshes.delete(name);
   }
+}
+
+function styleAxisTicks(axisGroup) {
+  axisGroup.selectAll(".tick").style("pointer-events", "none");
+  axisGroup.selectAll(".tick text")
+    .style("cursor", "default")
+    .style("user-select", "none");
+  axisGroup.style("cursor", "grab");
 }
 
 export { TriMesh3D };

@@ -3,93 +3,128 @@
 // Filter owns the current categorical choices, intervals and highlighted IDs.
 
 import { Observable } from "board-box";
-import crossfilter from 'crossfilter2';
+import crossfilter from "crossfilter2";
 
 class Filter {
-    constructor(options) {
-        if (!options) { options={} };
-        this.type = options.type || "crossfilter";
-		this.name = options.name || "filter";
-        this.categoricalProperties = options.categoricalProperties || [];
-		this.continuousProperties = options.continuousProperties || [];
-		this.categoricalUniqueValues = options.categoricalUniqueValues || {};
-        this.continuousExtents = Object.fromEntries(
-            Object.entries(options.continuousExtents || {}).map(([name, extent]) => [
-                name, extent.slice()
-            ])
-        );
-		this.categoricalFilterSelected = [];
-		this.continuousFilterSelectedRanges = [];
-		this.itemIdsInFilter = new Observable({flag: false, state: {itemIds:options.allItemIds, brushing:false} });
-        this.requestSetContinuousFilterRange = new Observable({flag: false, state: {}});
-        this.requestSetCategoricalFilter = new Observable({flag: false, state: {}});
-        this.highlightItemIds = new Observable({flag: false, state: {itemIds:[]}});
-
-        if (this.type == "crossfilter") {
-            this.cf = crossfilter( options.data );
-            const cf = this.cf;
-            this.allDim = cf.dimension( d => d.itemId );
-            this.categoricalDims = this.categoricalProperties.map( p => cf.dimension( d => d[ p ] ) );
-            this.continuousDims = this.continuousProperties.map( p => cf.dimension( d => d[ p ] ) );
-            this.categoricalDims.forEach( dim => dim.filterAll() );
-            this.continuousDims.forEach( dim => dim.filterAll() );
-            this.requestSetContinuousFilterRange.subscribe( crossfilterSetContinuousFilterRange.bind(this) );
-            this.requestSetCategoricalFilter.subscribe( crossfilterSetCategoricalFilter.bind(this) );
-        }
-
-        function crossfilterSetContinuousFilterRange( data ) {
-            const dimId = data.dimId;
-            // Keep the selected interval independent of the caller's array and dataset bounds.
-            const range = Array.isArray(data.range) ? data.range.slice() : [];
-            const brushing = data.brushing;
-            const continuousFilterSelectedRanges = this.continuousFilterSelectedRanges;
-            const continuousDims = this.continuousDims;
-            continuousFilterSelectedRanges[ dimId ] = range;
-            continuousFilterSelectedRanges.forEach( ( selectedRange, i ) => {
-                const dim = continuousDims?.[ i ];
-                if (!dim) return;
-                dim.filterAll();
-                if (selectedRange.length !== 0) {
-                    const [lower, upper] = selectedRange;
-                    dim.filter((value) => value >= lower && value <= upper);
-                }
-            } );
-            const currentMetaData = this.allDim?.top ? this.allDim.top(Infinity) : options.data || [];
-            this.itemIdsInFilter.state = {itemIds: currentMetaData.map( d => d.itemId), brushing };
-            this.labelsInFilter = currentMetaData.map( d => d.label );
-        }
-
-        function crossfilterSetCategoricalFilter( data ) {
-            const dimId = data.dimId;
-            const value = data.value;
-            const brushing = data.brushing;
-            const categoricalFilterSelected = this.categoricalFilterSelected;
-            const categoricalDims = this.categoricalDims;
-
-            if ( categoricalFilterSelected[ dimId ] === undefined ) {
-                categoricalFilterSelected[ dimId ] = [];
-            }
-            if ( categoricalFilterSelected[ dimId ].indexOf( value ) !== -1 ) {
-                let index = categoricalFilterSelected[ dimId ].indexOf( value );
-                categoricalFilterSelected[ dimId ].splice( index, 1 );
-            } else {
-                categoricalFilterSelected[ dimId ].push( value );
-            }
-
-            categoricalFilterSelected.forEach( ( filters, i ) => {
-                const dim = categoricalDims?.[i];
-                if (!dim) return;
-                if ( filters.length === 0 ) {
-                  dim.filterAll();
-                } else {
-                  dim.filter( ( d ) => filters.indexOf( d ) > -1 );
-                }
-              } );
-            const currentMetaData = this.allDim?.top ? this.allDim.top(Infinity) : options.data || [];
-            this.itemIdsInFilter.state = {itemIds: currentMetaData.map( d => d.itemId), brushing };
-            this.labelsInFilter = currentMetaData.map( d => d.label );
-        }
+  constructor(options) {
+    if (!options) {
+      options = {};
     }
+
+    this.type = options.type || "crossfilter";
+    this.name = options.name || "filter";
+    this.categoricalProperties = options.categoricalProperties || [];
+    this.continuousProperties = options.continuousProperties || [];
+    this.categoricalUniqueValues = options.categoricalUniqueValues || {};
+
+    // Each filter owns a copy of the bounds for every continuous property.
+    const extents = Object.entries(options.continuousExtents || {});
+    this.continuousExtents = Object.fromEntries(
+      extents.map(([name, extent]) => [name, extent.slice()])
+    );
+    this.categoricalFilterSelected = [];
+    this.continuousFilterSelectedRanges = [];
+
+    this.itemIdsInFilter = new Observable({
+      flag: false,
+      state: { itemIds: options.allItemIds, brushing: false },
+    });
+    this.requestSetContinuousFilterRange = new Observable({ flag: false, state: {} });
+    this.requestSetCategoricalFilter = new Observable({ flag: false, state: {} });
+    this.highlightItemIds = new Observable({ flag: false, state: { itemIds: [] } });
+
+    if (this.type == "crossfilter") {
+      this.cf = crossfilter(options.data);
+      const cf = this.cf;
+      this.allDim = cf.dimension((row) => row.itemId);
+      this.categoricalDims = this.categoricalProperties.map((property) =>
+        cf.dimension((row) => row[property])
+      );
+      this.continuousDims = this.continuousProperties.map((property) =>
+        cf.dimension((row) => row[property])
+      );
+      this.categoricalDims.forEach((dimension) => dimension.filterAll());
+      this.continuousDims.forEach((dimension) => dimension.filterAll());
+
+      this.requestSetContinuousFilterRange.subscribe(
+        crossfilterSetContinuousFilterRange.bind(this)
+      );
+      this.requestSetCategoricalFilter.subscribe(crossfilterSetCategoricalFilter.bind(this));
+    }
+
+    function crossfilterSetContinuousFilterRange(request) {
+      const dimId = request.dimId;
+      const range = Array.isArray(request.range) ? request.range.slice() : [];
+      const brushing = request.brushing;
+      const selectedRanges = this.continuousFilterSelectedRanges;
+      const dimensions = this.continuousDims;
+
+      // An empty range clears one constraint. Both endpoints of a selected range count.
+      selectedRanges[dimId] = range;
+      selectedRanges.forEach((selectedRange, i) => {
+        const dimension = dimensions?.[i];
+        if (!dimension) {
+          return;
+        }
+
+        dimension.filterAll();
+        if (selectedRange.length !== 0) {
+          const [lower, upper] = selectedRange;
+          dimension.filter((value) => value >= lower && value <= upper);
+        }
+      });
+
+      publishSelection(this, brushing);
+    }
+
+    function crossfilterSetCategoricalFilter(request) {
+      const dimId = request.dimId;
+      const value = request.value;
+      const brushing = request.brushing;
+      const selections = this.categoricalFilterSelected;
+      const dimensions = this.categoricalDims;
+
+      // A repeated choice toggles that category off.
+      if (selections[dimId] === undefined) {
+        selections[dimId] = [];
+      }
+      const selected = selections[dimId];
+      const index = selected.indexOf(value);
+      if (index !== -1) {
+        selected.splice(index, 1);
+      } else {
+        selected.push(value);
+      }
+
+      // Each dimension accepts any of its selected categories. With no choices it accepts all.
+      selections.forEach((categories, i) => {
+        const dimension = dimensions?.[i];
+        if (!dimension) {
+          return;
+        }
+
+        if (categories.length === 0) {
+          dimension.filterAll();
+        } else {
+          dimension.filter((category) => categories.indexOf(category) > -1);
+        }
+      });
+
+      publishSelection(this, brushing);
+    }
+
+    function publishSelection(filter, brushing) {
+      // Crossfilter returns the rows matching all dimensions in descending item ID order.
+      const selectedRows = filter.allDim?.top ? filter.allDim.top(Infinity) : options.data || [];
+
+      // Assignment notifies subscribers synchronously, before labels are refreshed.
+      filter.itemIdsInFilter.state = {
+        itemIds: selectedRows.map((row) => row.itemId),
+        brushing,
+      };
+      filter.labelsInFilter = selectedRows.map((row) => row.label);
+    }
+  }
 }
 
 export { Filter };

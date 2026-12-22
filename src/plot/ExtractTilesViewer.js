@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
+import { shadeGltfMesh } from "./shadeGltfMesh.js";
 
 class ExtractTilesViewer extends WebGLPlotBase {
   static componentType = "ExtractTilesViewer";
@@ -23,7 +24,6 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
   initBindings() {
     super.initBindings();
-
     this.initCameraDimensionBindings();
   }
 
@@ -52,13 +52,13 @@ class ExtractTilesViewer extends WebGLPlotBase {
         camera: this.camera,
         renderer: this.renderer || this.contextServices.renderer,
         onSceneChanged: () => this.requestRender(),
-        options: this.layout.tileOptions || {}
+        options: this.layout.tileOptions || {},
       });
     } else {
       this.tileManager.updateSceneRefs({
         scene: this.scene,
         camera: this.camera,
-        renderer: this.renderer || this.contextServices.renderer
+        renderer: this.renderer || this.contextServices.renderer,
       });
     }
 
@@ -77,16 +77,18 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   initCameraDimensionBindings() {
-    const cfg = this.cameraDimConfig;
-    if (!cfg) {
+    const config = this.cameraDimConfig;
+    if (!config) {
       return;
     }
-    const names = [cfg.zoom, cfg.fov];
-    for (const block of [cfg.position, cfg.target, cfg.up]) {
+
+    const names = [config.zoom, config.fov];
+    for (const block of [config.position, config.target, config.up]) {
       if (block) {
         names.push(...Object.values(block));
       }
     }
+
     this.bindDimensions({
       role: "camera",
       names: names.filter((name) => typeof name === "string"),
@@ -96,102 +98,134 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   applyCameraDimensions() {
-    if (!this.camera || !this.cameraDimConfig) return;
-    const cfg = this.cameraDimConfig;
-    const dims = this.contextState?.dimensions || [];
-    const getVal = (name) => {
-      const dim = dims.find(d => d.name === name);
-      return dim ? dim.state.value : undefined;
+    if (!this.camera || !this.cameraDimConfig) {
+      return;
+    }
+
+    const config = this.cameraDimConfig;
+    const dimensions = this.contextState?.dimensions || [];
+    const readDimension = (name) => {
+      const dimension = dimensions.find((entry) => entry.name === name);
+      return dimension ? dimension.state.value : undefined;
     };
-    const applyBlock = (block, targetVec) => {
-      if (!block) return;
+
+    // Angles are in radians. A missing radius preserves the distance from the rotation axis.
+    const applyCoordinates = (block, vector) => {
+      if (!block) {
+        return;
+      }
+
       if ("thetaZ" in block) {
-        const r = getVal(block.r);
-        const theta = getVal(block.thetaZ);
-        const radius = Number.isFinite(r) ? r : Math.hypot(targetVec.x, targetVec.y);
+        const r = readDimension(block.r);
+        const theta = readDimension(block.thetaZ);
+        const radius = Number.isFinite(r) ? r : Math.hypot(vector.x, vector.y);
         if (Number.isFinite(radius) && Number.isFinite(theta)) {
-          targetVec.x = Math.cos(theta) * radius;
-          targetVec.y = Math.sin(theta) * radius;
+          vector.x = Math.cos(theta) * radius;
+          vector.y = Math.sin(theta) * radius;
         }
-        const z = getVal(block.z);
+        const z = readDimension(block.z);
         if (Number.isFinite(z)) {
-          targetVec.z = z;
+          vector.z = z;
         }
       } else if ("thetaX" in block) {
-        const r = getVal(block.r);
-        const theta = getVal(block.thetaX);
-        const radius = Number.isFinite(r) ? r : Math.hypot(targetVec.y, targetVec.z);
+        const r = readDimension(block.r);
+        const theta = readDimension(block.thetaX);
+        const radius = Number.isFinite(r) ? r : Math.hypot(vector.y, vector.z);
         if (Number.isFinite(radius) && Number.isFinite(theta)) {
-          targetVec.y = Math.cos(theta) * radius;
-          targetVec.z = Math.sin(theta) * radius;
+          vector.y = Math.cos(theta) * radius;
+          vector.z = Math.sin(theta) * radius;
         }
-        const x = getVal(block.x);
+        const x = readDimension(block.x);
         if (Number.isFinite(x)) {
-          targetVec.x = x;
+          vector.x = x;
         }
       } else {
-        const xv = getVal(block.x);
-        const yv = getVal(block.y);
-        const zv = getVal(block.z);
-        if (Number.isFinite(xv)) targetVec.x = xv;
-        if (Number.isFinite(yv)) targetVec.y = yv;
-        if (Number.isFinite(zv)) targetVec.z = zv;
+        const x = readDimension(block.x);
+        const y = readDimension(block.y);
+        const z = readDimension(block.z);
+        if (Number.isFinite(x)) {
+          vector.x = x;
+        }
+        if (Number.isFinite(y)) {
+          vector.y = y;
+        }
+        if (Number.isFinite(z)) {
+          vector.z = z;
+        }
       }
     };
-    const pos = this.camera.position.clone();
-    const tgt = this.controls ? this.controls.target.clone() : null;
-    applyBlock(cfg.position, pos);
-    applyBlock(cfg.target, tgt || pos);
-    if (!cfg.target && cfg.position?.thetaX && tgt) {
-      const r = Math.hypot(tgt.y, tgt.z);
-      const theta = getVal(cfg.position.thetaX);
-      if (Number.isFinite(r) && Number.isFinite(theta)) {
-        tgt.y = Math.cos(theta) * r;
-        tgt.z = Math.sin(theta) * r;
+
+    const position = this.camera.position.clone();
+    const target = this.controls ? this.controls.target.clone() : null;
+    applyCoordinates(config.position, position);
+    applyCoordinates(config.target, target || position);
+
+    // Without a separate target binding, rotate the target to the camera's angle.
+    if (!config.target && config.position?.thetaX && target) {
+      const radius = Math.hypot(target.y, target.z);
+      const theta = readDimension(config.position.thetaX);
+      if (Number.isFinite(radius) && Number.isFinite(theta)) {
+        target.y = Math.cos(theta) * radius;
+        target.z = Math.sin(theta) * radius;
       }
-    } else if (!cfg.target && cfg.position?.thetaZ && tgt) {
-      const r = Math.hypot(tgt.x, tgt.y);
-      const theta = getVal(cfg.position.thetaZ);
-      if (Number.isFinite(r) && Number.isFinite(theta)) {
-        tgt.x = Math.cos(theta) * r;
-        tgt.y = Math.sin(theta) * r;
+    } else if (!config.target && config.position?.thetaZ && target) {
+      const radius = Math.hypot(target.x, target.y);
+      const theta = readDimension(config.position.thetaZ);
+      if (Number.isFinite(radius) && Number.isFinite(theta)) {
+        target.x = Math.cos(theta) * radius;
+        target.y = Math.sin(theta) * radius;
       }
     }
-    if (cfg.up) {
-      const ux = getVal(cfg.up.x);
-      const uy = getVal(cfg.up.y);
-      const uz = getVal(cfg.up.z);
-      if (Number.isFinite(ux)) this.camera.up.x = ux;
-      if (Number.isFinite(uy)) this.camera.up.y = uy;
-      if (Number.isFinite(uz)) this.camera.up.z = uz;
+
+    if (config.up) {
+      const x = readDimension(config.up.x);
+      const y = readDimension(config.up.y);
+      const z = readDimension(config.up.z);
+      if (Number.isFinite(x)) {
+        this.camera.up.x = x;
+      }
+      if (Number.isFinite(y)) {
+        this.camera.up.y = y;
+      }
+      if (Number.isFinite(z)) {
+        this.camera.up.z = z;
+      }
     }
-    if (!cfg.up && tgt) {
-      const view = tgt.clone().sub(pos);
-      if (cfg.position?.thetaX) {
-        const upVec = new THREE.Vector3(1, 0, 0).cross(view).normalize();
-        if (upVec.lengthSq() > 1e-12) {
-          this.camera.up.copy(upVec);
+
+    // Looking along the rotation axis gives a zero cross product. Keep the previous up vector.
+    if (!config.up && target) {
+      const view = target.clone().sub(position);
+      if (config.position?.thetaX) {
+        const up = new THREE.Vector3(1, 0, 0).cross(view).normalize();
+        if (up.lengthSq() > 1e-12) {
+          this.camera.up.copy(up);
         }
-      } else if (cfg.position?.thetaZ) {
-        const upVec = new THREE.Vector3(0, 0, 1).cross(view).normalize();
-        if (upVec.lengthSq() > 1e-12) {
-          this.camera.up.copy(upVec);
+      } else if (config.position?.thetaZ) {
+        const up = new THREE.Vector3(0, 0, 1).cross(view).normalize();
+        if (up.lengthSq() > 1e-12) {
+          this.camera.up.copy(up);
         }
       }
     }
-    this.camera.position.copy(pos);
-    if (tgt && this.controls) {
-      this.controls.target.copy(tgt);
+
+    this.camera.position.copy(position);
+    if (target && this.controls) {
+      this.controls.target.copy(target);
     }
-    if (typeof cfg.zoom === "string") {
-      const z = getVal(cfg.zoom);
-      if (Number.isFinite(z)) this.camera.zoom = z;
+    if (typeof config.zoom === "string") {
+      const zoom = readDimension(config.zoom);
+      if (Number.isFinite(zoom)) {
+        this.camera.zoom = zoom;
+      }
     }
-    if (typeof cfg.fov === "string") {
-      const f = getVal(cfg.fov);
-      if (Number.isFinite(f)) this.camera.fov = f;
+    if (typeof config.fov === "string") {
+      const fovDegrees = readDimension(config.fov);
+      if (Number.isFinite(fovDegrees)) {
+        this.camera.fov = fovDegrees;
+      }
     }
     this.camera.updateProjectionMatrix();
+
     // Projection-only changes do not emit an OrbitControls change event.
     // When update() returns true the listener has already done both jobs.
     if (!this.controls?.update()) {
@@ -201,26 +235,40 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   recenterCamera(manifest) {
-    if (!this.camera || !manifest || !Array.isArray(manifest.tiles) || !manifest.tiles.length) return;
-    if (this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position) return;
-    if (this.cameraDimConfig) return;
-    const roots = manifest.tiles.filter(t => t.parent == null && t.aabbWorld);
+    if (!this.camera || !manifest || !Array.isArray(manifest.tiles) || !manifest.tiles.length) {
+      return;
+    }
+    if (this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position) {
+      return;
+    }
+    if (this.cameraDimConfig) {
+      return;
+    }
+
+    const roots = manifest.tiles.filter((tile) => tile.parent == null && tile.aabbWorld);
     const candidates = roots.length ? roots : manifest.tiles;
-    const bbox = new THREE.Box3();
-    candidates.forEach(tile => {
-      const lo = tile.aabbWorld?.[0];
-      const hi = tile.aabbWorld?.[1];
-      if (!Array.isArray(lo) || !Array.isArray(hi) || lo.length !== 3 || hi.length !== 3) return;
-      bbox.expandByPoint(new THREE.Vector3().fromArray(lo));
-      bbox.expandByPoint(new THREE.Vector3().fromArray(hi));
+    const worldBounds = new THREE.Box3();
+    candidates.forEach((tile) => {
+      const min = tile.aabbWorld?.[0];
+      const max = tile.aabbWorld?.[1];
+      if (!Array.isArray(min) || !Array.isArray(max) || min.length !== 3 || max.length !== 3) {
+        return;
+      }
+      worldBounds.expandByPoint(new THREE.Vector3().fromArray(min));
+      worldBounds.expandByPoint(new THREE.Vector3().fromArray(max));
     });
-    if (!isFinite(bbox.min.x) || !isFinite(bbox.max.x)) return;
-    const center = bbox.getCenter(new THREE.Vector3());
-    const size = bbox.getSize(new THREE.Vector3());
+    if (!isFinite(worldBounds.min.x) || !isFinite(worldBounds.max.x)) {
+      return;
+    }
+
+    // Half the box diagonal gives the radius of its enclosing sphere in world units.
+    const center = worldBounds.getCenter(new THREE.Vector3());
+    const size = worldBounds.getSize(new THREE.Vector3());
     const radius = Math.max(size.length() * 0.5, 0.5);
     const distance = Math.max(radius * 2.5, 1.0);
     const direction = new THREE.Vector3(0, 0, 1);
-    this.camera.position.copy(center.clone().add(direction.multiplyScalar(distance)));
+    const position = center.clone().add(direction.multiplyScalar(distance));
+    this.camera.position.copy(position);
     this.camera.lookAt(center);
     this.controls?.target.copy(center);
     this.controls?.update();
@@ -234,22 +282,26 @@ class ExtractTilesViewer extends WebGLPlotBase {
 }
 
 function deduceTileBaseUrl(manifestUrl, manifest) {
-  if (!manifestUrl) return null;
+  if (!manifestUrl) {
+    return null;
+  }
+
   try {
     const absoluteManifestUrl = new URL(manifestUrl, window.location.href);
     if (manifest && typeof manifest.tilesBasePath === "string" && manifest.tilesBasePath.length) {
       return new URL(manifest.tilesBasePath, absoluteManifestUrl).href;
     }
-    const manifestDirUrl = new URL("./", absoluteManifestUrl);
-    const dirParts = manifestDirUrl.pathname.split("/").filter(Boolean);
-    const manifestIdx = dirParts.indexOf("manifest");
-    if (manifestIdx !== -1) {
-      const swapped = [...dirParts];
-      swapped[manifestIdx] = "tiles";
-      const path = `/${swapped.join("/")}/`;
+    // The default layout has parallel manifest/ and tiles/ trees.
+    const manifestDirectory = new URL("./", absoluteManifestUrl);
+    const pathParts = manifestDirectory.pathname.split("/").filter(Boolean);
+    const manifestIndex = pathParts.indexOf("manifest");
+    if (manifestIndex !== -1) {
+      const tilePathParts = [...pathParts];
+      tilePathParts[manifestIndex] = "tiles";
+      const path = `/${tilePathParts.join("/")}/`;
       return new URL(path, absoluteManifestUrl).href;
     }
-    return manifestDirUrl.href;
+    return manifestDirectory.href;
   } catch (err) {
     console.warn("Failed to deduce tile base URL", manifestUrl, err);
     return null;
@@ -257,7 +309,9 @@ function deduceTileBaseUrl(manifestUrl, manifest) {
 }
 
 function resolveTileUrl(rawUrl, tileBaseUrl) {
-  if (!rawUrl) return null;
+  if (!rawUrl) {
+    return null;
+  }
   if (/^https?:\/\//i.test(rawUrl)) {
     return rawUrl;
   }
@@ -270,11 +324,25 @@ function resolveTileUrl(rawUrl, tileBaseUrl) {
   if (!tileBaseUrl) {
     return rawUrl;
   }
+
   try {
     return new URL(rawUrl, tileBaseUrl).href;
   } catch (err) {
     console.warn("Failed to resolve tile URL", rawUrl, tileBaseUrl, err);
     return rawUrl;
+  }
+}
+
+function disposeTileMesh(node) {
+  if (!node.isMesh) {
+    return;
+  }
+
+  node.geometry?.dispose();
+  if (Array.isArray(node.material)) {
+    node.material.forEach((material) => material?.dispose?.());
+  } else {
+    node.material?.dispose?.();
   }
 }
 
@@ -285,11 +353,14 @@ class TileManager {
     this.renderer = renderer;
     this.onSceneChanged = onSceneChanged;
     this.loader = new GLTFLoader();
+
+    // byId holds every manifest entry. tiles holds only objects added to the scene.
     this.manifest = null;
     this.version = 0;
     this.tiles = new Map();
     this.byId = new Map();
     this.rootTileIds = new Set();
+
     this.queue = [];
     this.inflight = 0;
     this.requestPriority = new Map();
@@ -297,6 +368,7 @@ class TileManager {
     this.projScreenMatrix = new THREE.Matrix4();
     this._queueSeq = 0;
     this.levelGeMedian = new Map();
+
     this.options = {
       sseRefine: 25,
       sseCoarsen: 12.5,
@@ -304,7 +376,7 @@ class TileManager {
       maxActiveTiles: 400,
       wireframe: false,
       showBoundingBoxes: false,
-      ...options
+      ...options,
     };
     this._tickLock = false;
     this._tickPending = false;
@@ -316,10 +388,10 @@ class TileManager {
     this.renderer = renderer || this.renderer;
   }
 
-  setOptions(opts = {}) {
+  setOptions(options = {}) {
     this.options = {
       ...this.options,
-      ...opts
+      ...options,
     };
     if (this.options.sseCoarsen === undefined) {
       this.options.sseCoarsen = this.options.sseRefine * 0.5;
@@ -339,12 +411,15 @@ class TileManager {
     if (!Array.isArray(manifest?.tiles)) {
       throw new Error("TileManager: manifest missing tiles array");
     }
+
+    // Late results from the previous manifest must not enter the new scene or load count.
     this.version = version;
     this._resetTiles();
     this.manifest = manifest;
     this.manifestUrl = manifestUrl;
     this.tileBaseUrl = deduceTileBaseUrl(manifestUrl, manifest);
-    manifest.tiles.forEach(tile => {
+
+    manifest.tiles.forEach((tile) => {
       this.byId.set(tile.tileId, tile);
       if (tile.parent == null || tile.z === 0) {
         this.rootTileIds.add(tile.tileId);
@@ -360,6 +435,8 @@ class TileManager {
     if (!this.manifest) {
       return;
     }
+
+    // A camera change during a batch requests one fresh selection when that batch settles.
     if (this._tickLock) {
       this._tickPending = true;
       return;
@@ -390,69 +467,91 @@ class TileManager {
     if (!this.scene || !this.camera || !this.renderer) {
       return;
     }
+
     this._updateFrustum();
-    const desiredTiles = this._selectTiles();
-    this._syncTiles(desiredTiles);
+    const selectedIds = this._selectTiles();
+    this._syncTiles(selectedIds);
     await this._processQueue();
   }
 
   _updateFrustum() {
     this.camera.updateMatrixWorld();
-    this.projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this.projScreenMatrix.multiplyMatrices(
+      this.camera.projectionMatrix,
+      this.camera.matrixWorldInverse
+    );
     this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
   }
 
   _selectTiles() {
-    const want = new Set();
+    const selectedIds = new Set();
     const stack = [];
     const visited = new Set();
     if (this.rootTileIds.size) {
-      this.rootTileIds.forEach(id => stack.push(id));
+      this.rootTileIds.forEach((id) => stack.push(id));
     }
+
+    // Visit each tile once, even if several parents refer to the same child.
     while (stack.length) {
-      const id = stack.pop();
-      if (visited.has(id)) continue;
-      visited.add(id);
-      const meta = this.byId.get(id);
-      if (!meta) continue;
-      if (!this._visible(meta)) continue;
-      const sseNorm = this._sse(meta);
-      this.requestPriority.set(id, sseNorm);
-      const canRefine = Array.isArray(meta.children) && meta.children.length > 0;
-      const refine = canRefine && sseNorm > this.options.sseRefine;
-      const coarsen = sseNorm < this.options.sseCoarsen;
+      const tileId = stack.pop();
+      if (visited.has(tileId)) {
+        continue;
+      }
+      visited.add(tileId);
+
+      const tile = this.byId.get(tileId);
+      if (!tile || !this._visible(tile)) {
+        continue;
+      }
+
+      const screenError = this._sse(tile);
+      this.requestPriority.set(tileId, screenError);
+      const hasChildren = Array.isArray(tile.children) && tile.children.length > 0;
+      const refine = hasChildren && screenError > this.options.sseRefine;
+      // Only the refinement threshold currently affects selection.
+      const coarsen = screenError < this.options.sseCoarsen;
+
+      // The refinement decision uses the children loaded at the start of this selection.
       if (refine) {
-        meta.children.forEach(childId => stack.push(childId));
-        if (!this._allChildrenLoaded(meta)) {
-          want.add(id);
+        tile.children.forEach((childId) => stack.push(childId));
+        if (!this._allChildrenLoaded(tile)) {
+          selectedIds.add(tileId);
         }
       } else {
-        want.add(id);
+        selectedIds.add(tileId);
       }
     }
-    if (want.size > this.options.maxActiveTiles) {
-      const ordered = Array.from(want).sort((a, b) => {
-        return (this.requestPriority.get(b) || 0) - (this.requestPriority.get(a) || 0);
+
+    // Keep the largest errors first. Equal priorities retain traversal order.
+    if (selectedIds.size > this.options.maxActiveTiles) {
+      const rankedIds = Array.from(selectedIds).sort((a, b) => {
+        const priorityB = this.requestPriority.get(b) || 0;
+        const priorityA = this.requestPriority.get(a) || 0;
+        return priorityB - priorityA;
       });
-      want.clear();
-      ordered.slice(0, this.options.maxActiveTiles).forEach(id => want.add(id));
+      selectedIds.clear();
+      const retainedIds = rankedIds.slice(0, this.options.maxActiveTiles);
+      retainedIds.forEach((id) => selectedIds.add(id));
     }
-    if (want.size === 0 && this.rootTileIds.size) {
-      this.rootTileIds.forEach(id => want.add(id));
+
+    if (selectedIds.size === 0 && this.rootTileIds.size) {
+      this.rootTileIds.forEach((id) => selectedIds.add(id));
     }
-    return want;
+    return selectedIds;
   }
 
-  _syncTiles(wantSet) {
-    this.queue = this.queue.filter((entry) => wantSet.has(entry.id));
+  _syncTiles(selectedIds) {
+    this.queue = this.queue.filter((entry) => selectedIds.has(entry.id));
+
     const toRemove = [];
-    this.tiles.forEach((value, tileId) => {
-      if (!wantSet.has(tileId)) {
+    this.tiles.forEach((tile, tileId) => {
+      if (!selectedIds.has(tileId)) {
         toRemove.push(tileId);
       }
     });
-    toRemove.forEach(tileId => this._unloadTile(tileId));
-    wantSet.forEach(tileId => {
+    toRemove.forEach((tileId) => this._unloadTile(tileId));
+
+    selectedIds.forEach((tileId) => {
       if (!this.tiles.has(tileId)) {
         this._enqueue(tileId);
       }
@@ -460,31 +559,35 @@ class TileManager {
   }
 
   async _processQueue() {
-    // Drain this selection once. Retry failed tiles on the next camera or plot
-    // update, not immediately ahead of other tiles in the same queue.
+    // Drain this selection once. Failed tiles can retry on the next camera or plot update.
     const version = this.version;
     while (version === this.version && this.queue.length && !this._tickPending) {
-      const loads = [];
+      const batch = [];
       while (this.queue.length && this.inflight < this.options.maxConcurrent) {
-        if (this.tiles.size + this.inflight >= this.options.maxActiveTiles) {
+        const activeCount = this.tiles.size + this.inflight;
+        if (activeCount >= this.options.maxActiveTiles) {
           break;
         }
         const next = this.queue.shift();
-        loads.push(this._loadTile(next.id));
+        batch.push(this._loadTile(next.id));
       }
-      if (!loads.length) {
+
+      if (!batch.length) {
         return;
       }
-      await Promise.all(loads);
+      await Promise.all(batch);
     }
   }
 
   _enqueue(tileId) {
-    if (this.queue.find(entry => entry.id === tileId)) {
+    if (this.queue.find((entry) => entry.id === tileId)) {
       return;
     }
+
     const priority = this.requestPriority.get(tileId) || 0;
     this.queue.push({ id: tileId, priority, seq: this._queueSeq++ });
+
+    // Load earlier requests first when the errors match.
     this.queue.sort((a, b) => {
       if (b.priority !== a.priority) {
         return b.priority - a.priority;
@@ -498,6 +601,7 @@ class TileManager {
     if (!meta || !meta.url) {
       return;
     }
+
     const versionAtStart = this.version;
     this.inflight++;
     try {
@@ -507,22 +611,24 @@ class TileManager {
         this._disposeGltf(gltf);
         return;
       }
-      const obj = gltf.scene || new THREE.Group();
-      obj.traverse(node => {
+
+      const tileRoot = gltf.scene || new THREE.Group();
+      tileRoot.traverse((node) => {
         if (node.isMesh && node.material) {
           const materials = Array.isArray(node.material) ? node.material : [node.material];
-          materials.forEach(mat => {
-            if (mat) {
-              mat.side = THREE.DoubleSide;
-              mat.needsUpdate = true;
+          materials.forEach((material) => {
+            if (material) {
+              material.side = THREE.DoubleSide;
+              material.needsUpdate = true;
             }
           });
         }
       });
-      obj.userData.tileId = tileId;
-      this._applySimpleShading(obj);
-      this.scene.add(obj);
-      this.tiles.set(tileId, { object3d: obj, meta });
+      tileRoot.userData.tileId = tileId;
+      this._applySimpleShading(tileRoot);
+      this.scene.add(tileRoot);
+      this.tiles.set(tileId, { object3d: tileRoot, meta });
+
       if (this.onSceneChanged) {
         this.onSceneChanged();
       }
@@ -538,65 +644,38 @@ class TileManager {
   }
 
   _disposeGltf(gltf) {
-    if (!gltf) return;
+    if (!gltf) {
+      return;
+    }
+
     const nodes = [];
-    if (gltf.scene) nodes.push(gltf.scene);
+    if (gltf.scene) {
+      nodes.push(gltf.scene);
+    }
     while (nodes.length) {
       const node = nodes.pop();
-      if (node.isMesh) {
-        node.geometry?.dispose();
-        if (Array.isArray(node.material)) {
-          node.material.forEach(mat => mat?.dispose?.());
-        } else {
-          node.material?.dispose?.();
-        }
-      }
-      node.children?.forEach(child => nodes.push(child));
+      disposeTileMesh(node);
+      node.children?.forEach((child) => nodes.push(child));
     }
   }
 
   _applySimpleShading(root) {
-    if (!root) return;
-    root.traverse(obj => {
-      if (!obj.isMesh || !obj.material) return;
-      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const newMats = materials.map(mat => {
-        if (!mat) return mat;
-        const hasVertexColors = !!mat.vertexColors;
-        const baseColor = mat.color ? mat.color.clone() : new THREE.Color(0.8, 0.8, 0.8);
-        const specularColor = baseColor.clone().lerp(new THREE.Color(1, 1, 1), 0.5);
-        const phong = new THREE.MeshPhongMaterial({
-          color: baseColor,
-          vertexColors: hasVertexColors,
-          side: THREE.DoubleSide,
-          shininess: 60,
-          specular: specularColor
-        });
-        mat.dispose?.();
-        return phong;
-      });
-      obj.material = Array.isArray(obj.material) ? newMats : newMats[0];
-      const geom = obj.geometry;
-      if (geom && !geom.attributes?.normal) {
-        geom.computeVertexNormals?.();
-      }
-    });
+    if (!root) {
+      return;
+    }
+
+    root.traverse(shadeGltfMesh);
   }
 
   _unloadTile(tileId, notify = true) {
-    const rec = this.tiles.get(tileId);
-    if (!rec) return;
-    this.scene.remove(rec.object3d);
-    rec.object3d.traverse(obj => {
-      if (obj.isMesh) {
-        obj.geometry?.dispose();
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach(mat => mat?.dispose?.());
-        } else {
-          obj.material?.dispose?.();
-        }
-      }
-    });
+    const tile = this.tiles.get(tileId);
+    if (!tile) {
+      return;
+    }
+
+    this.scene.remove(tile.object3d);
+    tile.object3d.traverse(disposeTileMesh);
+
     this.tiles.delete(tileId);
     this.requestPriority.delete(tileId);
     if (notify && this.onSceneChanged) {
@@ -605,6 +684,7 @@ class TileManager {
   }
 
   _visible(meta) {
+    // A tile without world bounds cannot be culled against the camera frustum.
     if (!meta?.aabbWorld) {
       return true;
     }
@@ -618,55 +698,68 @@ class TileManager {
     if (!Array.isArray(meta.children) || meta.children.length === 0) {
       return true;
     }
-    return meta.children.every(id => this.tiles.has(id));
+    return meta.children.every((id) => this.tiles.has(id));
   }
 
   _computeLevelGeStats() {
-    const perLevel = new Map();
+    const errorsByLevel = new Map();
     for (const tile of this.manifest?.tiles || []) {
-      const ge = tile?.geometricError;
-      if (!(typeof ge === "number") || ge <= 0) continue;
-      if (!perLevel.has(tile.z)) {
-        perLevel.set(tile.z, []);
+      const geometricError = tile?.geometricError;
+      if (typeof geometricError !== "number" || geometricError <= 0) {
+        continue;
       }
-      perLevel.get(tile.z).push(ge);
+      if (!errorsByLevel.has(tile.z)) {
+        errorsByLevel.set(tile.z, []);
+      }
+      errorsByLevel.get(tile.z).push(geometricError);
     }
+
     this.levelGeMedian.clear();
-    for (const [depth, values] of perLevel) {
-      const sorted = values.slice().sort((a, b) => a - b);
-      const mid = Math.floor(sorted.length / 2);
-      const median = sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-      this.levelGeMedian.set(depth, median);
+    for (const [level, errors] of errorsByLevel) {
+      const sorted = errors.slice().sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      const median = sorted.length % 2 !== 0
+        ? sorted[middle]
+        : (sorted[middle - 1] + sorted[middle]) / 2;
+      this.levelGeMedian.set(level, median);
     }
   }
 
+  /**
+   * Estimate screen-space error for refinement and request priority.
+   * Without bounds or a view, the manifest error supplies the unprojected estimate.
+   */
   _sse(meta) {
     const min = meta.aabbWorld?.[0];
     const max = meta.aabbWorld?.[1];
-    let raw = meta.geometricError || 0;
+    let error = meta.geometricError || 0;
     if (min && max && this.camera && this.renderer) {
       const center = new THREE.Vector3().fromArray(min)
         .add(new THREE.Vector3().fromArray(max))
         .multiplyScalar(0.5);
-      const dist = center.distanceTo(this.camera.position) + 1e-6;
-      const ge = meta.geometricError || 0.01;
-      const h = this.renderer.domElement?.clientHeight || 1;
-      const fov = this.camera.fov * Math.PI / 180;
-      raw = (ge / (dist * Math.tan(fov / 2))) * h;
+
+      // Keep the denominator positive at the tile centre. Distance and error use world units.
+      const distance = center.distanceTo(this.camera.position) + 1e-6;
+      const worldError = meta.geometricError || 0.01;
+      const canvasHeightCss = this.renderer.domElement?.clientHeight || 1;
+      const fovRadians = this.camera.fov * Math.PI / 180;
+      error = (worldError / (distance * Math.tan(fovRadians / 2))) * canvasHeightCss;
     }
-    const median = this.levelGeMedian.get(meta.z);
-    const geVal = meta.geometricError;
-    if (median && typeof geVal === "number" && geVal > 0) {
-      return raw * (median / Math.max(geVal, 1e-9));
+
+    // Normalise tiles at the same depth against the median geometric error for that level.
+    const medianError = this.levelGeMedian.get(meta.z);
+    const tileError = meta.geometricError;
+    if (medianError && typeof tileError === "number" && tileError > 0) {
+      return error * (medianError / Math.max(tileError, 1e-9));
     }
-    return raw;
+    return error;
   }
 
   _resetTiles() {
     this._tickLock = false;
     this._tickPending = false;
     const toUnload = Array.from(this.tiles.keys());
-    toUnload.forEach(tileId => this._unloadTile(tileId, false));
+    toUnload.forEach((tileId) => this._unloadTile(tileId, false));
     this.tiles.clear();
     this.byId.clear();
     this.rootTileIds.clear();

@@ -28,6 +28,7 @@ class MetaDataBarChart extends SvgPlotBase {
     const margin = layout.margin;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
+
     const property = this.data?.property;
     const dimId = this.filter?.categoricalProperties.indexOf(property);
     const dimension = this.filter?.categoricalDims[dimId];
@@ -43,74 +44,72 @@ class MetaDataBarChart extends SvgPlotBase {
       return;
     }
 
-    let items = this.group.all();
-    const selected = this.filter.categoricalFilterSelected[dimId];
-
-    const removeZeroBar = layout.removeZeroBar ?? false;
-    if (removeZeroBar) {
-      items = items.filter((item) => item.value > 0);
+    // Crossfilter groups count rows passing the other dimensions' filters.
+    // The selection on this dimension changes bar opacity and leaves those counts intact.
+    let categoryCounts = this.group.all();
+    const selectedKeys = this.filter.categoricalFilterSelected[dimId];
+    if (layout.removeZeroBar) {
+      categoryCounts = categoryCounts.filter((category) => category.value > 0);
     }
 
     // Avoid mapping zero to the middle of the axis when all counts are zero.
-    const maxCount = d3.max(items, (item) => item.value) || 1;
+    const maxCount = d3.max(categoryCounts, (category) => category.value) || 1;
     const x = d3.scaleLinear().range([0, width]).domain([0, maxCount]);
 
     const y = d3
       .scaleBand()
       .range([0, height])
-      .domain(items.map((d) => d.key))
+      .domain(categoryCounts.map((category) => category.key))
       .padding([0.2])
       .align([0.5]);
 
     let colour;
-    if (!layout.colourByProperty) {
-      if (!layout.colour) {
-        colour = d3.scaleOrdinal(["cornflowerblue"]);
-      } else {
-        colour = d3.scaleOrdinal([layout.colour]);
-      }
+    if (layout.colourByProperty) {
+      colour = d3.scaleOrdinal(layout.colourMap || d3.schemeTableau10);
     } else {
-      if (!layout.colourMap) {
-        colour = d3.scaleOrdinal(d3.schemeTableau10);
-      } else {
-        colour = d3.scaleOrdinal(layout.colourMap);
-      }
+      colour = d3.scaleOrdinal([layout.colour || "cornflowerblue"]);
     }
     colour.domain(this.filter.categoricalUniqueValues[property]);
 
-    const bars = plotArea.selectAll("rect").data(items, (v) => v.key);
-
+    const bars = plotArea.selectAll("rect").data(categoryCounts, (category) => category.key);
     const barsEnter = bars
       .enter()
       .append("rect")
-      .on("click", (event, selectedItem) => {
-        this.filter.requestSetCategoricalFilter.state = { dimId, value: selectedItem.key, brushing: false };
+      .on("click", (event, category) => {
+        this.filter.requestSetCategoricalFilter.state = {
+          dimId,
+          value: category.key,
+          brushing: false,
+        };
       })
       .attr("height", y.bandwidth())
-      .attr("y", (v) => y(v.key))
-      .style("fill", (v) => colour(v.key))
+      .attr("y", (category) => y(category.key))
+      .style("fill", (category) => colour(category.key))
       .style("cursor", "pointer");
 
     barsEnter.merge(bars)
-      .attr("width", (v) => x(v.value))
-      .attr("y", (v) => y(v.key))
+      .attr("width", (category) => x(category.value))
+      .attr("y", (category) => y(category.key))
       .attr("height", y.bandwidth())
-      .attr("opacity", (v) => {
-        if (!selected || selected.length === 0) {
+      .attr("opacity", (category) => {
+        if (!selectedKeys || selectedKeys.length === 0) {
           return 1;
         }
-        return selected.indexOf(v.key) === -1 ? 0.2 : 1;
+        return selectedKeys.indexOf(category.key) === -1 ? 0.2 : 1;
       });
 
     bars.exit().remove();
 
     const xAxis = d3.axisBottom(x);
-    if (layout.xTickNumber !== undefined) xAxis.ticks(layout.xTickNumber);
-    if (layout.xTickFormat !== undefined) xAxis.tickFormat(d3.format(layout.xTickFormat));
+    if (layout.xTickNumber !== undefined) {
+      xAxis.ticks(layout.xTickNumber);
+    }
+    if (layout.xTickFormat !== undefined) {
+      xAxis.tickFormat(d3.format(layout.xTickFormat));
+    }
 
-    let gX = plotArea.select(".x-axis");
-    if (gX.empty()) {
-      let axisLabel = "Number of Items";
+    const xAxisGroup = plotArea.select(".x-axis");
+    if (xAxisGroup.empty()) {
       plotArea
         .append("g")
         .attr("transform", `translate(0, ${height})`)
@@ -122,33 +121,35 @@ class MetaDataBarChart extends SvgPlotBase {
         .attr("x", width)
         .attr("y", margin.bottom - 2)
         .attr("text-anchor", "end")
-        .text(axisLabel);
+        .text("Number of Items");
     } else {
-      gX.attr("transform", `translate(0, ${height})`).call(xAxis);
-      gX.select(".x-axis-text").attr("x", width);
+      xAxisGroup.attr("transform", `translate(0, ${height})`).call(xAxis);
+      xAxisGroup.select(".x-axis-text").attr("x", width);
     }
 
-    let yAxis = plotArea.select(".y-axis");
-    if (yAxis.empty()) {
+    const yAxisGroup = plotArea.select(".y-axis");
+    if (yAxisGroup.empty()) {
       plotArea.append("g").attr("class", "y-axis").call(d3.axisLeft(y).tickValues([]));
     } else {
-      yAxis.call(d3.axisLeft(y).tickValues([]));
+      yAxisGroup.call(d3.axisLeft(y).tickValues([]));
     }
 
-    const keyLabels = plotArea.selectAll(".key-label").data(items, (v) => v.key);
-
+    const keyLabels = plotArea.selectAll(".key-label")
+      .data(categoryCounts, (category) => category.key);
     keyLabels
       .enter()
       .append("text")
       .attr("class", "key-label")
       .attr("x", 0)
-      .attr("y", (v) => y(v.key) + 0.5 * y.bandwidth())
+      .attr("y", (category) => y(category.key) + 0.5 * y.bandwidth())
       .attr("dx", 5)
       .attr("dy", ".35em")
       .attr("text-anchor", "start")
-      .text((v) => v.key);
+      .text((category) => category.key);
 
-    keyLabels.attr("y", (v) => y(v.key) + 0.5 * y.bandwidth()).text((v) => v.key);
+    keyLabels
+      .attr("y", (category) => y(category.key) + 0.5 * y.bandwidth())
+      .text((category) => category.key);
 
     keyLabels.exit().remove();
   }
@@ -160,7 +161,7 @@ class MetaDataBarChart extends SvgPlotBase {
     const plotArea = this.plotAreaSel;
     const bars = plotArea.selectAll("rect");
     const property = this.data.property;
-    const dim = this.groupDimension;
+    const dimension = this.groupDimension;
 
     if (!highlightItemIds || highlightItemIds.length === 0) {
       bars.style("stroke-width", "0px");
@@ -169,14 +170,15 @@ class MetaDataBarChart extends SvgPlotBase {
 
     bars.style("stroke-width", "0px").style("stroke", "red");
     highlightItemIds.forEach((itemId) => {
-      const record = dim.top(Infinity).find((d) => d.itemId === itemId);
-      const keyNow = record ? record[property] : undefined;
+      // Highlight only records passing every filter, including this category selection.
+      const filteredItems = dimension.top(Infinity);
+      const record = filteredItems.find((item) => item.itemId === itemId);
+      const categoryKey = record ? record[property] : undefined;
       bars
-        .filter((d) => d.key === keyNow)
+        .filter((category) => category.key === categoryKey)
         .style("stroke-width", "4px");
     });
   }
-
 
   remove() {
     this.group?.dispose();

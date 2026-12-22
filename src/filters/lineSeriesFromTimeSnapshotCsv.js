@@ -1,29 +1,31 @@
-import * as d3 from "d3v7";
+// Expand a parsed CSV table into one line per timestep.
+//
+// lineSeriesFromTimeSnapshotCsv uses a common Y column and takes X values
+// from the remaining columns in numeric timestep order. All steps share the item ID.
 
-// Convert per-item time-snapshot CSV responses into LineSeries data.
-// Each CSV row contains yProperty and multiple timestep columns (keys convertible to numbers).
-// config: { yProperty, itemLabels, cPropertyValues }
+import { createSeriesEntry } from "./createSeriesEntry.js";
+
 function lineSeriesFromTimeSnapshotCsv(rawData, itemsOnPlot = [], config = {}) {
   const series = [];
 
   rawData.forEach((rows, index) => {
-    if (!rows || !rows.length) return;
-    const yProp = config.yProperty || Object.keys(rows[0]).find((k) => isNaN(+k));
+    if (!rows || !rows.length) {
+      return;
+    }
+
+    // Without an explicit Y property, take the first non-numeric header.
+    const yKey = config.yProperty || Object.keys(rows[0]).find((key) => isNaN(+key));
     const stepKeys = Object.keys(rows[0])
-      .filter((k) => k !== yProp)
+      .filter((key) => key !== yKey)
       .sort((a, b) => (+a) - (+b));
 
     stepKeys.forEach((stepKey) => {
       const line = rows.map((row) => ({
         x: +row[stepKey],
-        y: +row[yProp],
+        y: +row[yKey],
       }));
-      const itemId = itemsOnPlot[index] ?? index;
-      const label = config.itemLabels?.[index] ? `${config.itemLabels[index]} | iStep=${stepKey}` : `iStep=${stepKey}`;
-      const cKey = config.cPropertyValues?.[index];
-      const seriesEntry = { label, data: line, itemId };
-      if (cKey !== undefined) seriesEntry.cKey = cKey;
-      series.push(seriesEntry);
+
+      series.push(createSeriesEntry(line, index, itemsOnPlot, config, stepKey));
     });
   });
 

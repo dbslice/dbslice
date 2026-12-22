@@ -1,7 +1,7 @@
 // Keep the live membership of a line plot or viewer group separate from its specification.
 //
-// ItemSelection follows a filter or holds an explicit list. A request takes its
-// IDs, labels and colour keys from the same ordered set of dataset rows.
+// ItemSelection tracks filtered or explicit IDs and looks up metadata in request order.
+// initLineSelection connects per-item line requests to the current selection.
 
 class ItemSelection {
   constructor(plot, source, onChange) {
@@ -10,10 +10,11 @@ class ItemSelection {
     this.onChange = onChange;
     this.selectionChanged = false;
 
-    const filterId = source.filterId ?? plot.layout.filterId;
-    const filter = plot.getFilterById(filterId);
+    const sourceFilterId = source.filterId ?? plot.layout.filterId;
+    const filter = plot.getFilterById(sourceFilterId);
     this.datasetId = source.datasetId ?? filter?.datasetId;
     this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? source.filterId;
+
     if (source.getItemIdsFromFilter && filter) {
       this.select({ filter }, true);
     } else {
@@ -21,27 +22,30 @@ class ItemSelection {
     }
   }
 
-  select({ filter, itemIds }, initial = false) {
+  select({ filter, itemIds: explicitIds }, initial = false) {
     if (this.plot.removed) {
       return;
     }
+
+    let selectedIds = explicitIds;
     if (filter) {
       this.datasetId = filter.datasetId ?? this.source.datasetId;
       if (!initial) {
         this.highlightFilterId = filter.id;
       }
-      itemIds = filter.itemIdsInFilter.state.itemIds;
+      selectedIds = filter.itemIdsInFilter.state.itemIds;
     }
 
-    // A group can request a one-off initial list. Selecting a filter later
-    // always follows live membership. Explicit IDs retain only the highlight.
-    const follow = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
+    // By default, line plots follow the initial filter and groups take its IDs once.
+    // Selecting a filter later always follows it. Explicit IDs keep only the highlight.
+    const followMembership = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
     this.plot.bindFilter({
       filterId: filter?.id,
       highlightFilterId: this.highlightFilterId,
-      onChange: follow ? (change) => this.membershipChanged(change) : null,
+      onChange: followMembership ? (change) => this.membershipChanged(change) : null,
     });
-    this.itemIds = itemIds?.slice() ?? [];
+
+    this.itemIds = selectedIds?.slice() ?? [];
     if (!initial) {
       this.selectionChanged = true;
       this.onChange(this.itemIds);
@@ -60,6 +64,7 @@ class ItemSelection {
     if (!this.selectionChanged) {
       return;
     }
+
     const source = { ...this.source, datasetId: this.datasetId };
     const filter = this.plot.filter;
     if (filter) {
@@ -73,6 +78,7 @@ class ItemSelection {
       source.itemIds = this.itemIds.slice();
       delete source.autoFetchOnFilterChange;
     }
+
     description.layout = { ...description.layout, filterId: this.highlightFilterId };
     description.fetchData = source;
   }
@@ -85,12 +91,13 @@ class ItemSelection {
       return request;
     }
 
-    const byId = new Map(dataset.data.map((row) => [row.itemId, row]));
-    const rows = itemIds.map((id) => byId.get(id));
+    // Keep a slot for a missing row so later labels and colours still match their URLs.
+    const rowsById = new Map(dataset.data.map((row) => [row.itemId, row]));
+    const selectedRows = itemIds.map((itemId) => rowsById.get(itemId));
     const config = { ...this.source.dataFilterConfig };
-    config.itemLabels = rows.map((row) => row?.label);
+    config.itemLabels = selectedRows.map((row) => row?.label);
     if (config.cProperty) {
-      config.cPropertyValues = rows.map((row) => row?.[config.cProperty]);
+      config.cPropertyValues = selectedRows.map((row) => row?.[config.cProperty]);
     }
     request.dataFilterConfig = config;
     return request;

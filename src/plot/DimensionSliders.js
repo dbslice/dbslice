@@ -29,47 +29,54 @@ class DimensionSliders extends Plot {
   }
 
   syncSliders() {
-    const previous = new Map(this.sliders.map((slider) => [slider.dimensionName, slider]));
-    const current = new Map();
+    const previousByName = new Map();
+    for (const slider of this.sliders) {
+      previousByName.set(slider.dimensionName, slider);
+    }
+
+    const slidersByName = new Map();
     const initialValues = new Map();
     for (const config of this.data?.sliders ?? []) {
       const name = config.dimensionName || "dim1";
-      if (current.has(name)) {
+      if (slidersByName.has(name)) {
         continue;
       }
-      const slider = previous.get(name) ?? { dimensionName: name, brushing: false };
+
+      const slider = previousByName.get(name) ?? { dimensionName: name, brushing: false };
       slider.min = config.min ?? 0;
       slider.max = config.max ?? 1;
       slider.step = config.step ?? 0.01;
-      current.set(name, slider);
+      slidersByName.set(name, slider);
       initialValues.set(name, config.value ?? 0);
     }
 
-    for (const [name, slider] of previous) {
-      if (!current.has(name)) {
+    for (const [name, slider] of previousByName) {
+      if (!slidersByName.has(name)) {
         slider.input?.on(".slider", null);
         slider.row?.remove();
       }
     }
-    this.sliders = [...current.values()];
-    const sameNames = previous.size === current.size && this.sliders.every(
-      (slider) => previous.has(slider.dimensionName)
-    );
-    if (sameNames) {
+
+    // Reordering sliders or changing their limits keeps the same objects and subscriptions.
+    this.sliders = [...slidersByName.values()];
+    const sameDimensions = previousByName.size === slidersByName.size
+      && this.sliders.every((slider) => previousByName.has(slider.dimensionName));
+    if (sameDimensions) {
       return;
     }
+
     const values = this.bindDimensions({
       role: "sliders",
-      names: current.keys(),
+      names: slidersByName.keys(),
       initialValues,
       onChange(name, { value }) {
-        const slider = current.get(name);
+        const slider = slidersByName.get(name);
         slider.value = value;
         slider.input?.property("value", value);
         slider.valueLabel?.text(value);
       },
     });
-    for (const [name, slider] of current) {
+    for (const [name, slider] of slidersByName) {
       slider.value = values.get(name);
     }
   }
@@ -81,10 +88,12 @@ class DimensionSliders extends Plot {
       if (!slider.row) {
         this.addSlider(slider);
       }
+
       const row = slider.row.node();
       if (container.children[index] !== row) {
         container.insertBefore(row, container.children[index]);
       }
+
       slider.input
         .attr("id", `${this.id}-slider-${index}`)
         .attr("min", slider.min)
@@ -101,17 +110,21 @@ class DimensionSliders extends Plot {
       .style("width", "100%")
       .style("display", "flex")
       .style("align-items", "center");
+
     slider.row.append("span")
       .attr("class", "dim-slider-title")
       .text(slider.dimensionName)
       .style("flex", "1")
       .style("margin-right", "5px");
+
     slider.input = slider.row.append("input")
       .attr("class", "dim-slider")
       .attr("type", "range")
       .attr("aria-label", slider.dimensionName)
       .style("flex", "2")
-      .style("user-select", "auto")
+      .style("user-select", "auto");
+
+    slider.input
       .on("pointerdown.slider mousedown.slider", (event) => {
         event.stopPropagation();
         slider.brushing = true;
@@ -125,6 +138,7 @@ class DimensionSliders extends Plot {
         slider.brushing = false;
         this.publishValue(slider);
       });
+
     slider.valueLabel = slider.row.append("span")
       .attr("class", "dim-slider-value")
       .style("margin-left", "5px")

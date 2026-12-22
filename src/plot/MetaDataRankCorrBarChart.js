@@ -1,3 +1,8 @@
+// Compare each input property with one output across the current selection.
+//
+// MetaDataRankCorrBarChart orders bars by correlation magnitude and draws
+// negative and positive correlations on opposite sides of zero.
+
 import * as d3 from "d3v7";
 import * as ss from "simple-statistics";
 import { SvgPlotBase } from "./SvgPlotBase.js";
@@ -9,6 +14,7 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
     super(options);
+
     this.dimId = null;
   }
 
@@ -23,69 +29,78 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
     const margin = layout.margin;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
+
     this.dimId = this.filter?.continuousProperties.indexOf(this.data?.outputProperty);
-    const dim = this.filter?.continuousDims[this.dimId];
-    if (!dim || !this.data?.inputProperties?.length || width <= 0 || height <= 0) {
+    const outputDimension = this.filter?.continuousDims[this.dimId];
+    if (!outputDimension || !this.data?.inputProperties?.length || width <= 0 || height <= 0) {
       plotArea.selectAll("*").remove();
       return;
     }
 
-    const pointData = dim.top(Infinity);
-    // A sample rank correlation requires at least two observations.
-    if (pointData.length < 2) {
+    // A sample rank correlation requires at least two selected observations.
+    const selectedRows = outputDimension.top(Infinity);
+    if (selectedRows.length < 2) {
       plotArea.selectAll("*").remove();
       return;
     }
+
+    // Pair every input with the same rows in descending output order.
+    // The installed sampleRankCorrelation uses row order to break ties.
     const inputProperties = this.data.inputProperties;
-    const outputPropertyName = this.data.outputProperty;
-    const outputValues = pointData.map((d) => d[outputPropertyName]);
+    const outputProperty = this.data.outputProperty;
+    const outputValues = selectedRows.map((row) => row[outputProperty]);
+    let correlations = inputProperties.map((name) => {
+      const inputValues = selectedRows.map((row) => row[name]);
+      const rankCorr = ss.sampleRankCorrelation(inputValues, outputValues);
+      return { name, rankCorr };
+    });
 
-    let rankCorrelation = inputProperties.map((name) => ({
-      name,
-      rankCorr: ss.sampleRankCorrelation(pointData.map((t) => t[name]), outputValues),
-    }));
-    rankCorrelation = rankCorrelation.sort((a, b) => d3.ascending(Math.abs(a.rankCorr), Math.abs(b.rankCorr)));
+    correlations.sort((a, b) =>
+      d3.ascending(Math.abs(a.rankCorr), Math.abs(b.rankCorr))
+    );
 
     const removeZeroBar = layout.removeZeroBar ?? false;
     if (removeZeroBar) {
-      rankCorrelation = rankCorrelation.filter((item) => Math.abs(item.rankCorr) > 0);
+      correlations = correlations.filter((item) => Math.abs(item.rankCorr) > 0);
     }
 
-    const x = d3.scaleLinear().range([0, width]).domain([-1, 1]);
-    const y = d3
+    const correlationScale = d3.scaleLinear().range([0, width]).domain([-1, 1]);
+    const propertyScale = d3
       .scaleBand()
       .range([0, height])
-      .domain(rankCorrelation.map((d) => d.name))
+      .domain(correlations.map((d) => d.name))
       .padding([0.2])
       .align([0.5]);
 
-    const colour = layout.colourMap === undefined ? d3.scaleOrdinal().range(["cornflowerblue"]) : d3.scaleOrdinal(layout.colourMap);
+    // Keep colours tied to the declared input order as filtering changes the bar order.
+    const colour = layout.colourMap === undefined
+      ? d3.scaleOrdinal().range(["cornflowerblue"])
+      : d3.scaleOrdinal(layout.colourMap);
     colour.domain(inputProperties);
 
-    const bars = plotArea.selectAll("rect").data(rankCorrelation, (d) => d.name);
-
+    const bars = plotArea.selectAll("rect").data(correlations, (d) => d.name);
     bars
       .enter()
       .append("rect")
-      .attr("height", y.bandwidth())
-      .attr("y", (d) => y(d.name))
-      .attr("x", (d) => x(Math.min(d.rankCorr, 0)))
+      .attr("height", propertyScale.bandwidth())
+      .attr("y", (d) => propertyScale(d.name))
+      .attr("x", (d) => correlationScale(Math.min(d.rankCorr, 0)))
       .style("fill", (d) => colour(d.name))
       .merge(bars)
-      .attr("x", (d) => x(Math.min(d.rankCorr, 0)))
-      .attr("width", (d) => Math.abs(x(d.rankCorr) - x(0)))
-      .attr("y", (d) => y(d.name))
-      .attr("height", y.bandwidth());
+      .attr("x", (d) => correlationScale(Math.min(d.rankCorr, 0)))
+      .attr("width", (d) => Math.abs(correlationScale(d.rankCorr) - correlationScale(0)))
+      .attr("y", (d) => propertyScale(d.name))
+      .attr("height", propertyScale.bandwidth());
 
     bars.exit().remove();
 
-    let xAxis = plotArea.select(".x-axis");
-    if (xAxis.empty()) {
+    const xAxisGroup = plotArea.select(".x-axis");
+    if (xAxisGroup.empty()) {
       plotArea
         .append("g")
         .attr("transform", `translate(0,${height})`)
         .attr("class", "x-axis")
-        .call(d3.axisBottom(x))
+        .call(d3.axisBottom(correlationScale))
         .append("text")
         .attr("class", "x-axis-text")
         .attr("fill", "#000")
@@ -94,38 +109,44 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
         .attr("text-anchor", "end")
         .text("Rank correlation");
     } else {
-      xAxis.attr("transform", `translate(0,${height})`).call(d3.axisBottom(x));
-      xAxis.select(".x-axis-text").attr("x", width);
+      xAxisGroup
+        .attr("transform", `translate(0,${height})`)
+        .call(d3.axisBottom(correlationScale));
+      xAxisGroup.select(".x-axis-text").attr("x", width);
     }
 
-    let yAxis = plotArea.select(".y-axis");
-    if (yAxis.empty()) {
+    // The vertical axis marks zero. Labels sit at the left edge of the plot.
+    const yAxisGroup = plotArea.select(".y-axis");
+    if (yAxisGroup.empty()) {
       plotArea
         .append("g")
         .attr("class", "y-axis")
-        .attr("transform", `translate(${x(0)},0)`)
-        .call(d3.axisLeft(y).tickValues([]));
+        .attr("transform", `translate(${correlationScale(0)},0)`)
+        .call(d3.axisLeft(propertyScale).tickValues([]));
     } else {
-      yAxis.attr("transform", `translate(${x(0)},0)`).call(d3.axisLeft(y).tickValues([]));
+      yAxisGroup
+        .attr("transform", `translate(${correlationScale(0)},0)`)
+        .call(d3.axisLeft(propertyScale).tickValues([]));
     }
 
-    const keyLabels = plotArea.selectAll(".keyLabel").data(rankCorrelation, (d) => d.name);
-
-    keyLabels
+    const propertyLabels = plotArea.selectAll(".keyLabel").data(correlations, (d) => d.name);
+    propertyLabels
       .enter()
       .append("text")
       .attr("class", "keyLabel")
       .attr("x", 0)
-      .attr("y", (d) => y(d.name) + 0.5 * y.bandwidth())
+      .attr("y", (d) => propertyScale(d.name) + 0.5 * propertyScale.bandwidth())
       .attr("dx", 5)
       .attr("dy", ".35em")
       .attr("text-anchor", "start")
       .attr("font-size", "0.8em")
       .text((d) => d.name);
 
-    keyLabels.attr("y", (d) => y(d.name) + 0.5 * y.bandwidth()).text((d) => d.name);
+    propertyLabels
+      .attr("y", (d) => propertyScale(d.name) + 0.5 * propertyScale.bandwidth())
+      .text((d) => d.name);
 
-    keyLabels.exit().remove();
+    propertyLabels.exit().remove();
   }
 }
 

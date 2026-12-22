@@ -1,6 +1,7 @@
-// Manage the scene, overlay and shared-canvas render pass for a WebGL plot.
+// Draw one plot's Three.js scene on the shared canvas and size its SVG overlay.
 //
-// WebGLPlotBase schedules redraws after content changes and draws only during renderScene.
+// WebGLPlotBase owns the scene, camera and local controls. The context owns the
+// renderer. Each board render pass calls renderScene() in box order.
 
 import * as d3 from "d3v7";
 import * as THREE from "three";
@@ -10,13 +11,16 @@ import { Plot } from "./Plot.js";
 export class WebGLPlotBase extends Plot {
   constructor(options = {}) {
     super(options);
+
     this.scene = null;
     this.camera = null;
     this.cameraLight = null;
+
     this.controls = null;
     this._controlHandlers = null;
     this._activeController = false;
     this._lastSharedCamera = null;
+
     this.renderer = null;
     this.overlay = null;
     this.renderObserverId = null;
@@ -25,6 +29,7 @@ export class WebGLPlotBase extends Plot {
 
   createPlotArea() {
     this.addPlotAreaDiv();
+
     const container = d3.select(`#${this.id}`);
     this.overlay = container
       .append("svg")
@@ -40,35 +45,36 @@ export class WebGLPlotBase extends Plot {
     if (!this.overlay) {
       return;
     }
+
+    // The overlay extends into the side and bottom margins for axes and labels.
     this.overlay
       .style("top", `${this.plotAreaTop}px`)
       .style("left", `${this.plotAreaLeft - this.marginTotal.left}px`)
-      .attr(
-        "width",
-        this.plotAreaWidth + this.marginTotal.left + this.marginTotal.right
-      )
+      .attr("width", this.plotAreaWidth + this.marginTotal.left + this.marginTotal.right)
       .attr("height", this.plotAreaHeight + this.marginTotal.bottom);
   }
 
   initBindings() {
     super.initBindings();
     this.renderer = this.contextServices?.renderer ?? null;
-    const renderEvent = this.boardEvents?.webgl?.render ?? null;
 
+    // The board uses boxId to follow the drawing order when boxes are raised.
+    const renderEvent = this.boardEvents?.webgl?.render ?? null;
     if (renderEvent && this.renderObserverId === null) {
-      const subId = renderEvent.subscribeWithData?.({
+      const subscriptionId = renderEvent.subscribeWithData?.({
         observer: this.renderScene.bind(this),
         data: { boxId: this.boxId },
       });
-      if (subId != null) {
-        this.renderObserverId = subId;
-        this.subscriptions.push({ observable: renderEvent, id: subId });
+      if (subscriptionId != null) {
+        this.renderObserverId = subscriptionId;
+        this.subscriptions.push({ observable: renderEvent, id: subscriptionId });
       }
     }
 
     this.ensureScene();
     this.ensureCamera();
     this.ensureControls();
+
     if (this.itemId != null) {
       const filterId = this.layout.filterId ?? this.fetchData?.filterId ?? this.data?.filterId;
       this.bindHighlight({ filterId });
@@ -79,6 +85,7 @@ export class WebGLPlotBase extends Plot {
     if (this.scene) {
       return;
     }
+
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xe0e0e0);
     const ambient = new THREE.AmbientLight(0xffffff, 0.35);
@@ -91,6 +98,7 @@ export class WebGLPlotBase extends Plot {
       container.style("outline-width", "0px");
       return;
     }
+
     container
       .style("outline-style", "solid")
       .style("outline-color", "red")
@@ -99,6 +107,10 @@ export class WebGLPlotBase extends Plot {
       .raise();
   }
 
+  /**
+   * Both camera setup and controls read this view. A plot that needs data bounds
+   * to choose its projection can return null until updateContent() has those bounds.
+   */
   getCameraSpec(type = "perspective") {
     if (type === "ortho") {
       return {
@@ -111,6 +123,7 @@ export class WebGLPlotBase extends Plot {
         addLight: false,
       };
     }
+
     return {
       type: "perspective",
       fov: 60,
@@ -127,16 +140,19 @@ export class WebGLPlotBase extends Plot {
     if (this.camera) {
       return;
     }
+
     const spec = this.getCameraSpec();
-    // A mesh can only choose its projection after reading its surface bounds.
     if (!spec) {
       return;
     }
+
+    // resizeCamera() sets the final frustum or aspect ratio for this plot.
     if (spec.type === "ortho") {
       this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, spec.near, spec.far);
     } else {
       this.camera = new THREE.PerspectiveCamera(spec.fov, 1, spec.near, spec.far);
     }
+
     this.camera.position.fromArray(spec.position);
     if (spec.up) {
       this.camera.up.fromArray(spec.up);
@@ -159,16 +175,17 @@ export class WebGLPlotBase extends Plot {
       return;
     }
 
-    // The projection follows the full plot area in CSS pixels, even when clipped.
-    const width = Math.max(1e-6, this.plotAreaWidth);
-    const height = Math.max(1, this.plotAreaHeight);
+    // Use the full plot size even when clipped. Keep both dimensions positive
+    // while the plot is being laid out so the projection remains invertible.
+    const widthCss = Math.max(1e-6, this.plotAreaWidth);
+    const heightCss = Math.max(1, this.plotAreaHeight);
     if (camera.isOrthographicCamera) {
-      camera.left = -width / 2;
-      camera.right = width / 2;
-      camera.top = height / 2;
-      camera.bottom = -height / 2;
+      camera.left = -widthCss / 2;
+      camera.right = widthCss / 2;
+      camera.top = heightCss / 2;
+      camera.bottom = -heightCss / 2;
     } else {
-      camera.aspect = width / height;
+      camera.aspect = widthCss / heightCss;
     }
     camera.updateProjectionMatrix();
   }
@@ -177,28 +194,33 @@ export class WebGLPlotBase extends Plot {
     if (this.controls || !this.camera) {
       return;
     }
-    const dom = this.plotAreaSel.node();
-    if (!dom) {
+    const plotElement = this.plotAreaSel.node();
+    if (!plotElement) {
       return;
     }
 
     // Orbit gestures belong to this plot. Keep them from moving the enclosing board.
-    d3.select(dom)
-      .on("pointerdown.orbit wheel.orbit", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }, { passive: false })
+    d3.select(plotElement)
+      .on(
+        "pointerdown.orbit wheel.orbit",
+        (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        },
+        { passive: false }
+      )
       .on("pointermove.orbit pointerup.orbit pointercancel.orbit contextmenu.orbit", (event) => {
         event.stopPropagation();
       });
 
-    const controls = new OrbitControls(this.camera, dom);
+    const controls = new OrbitControls(this.camera, plotElement);
     this.controls = controls;
     controls.enableDamping = true;
     controls.target.fromArray(this.getCameraSpec().lookAt);
     this.configureControls(controls);
     controls.update();
 
+    // Every change event updates this plot. Only a local gesture publishes to the group.
     this._controlHandlers = {
       start: () => {
         this._activeController = true;
@@ -214,6 +236,7 @@ export class WebGLPlotBase extends Plot {
         this.requestRender();
       },
     };
+
     for (const [type, handler] of Object.entries(this._controlHandlers)) {
       controls.addEventListener(type, handler);
     }
@@ -228,6 +251,7 @@ export class WebGLPlotBase extends Plot {
     if (!this.layout.cameraSync || !group?.sharedCamera) {
       return;
     }
+
     group.sharedCamera = {
       position: this.camera.position.clone(),
       rotation: this.camera.rotation.clone(),
@@ -242,19 +266,21 @@ export class WebGLPlotBase extends Plot {
     if (!this.layout.cameraSync || this._activeController) {
       return;
     }
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared?.position || shared === this._lastSharedCamera) {
+
+    const snapshot = this.plotGroupState?.sharedCamera;
+    if (!snapshot?.position || snapshot === this._lastSharedCamera) {
       return;
     }
 
-    // Copy the view once per snapshot. A controls.update() here could apply local
-    // damping again and publish a second change while rendering the first one.
-    this._lastSharedCamera = shared;
-    this.camera.position.copy(shared.position);
-    this.camera.rotation.copy(shared.rotation);
-    this.camera.up.copy(shared.up);
-    this.camera.zoom = shared.zoom;
-    this.controls?.target.copy(shared.target);
+    // Copy the view once per snapshot. Calling controls.update() here could apply
+    // local damping and fire another change event during the render pass.
+    this._lastSharedCamera = snapshot;
+    this.camera.position.copy(snapshot.position);
+    this.camera.rotation.copy(snapshot.rotation);
+    this.camera.up.copy(snapshot.up);
+    this.camera.zoom = snapshot.zoom;
+    this.controls?.target.copy(snapshot.target);
+
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     this.onControlsChange();
@@ -266,6 +292,7 @@ export class WebGLPlotBase extends Plot {
     }
   }
 
+  /** A mesh can change projection while keeping its scene and render subscription. */
   releaseCamera() {
     if (this._controlHandlers) {
       for (const [type, handler] of Object.entries(this._controlHandlers)) {
@@ -274,10 +301,12 @@ export class WebGLPlotBase extends Plot {
       d3.select(this.controls.domElement).on(".orbit", null);
       this._controlHandlers = null;
     }
+
     this._lastSharedCamera = null;
     this._activeController = false;
     this.controls?.dispose();
     this.controls = null;
+
     this.camera?.removeFromParent();
     this.camera = null;
     this.cameraLight = null;
@@ -286,6 +315,7 @@ export class WebGLPlotBase extends Plot {
   remove() {
     super.remove();
     this.renderObserverId = null;
+
     this.clearStencilRects();
     this.releaseCamera();
     this.overlay?.remove();
@@ -306,12 +336,13 @@ export class WebGLPlotBase extends Plot {
       return;
     }
 
-    const plot = plotArea.node().getBoundingClientRect();
-    const canvas = renderer.domElement.getBoundingClientRect();
-    let left = Math.max(plot.left, canvas.left);
-    let right = Math.min(plot.right, canvas.right);
-    let top = Math.max(plot.top, canvas.top);
-    let bottom = Math.min(plot.bottom, canvas.bottom);
+    // DOM rectangles use CSS pixels measured from the top left of the browser viewport.
+    const plotRect = plotArea.node().getBoundingClientRect();
+    const canvasRect = renderer.domElement.getBoundingClientRect();
+    let visibleLeft = Math.max(plotRect.left, canvasRect.left);
+    let visibleRight = Math.min(plotRect.right, canvasRect.right);
+    let visibleTop = Math.max(plotRect.top, canvasRect.top);
+    let visibleBottom = Math.min(plotRect.bottom, canvasRect.bottom);
 
     // The shared canvas sits outside the board and its scrollable groups.
     // Reproduce their overflow clipping in the scissor rectangle.
@@ -325,21 +356,34 @@ export class WebGLPlotBase extends Plot {
         continue;
       }
       const bounds = ancestor.getBoundingClientRect();
-      left = Math.max(left, bounds.left);
-      right = Math.min(right, bounds.right);
-      top = Math.max(top, bounds.top);
-      bottom = Math.min(bottom, bounds.bottom);
+      visibleLeft = Math.max(visibleLeft, bounds.left);
+      visibleRight = Math.min(visibleRight, bounds.right);
+      visibleTop = Math.max(visibleTop, bounds.top);
+      visibleBottom = Math.min(visibleBottom, bounds.bottom);
     }
-    if (right <= left || bottom <= top) {
+    if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) {
       return;
     }
 
-    // The viewport keeps the full projection as a plot scrolls out of view.
-    // Three.js converts both rectangles from bottom-left CSS pixels to device pixels.
-    this.refreshStencilRects(plot);
+    this.refreshStencilRects(plotRect);
     renderer.setScissorTest(true);
-    renderer.setViewport(plot.left - canvas.left, canvas.bottom - plot.bottom, plot.width, plot.height);
-    renderer.setScissor(left - canvas.left, canvas.bottom - bottom, right - left, bottom - top);
+
+    // Three.js takes CSS pixels from the canvas's bottom left and applies the
+    // device pixel ratio. Keep the full viewport so scrolling preserves scale.
+    renderer.setViewport(
+      plotRect.left - canvasRect.left,
+      canvasRect.bottom - plotRect.bottom,
+      plotRect.width,
+      plotRect.height
+    );
+
+    // The scissor limits both clearing and drawing to the visible part of the plot.
+    renderer.setScissor(
+      visibleLeft - canvasRect.left,
+      canvasRect.bottom - visibleBottom,
+      visibleRight - visibleLeft,
+      visibleBottom - visibleTop
+    );
     renderer.clear(true, true, true);
     renderer.render(this.scene, this.camera);
   }
@@ -347,7 +391,9 @@ export class WebGLPlotBase extends Plot {
   clearStencilRects() {
     this.stencilRects.forEach((uuid) => {
       const oldRect = this.scene.getObjectByProperty("uuid", uuid);
-      if (!oldRect) return;
+      if (!oldRect) {
+        return;
+      }
       oldRect.geometry?.dispose?.();
       oldRect.material?.dispose?.();
       this.scene.remove(oldRect);
@@ -360,6 +406,7 @@ export class WebGLPlotBase extends Plot {
     if (this.layout?.useStencil === false) {
       return;
     }
+
     const overlaps = this.getOverlappingBoxesInClipSpace(plotRect);
     if (!overlaps.length) {
       return;
@@ -368,14 +415,15 @@ export class WebGLPlotBase extends Plot {
     // The scissored clear resets stencil to zero. Only nearer boxes need a mask.
     // Unproject their corners using the latest controls position before the draw.
     this.camera.updateMatrixWorld();
-    overlaps.forEach((d) => {
+    overlaps.forEach((rect) => {
+      // In the [-1, 1] range, 0.02 extends the mask by 1% of the plot dimension.
       const margin = { left: 0.0, right: 0.02, top: 0.0, bottom: 0.02 };
       this.addStencilRect(
         {
-          left: d.left - margin.left,
-          right: d.right + margin.right,
-          top: d.top + margin.top,
-          bottom: d.bottom - margin.bottom,
+          left: rect.left - margin.left,
+          right: rect.right + margin.right,
+          top: rect.top + margin.top,
+          bottom: rect.bottom - margin.bottom,
         },
         1,
         !!this.layout?.showStencilRects
@@ -384,42 +432,38 @@ export class WebGLPlotBase extends Plot {
   }
 
   addStencilRect(rectClip, ref, colorWrite) {
-    const geom = new THREE.BufferGeometry();
-    const vertsClip = [
+    const geometry = new THREE.BufferGeometry();
+
+    // The mask only writes to the stencil by default. All four corners can
+    // share a normalised depth of 0.5 because depth testing is disabled.
+    const cornersNdc = [
       new THREE.Vector3(rectClip.left, rectClip.top, 0.5),
       new THREE.Vector3(rectClip.right, rectClip.top, 0.5),
       new THREE.Vector3(rectClip.right, rectClip.bottom, 0.5),
       new THREE.Vector3(rectClip.left, rectClip.bottom, 0.5),
     ];
-    const vertsWorld = vertsClip.map((v) => v.unproject(this.camera));
+    const worldCorners = cornersNdc.map((corner) => corner.unproject(this.camera));
     const vertices = new Float32Array([
-      vertsWorld[0].x,
-      vertsWorld[0].y,
-      vertsWorld[0].z,
-      vertsWorld[1].x,
-      vertsWorld[1].y,
-      vertsWorld[1].z,
-      vertsWorld[2].x,
-      vertsWorld[2].y,
-      vertsWorld[2].z,
-      vertsWorld[3].x,
-      vertsWorld[3].y,
-      vertsWorld[3].z,
+      worldCorners[0].x, worldCorners[0].y, worldCorners[0].z,
+      worldCorners[1].x, worldCorners[1].y, worldCorners[1].z,
+      worldCorners[2].x, worldCorners[2].y, worldCorners[2].z,
+      worldCorners[3].x, worldCorners[3].y, worldCorners[3].z,
     ]);
     const indices = new Uint32Array([0, 2, 1, 0, 3, 2]);
-    geom.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
-    geom.setIndex(new THREE.BufferAttribute(indices, 1));
+    geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
 
-    const mat = new THREE.MeshBasicMaterial({ color: "red", wireframe: false });
-    mat.colorWrite = colorWrite;
-    mat.depthWrite = false;
-    mat.depthTest = false;
-    mat.stencilWrite = true;
-    mat.stencilRef = ref;
-    mat.stencilFunc = THREE.AlwaysStencilFunc;
-    mat.stencilZPass = THREE.ReplaceStencilOp;
+    const material = new THREE.MeshBasicMaterial({ color: "red", wireframe: false });
+    material.colorWrite = colorWrite;
+    material.depthWrite = false;
+    material.depthTest = false;
+    material.stencilWrite = true;
+    material.stencilRef = ref;
+    material.stencilFunc = THREE.AlwaysStencilFunc;
+    material.stencilZPass = THREE.ReplaceStencilOp;
 
-    const mesh = new THREE.Mesh(geom, mat);
+    // Draw the mask before plot materials test the stencil.
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = -1;
     this.stencilRects.push(mesh.uuid);
     this.scene.add(mesh);
@@ -427,51 +471,49 @@ export class WebGLPlotBase extends Plot {
 
   getOverlappingBoxesInClipSpace(currentRect) {
     const currentBoxId = this.boxId;
-    const parts = (currentBoxId || "").split("-");
+    const idParts = (currentBoxId || "").split("-");
     const allBoxNodes = d3.select(`#${this.boardId}`).selectAll(".board-box").nodes();
     const allBoxIds = allBoxNodes.map((box) => box.id);
 
-    const ancestors = new Set();
-    for (let i = parts.length; i > 1; i -= 2) {
-      ancestors.add(parts.slice(0, i).join("-"));
+    // Each level adds "-box-<number>" to the parent ID. Collect the current
+    // box and its ancestors so the containing boxes never mask their own plot.
+    const pathIds = new Set();
+    for (let length = idParts.length; length > 1; length -= 2) {
+      pathIds.add(idParts.slice(0, length).join("-"));
     }
 
-    const possibleOverlappingBoxesSet = new Set();
-    for (let i = parts.length; i > 1; i -= 2) {
-      const parentPrefix = parts.slice(0, i - 2).join("-");
+    const siblingIds = new Set();
+    for (let length = idParts.length; length > 1; length -= 2) {
+      const parentPrefix = idParts.slice(0, length - 2).join("-");
       const siblings = allBoxIds.filter(
         (id) =>
           id.startsWith(parentPrefix) &&
-          id.split("-").length === i &&
-          !ancestors.has(id)
+          id.split("-").length === length &&
+          !pathIds.has(id)
       );
-      siblings.forEach((sibling) => possibleOverlappingBoxesSet.add(sibling));
+      siblings.forEach((id) => siblingIds.add(id));
     }
-    const possibleOverlappingBoxes = Array.from(possibleOverlappingBoxesSet);
-    possibleOverlappingBoxes.push(currentBoxId);
 
-    const possibleOverlappingBoxNodes = allBoxNodes.filter((node) =>
-      possibleOverlappingBoxes.includes(node.id)
-    );
-    const currentBoxNodeIndex = possibleOverlappingBoxNodes.findIndex(
-      (node) => node.id === currentBoxId
-    );
-    const nearerBoxNodes = possibleOverlappingBoxNodes.filter(
-      (_, index) => currentBoxNodeIndex < index
-    );
-    const nearerBoxRects = nearerBoxNodes.map((node) =>
-      node.getBoundingClientRect()
-    );
-    const nearerBoxesClipSpace = nearerBoxRects.map((d) => {
-      const left = (d.left - currentRect.left) / currentRect.width * 2 - 1;
-      const right = (d.right - currentRect.left) / currentRect.width * 2 - 1;
+    // Preserve DOM order. Only boxes drawn after this plot can cover it.
+    const candidateIds = Array.from(siblingIds);
+    candidateIds.push(currentBoxId);
+    const candidates = allBoxNodes.filter((node) => candidateIds.includes(node.id));
+    const currentIndex = candidates.findIndex((node) => node.id === currentBoxId);
+    const foregroundBoxes = candidates.filter((_, index) => currentIndex < index);
+    const foregroundRects = foregroundBoxes.map((node) => node.getBoundingClientRect());
+
+    // Map CSS pixels to normalised device coordinates in the full plot.
+    // DOM y increases downwards, so measure y from the plot's bottom edge.
+    const clipRects = foregroundRects.map((rect) => {
+      const left = (rect.left - currentRect.left) / currentRect.width * 2 - 1;
+      const right = (rect.right - currentRect.left) / currentRect.width * 2 - 1;
       const top =
-        (currentRect.top + currentRect.height - d.top) / currentRect.height * 2 - 1;
+        (currentRect.top + currentRect.height - rect.top) / currentRect.height * 2 - 1;
       const bottom =
-        (currentRect.top + currentRect.height - d.bottom) / currentRect.height * 2 - 1;
+        (currentRect.top + currentRect.height - rect.bottom) / currentRect.height * 2 - 1;
       const overlap = left < 1 && right > -1 && bottom < 1 && top > -1;
       return { left, right, top, bottom, overlap };
     });
-    return nearerBoxesClipSpace.filter((d) => d.overlap === true);
+    return clipRects.filter((rect) => rect.overlap === true);
   }
 }

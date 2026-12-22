@@ -90,6 +90,33 @@ test("CSV and time-snapshot transforms retain field choices and metadata", async
   assert.equal(snapshot.series[1].cKey, "Laminar");
 });
 
+test("empty tables and multiple timesteps preserve the source item's metadata", () => {
+  const itemIds = ["empty", 0, "last"];
+  const config = {
+    itemLabels: ["Missing", "Reference", "Revised"],
+    cPropertyValues: ["unused", 0, "B"],
+  };
+  const tables = [
+    [],
+    [{ y: 1, "10": 5, "2": 3 }],
+    [{ y: 6, "2": 9 }],
+  ];
+  const snapshots = getDataFilterFunc("lineSeriesFromTimeSnapshotCsv");
+  const { series } = snapshots(tables, itemIds, config);
+
+  assert.deepEqual(series, [
+    { itemId: 0, label: "Reference | iStep=2", cKey: 0, data: [{ x: 3, y: 1 }] },
+    { itemId: 0, label: "Reference | iStep=10", cKey: 0, data: [{ x: 5, y: 1 }] },
+    { itemId: "last", label: "Revised | iStep=2", cKey: "B", data: [{ x: 9, y: 6 }] },
+  ]);
+
+  const fromCsv = getDataFilterFunc("lineSeriesFromCsv");
+  const csv = fromCsv([[], "x,y\n3,1"], itemIds, config);
+  assert.deepEqual(csv.series, [
+    { itemId: 0, label: "Reference", cKey: 0, data: [{ x: 3, y: 1 }] },
+  ]);
+});
+
 test("one CSV URL provides one series, including text preprocessing options", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response("# note\nx y\n3  4"));
   const result = await fetchPlotData({

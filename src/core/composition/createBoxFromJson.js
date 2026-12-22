@@ -9,6 +9,9 @@ import { loadPlotInputs } from "./plotInputs.js";
 export function createBoxFromJson(boxJson) {
   const position = boxJson.position ?? { x: 0, y: 0, width: 250, height: 250 };
   const options = boxJson.options ?? {};
+
+  // A plain container can still have children. Validate a group's controller
+  // here even though the group will create its viewers later.
   const description = boxJson.component;
   let component = null;
   if (description != null) {
@@ -16,7 +19,8 @@ export function createBoxFromJson(boxJson) {
     if (!Component) {
       throw new TypeError(`Unknown plot type "${description.type}"`);
     }
-    const { layout, data, fetchData, type, ctrl, itemId } = loadPlotInputs(description);
+    const inputs = loadPlotInputs(description);
+    const { layout, data, fetchData, type, ctrl, itemId } = inputs;
     if (ctrl && !getComponentFromType(ctrl.type)) {
       throw new TypeError(`Unknown controller plot type "${ctrl.type}"`);
     }
@@ -25,7 +29,8 @@ export function createBoxFromJson(boxJson) {
 
   const box = new Box({ ...position, ...options, component });
   for (const child of boxJson.boxes ?? []) {
-    box.addBox(createBoxFromJson(child));
+    const childBox = createBoxFromJson(child);
+    box.addBox(childBox);
   }
   return box;
 }

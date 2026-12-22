@@ -6,6 +6,35 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openBoard } from "./fixtures.mjs";
 
+test("a derived store replaces only the matching item before notifying readers", async (t) => {
+  const page = await openBoard(t);
+  const result = await page.evaluate(() => {
+    const { events, state } = window.testContext.sharedState;
+    const name = "profiles";
+    const save = events.derivedData.save;
+    save.state = { name, itemId: 0, data: [1] };
+    const store = state.derivedData.find((entry) => entry.name === name);
+    const first = store.data[0];
+    const changes = [];
+    store.newData.subscribe(() => {
+      changes.push(store.data.map((row) => [row.itemId, row.data[0]]));
+    });
+
+    save.state = { name, itemId: "0", data: [2] };
+    save.state = { name, itemId: 0, data: [3] };
+    return { changes, sameRow: first === store.data[0], pending: store.newData.state };
+  });
+
+  assert.deepEqual(result, {
+    changes: [
+      [[0, 1], ["0", 2]],
+      [[0, 3], ["0", 2]],
+    ],
+    sameRow: true,
+    pending: false,
+  });
+});
+
 test("a derived line switches stores and dimension roles independently of its cuts", async (t) => {
   const page = await openBoard(t);
   const fixture = await page.evaluateHandle(() => {

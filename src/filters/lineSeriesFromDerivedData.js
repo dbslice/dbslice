@@ -1,32 +1,34 @@
-function lineSeriesFromDerivedData( derivedData, dummyItems, config ) {
+// Build line series from a derived store, where each row carries its own item ID.
+//
+// lineSeriesFromDerivedData preserves the stored data by default. For a single
+// continuous profile, joinSegments sorts distinct points by their profile coordinate.
 
-    const series = [];
+function lineSeriesFromDerivedData(derivedData, _itemsOnPlot, config) {
+  const series = [];
 
-    derivedData.forEach( derivedDataEntry => { 
+  derivedData.forEach((entry) => {
+    const itemId = entry.itemId;
+    const data = entry.data;
+    if (!config.joinSegments) {
+      series.push({ label: itemId, data, itemId });
+      return;
+    }
 
-        const itemId = derivedDataEntry.itemId;
-        const data = derivedDataEntry.data;
+    // Adjacent segments share endpoints. Use both coordinates so samples with
+    // the same profile coordinate but different field values remain distinct.
+    const endpoints = new Set();
+    data.forEach((segment) => {
+      endpoints.add(`${segment[0][0]},${segment[0][1]}`);
+      endpoints.add(`${segment[1][0]},${segment[1][1]}`);
+    });
 
-        let seriesNow;
-        if (config.joinSegments) {
-            const pointSet = new Set();
-            data.forEach( d => {
-                pointSet.add(`${d[0][0]},${d[0][1]}`);
-                pointSet.add(`${d[1][0]},${d[1][1]}`);
-            });
-            const uniquePoints = Array.from(pointSet).map( d => d.split(",").map(Number) );
-            const line = uniquePoints.map( d => ({x: d[0], y: d[1] }));
-            line.sort( (a,b) => a.x - b.x );
-            seriesNow = { label : itemId , data : line, itemId };
-        } else {
-            seriesNow = { label : itemId , data , itemId };
-        }
+    const points = Array.from(endpoints).map((key) => key.split(",").map(Number));
+    const line = points.map((point) => ({ x: point[0], y: point[1] }));
+    line.sort((a, b) => a.x - b.x);
+    series.push({ label: itemId, data: line, itemId });
+  });
 
-        series.push( seriesNow ) 
-    
-    } );
-    
-    return { series : series };
+  return { series };
 }
 
 export { lineSeriesFromDerivedData };

@@ -12,13 +12,15 @@ function createGuide(type) {
   // Transform a unit circle or a unit segment along +Y without replacing GPU buffers.
   const positions = [];
   if (type === "r") {
-    for (let i = 0; i <= 256; i++) {
-      const angle = 2 * Math.PI * i / 256;
+    const segments = 256;
+    for (let i = 0; i <= segments; i++) {
+      const angle = 2 * Math.PI * i / segments;
       positions.push(0, Math.cos(angle), Math.sin(angle));
     }
   } else {
     positions.push(0, 0, 0, 0, 1, 0);
   }
+
   const geometry = new LineGeometry().setPositions(positions);
   const material = new LineMaterial({
     color: 0x42d4f5,
@@ -38,8 +40,9 @@ export function previewMeshCut(plot, cut) {
   if (!plot.bounds || !plot.scene || !Number.isFinite(cut.value)) {
     return;
   }
+
   const { camera, bounds } = plot;
-  const x = (bounds.min.x + bounds.max.x) / 2;
+  const planeX = (bounds.min.x + bounds.max.x) / 2;
   let { min, max } = bounds;
   if (plot.twoD) {
     // With +Z up and an orthographic view along -X, Y and Z are depth independent.
@@ -54,22 +57,25 @@ export function previewMeshCut(plot, cut) {
   }
   const { guide, value } = cut;
   guide.material.resolution.set(plot.plotAreaWidth, plot.plotAreaHeight);
+
   if (cut.type === "x") {
-    guide.position.set(x, value, min.z);
+    guide.position.set(planeX, value, min.z);
     guide.rotation.x = Math.PI / 2;
     guide.scale.y = max.z - min.z;
   } else if (cut.type === "y") {
-    guide.position.set(x, min.y, value);
+    guide.position.set(planeX, min.y, value);
     guide.scale.y = max.y - min.y;
   } else if (cut.type === "r") {
-    guide.position.set(x, 0, 0);
+    guide.position.set(planeX, 0, 0);
     guide.scale.set(1, value, value);
   } else if (cut.type === "theta") {
-    guide.position.set(x, 0, 0);
+    guide.position.set(planeX, 0, 0);
     guide.rotation.x = value;
-    const y = Math.max(Math.abs(min.y), Math.abs(max.y));
-    const z = Math.max(Math.abs(min.z), Math.abs(max.z));
-    guide.scale.y = Math.hypot(y, z);
+
+    // The distance to the farthest corner bounds the visible length of the ray.
+    const maxAbsY = Math.max(Math.abs(min.y), Math.abs(max.y));
+    const maxAbsZ = Math.max(Math.abs(min.z), Math.abs(max.z));
+    guide.scale.y = Math.hypot(maxAbsY, maxAbsZ);
   }
 }
 
@@ -82,11 +88,14 @@ export function clearMeshCutGuide(plot, cut) {
   }
 }
 
-function pointerPosition(area, event) {
+function pointerInNdc(area, event) {
   const rect = area.getBoundingClientRect();
   if (!rect.width || !rect.height) {
     return null;
   }
+
+  // CSS pixels start at the top left. Normalised device coordinates run from
+  // -1 to +1, with Y increasing upwards and the near plane at Z = -1.
   const x = 2 * (event.clientX - rect.left) / rect.width - 1;
   const y = 1 - 2 * (event.clientY - rect.top) / rect.height;
   return new THREE.Vector3(x, y, -1);
@@ -98,25 +107,28 @@ function pickCut(plot, pointer) {
   picker.params.Line2 = { threshold: 12 };
   plot.camera.updateMatrixWorld();
   picker.setFromCamera(pointer, plot.camera);
-  let nearest;
-  let distance = Infinity;
+
+  let nearestCut;
+  let nearestDistancePx = Infinity;
   for (const cut of plot.cuts) {
     const line = plot.cutLineMeshes.get(cut.dimensionName);
     if (!line?.visible) {
       continue;
     }
+
+    // Compare hits in CSS pixels so a wide plot gives both axes equal weight.
     for (const hit of picker.intersectObject(line, false)) {
       const point = hit.pointOnLine.project(plot.camera);
       const dx = (point.x - pointer.x) * plot.plotAreaWidth / 2;
       const dy = (point.y - pointer.y) * plot.plotAreaHeight / 2;
-      const separation = Math.hypot(dx, dy);
-      if (separation < distance) {
-        distance = separation;
-        nearest = cut;
+      const distancePx = Math.hypot(dx, dy);
+      if (distancePx < nearestDistancePx) {
+        nearestDistancePx = distancePx;
+        nearestCut = cut;
       }
     }
   }
-  return nearest;
+  return nearestCut;
 }
 
 export function bindMeshCutDrag(plot) {
@@ -138,11 +150,13 @@ export function bindMeshCutDrag(plot) {
     if (drag || pan || !plot.twoD || !plot.bounds) {
       return;
     }
-    const pointer = pointerPosition(area, event);
+
+    const pointer = pointerInNdc(area, event);
     const cut = pointer && pickCut(plot, pointer);
     if (!cut) {
       return;
     }
+
     // Claim only this pointer before OrbitControls sees the press.
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -155,10 +169,12 @@ export function bindMeshCutDrag(plot) {
     if (drag?.pointerId !== event.pointerId || !plot.twoD || !plot.bounds) {
       return;
     }
-    const pointer = pointerPosition(area, event);
+
+    const pointer = pointerInNdc(area, event);
     if (!pointer) {
       return;
     }
+
     const { y, z } = pointer.unproject(plot.camera);
     const type = drag.cut.type;
     if (type === "x") {
@@ -175,6 +191,7 @@ export function bindMeshCutDrag(plot) {
 
   function end(event) {
     if (drag && drag.pointerId === event.pointerId) {
+      // A release can also trigger lostpointercapture. Commit the last value once.
       const finished = drag;
       drag = null;
       publish(finished, false);
@@ -191,6 +208,7 @@ export function bindMeshCutDrag(plot) {
   for (const [type, listener] of Object.entries(listeners)) {
     area.addEventListener(type, listener, true);
   }
+
   return () => {
     for (const [type, listener] of Object.entries(listeners)) {
       area.removeEventListener(type, listener, true);

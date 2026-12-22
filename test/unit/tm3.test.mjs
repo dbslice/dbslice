@@ -30,6 +30,29 @@ test("raw TM3 fields keep their units even when all samples fall inside [0, 1]",
   assert.equal(values.buffer, mesh.data);
 });
 
+test("the default mesh cut weights surfaces equally and respects an explicit zero", () => {
+  const mesh = new TriMesh3D();
+  // The horizontal cut coordinate is world Y. The triangle has mean 2 and the
+  // square has mean 8. Pooling their vertices would instead give 38 / 7.
+  const triangle = {
+    nVerts: 3,
+    vertices: Float32Array.of(0, 1, 0, 0, 2, 1, 0, 3, 0),
+    indices: Uint32Array.of(0, 1, 2),
+  };
+  const square = {
+    nVerts: 4,
+    vertices: Float32Array.of(1, 7, 0, 1, 9, 0, 1, 9, 2, 1, 7, 2),
+    indices: Uint32Array.of(0, 1, 2, 0, 2, 3),
+  };
+
+  const automatic = { type: "x" };
+  const explicit = { type: "x", value: 0 };
+  mesh.prepareCut(automatic, [triangle, square]);
+  mesh.prepareCut(explicit, [triangle, square]);
+  assert.equal(automatic.value, 5);
+  assert.equal(explicit.value, 0);
+});
+
 test("TM3 rejects omitted initial geometry and incomplete value blocks", () => {
   const mesh = loadMesh("test/data/item_00/f_plane_xmid.tm3");
   const original = mesh.data;

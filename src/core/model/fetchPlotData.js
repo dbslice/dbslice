@@ -27,30 +27,31 @@ async function readData(url, { csv, text, buffer, signal }) {
 
 function resolveDimensionUrl(settings, dimensions) {
   let url = settings.urlTemplate;
-  for (const [i, name] of settings.dimensionNames.entries()) {
+  for (const [dimensionIndex, name] of settings.dimensionNames.entries()) {
     const dimension = dimensions?.find((entry) => entry.name === name);
     const value = dimension?.state.value;
     if (value == null) {
       return undefined;
     }
 
-    const offset = settings.offsets?.[i] ?? 0;
-    const multiplier = settings.multipliers?.[i] ?? 1;
-    const step = settings.steps?.[i] ?? 1;
-    const min = settings.min?.[i];
-    const max = settings.max?.[i];
+    const offset = settings.offsets?.[dimensionIndex] ?? 0;
+    const multiplier = settings.multipliers?.[dimensionIndex] ?? 1;
+    const step = settings.steps?.[dimensionIndex] ?? 1;
+    const min = settings.min?.[dimensionIndex];
+    const max = settings.max?.[dimensionIndex];
 
-    let index = (value + offset) * multiplier;
-    if (settings.snaps?.[i] && step) {
-      index = Math.round(index / step) * step;
+    // Apply the offset in dimension units. Snapping and bounds use file indices.
+    let fileIndex = (value + offset) * multiplier;
+    if (settings.snaps?.[dimensionIndex] && step) {
+      fileIndex = Math.round(fileIndex / step) * step;
     }
     if (min != null) {
-      index = Math.max(index, min);
+      fileIndex = Math.max(fileIndex, min);
     }
     if (max != null) {
-      index = Math.min(index, max);
+      fileIndex = Math.min(fileIndex, max);
     }
-    url = url.replace(`\${indx${i}}`, parseInt(index));
+    url = url.replace(`\${indx${dimensionIndex}}`, parseInt(fileIndex));
   }
   return url;
 }
@@ -72,7 +73,7 @@ async function fetchPlotData(fetchData, derivedData, dimensions, requestState = 
       return null;
     }
 
-    // Selection and label arrays can change together while the requests are pending.
+    // Snapshot the same prefix of IDs, labels and colour keys before starting any reads.
     const limit = Math.max(0, fetchData.maxItems ?? fetchData.itemIds.length);
     itemsOnPlot = fetchData.itemIds.slice(0, limit);
     if (config) {
@@ -85,12 +86,13 @@ async function fetchPlotData(fetchData, derivedData, dimensions, requestState = 
       }
     }
 
-    const urls = itemsOnPlot.map((id) => fetchData.urlTemplate.replace("${itemId}", id));
+    const urls = itemsOnPlot.map((itemId) => fetchData.urlTemplate.replace("${itemId}", itemId));
     if (urlOnly) {
       payload = urls.length === 1
         ? { url: urls[0], itemId: itemsOnPlot[0] }
         : { urls, itemIds: itemsOnPlot.slice() };
     } else {
+      // Promise.all keeps each response at the position of its source item.
       payload = await Promise.all(urls.map((url) => readData(url, fetchData)));
     }
   } else if (fetchData.derivedDataName !== undefined) {
@@ -124,6 +126,7 @@ async function fetchPlotData(fetchData, derivedData, dimensions, requestState = 
     result = await transform(payload, { itemsOnPlot, config });
   }
 
+  // Only a usable result can suppress another request for the same dimension URL.
   if (dimensionUrl !== undefined && result != null && !result.__noUpdate) {
     requestState.lastUrl = dimensionUrl;
   }

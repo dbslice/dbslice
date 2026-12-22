@@ -1,10 +1,12 @@
 // Display item profiles and group statistics on shared SVG axes.
 //
-// LineSeries links hovering to other plots and supports zooming either axis independently.
+// LineSeries draws individual profiles or a mean and sample deviation for each
+// colour group. Each axis can zoom independently of the other.
+
 import { bindLineCuts } from "./bindLineCuts.js";
 import { initLineSelection } from "./ItemSelection.js";
-import * as d3 from 'd3v7';
-import { SvgPlotBase } from './SvgPlotBase.js';
+import * as d3 from "d3v7";
+import { SvgPlotBase } from "./SvgPlotBase.js";
 
 class LineSeries extends SvgPlotBase {
   static componentType = "LineSeries";
@@ -14,8 +16,10 @@ class LineSeries extends SvgPlotBase {
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
+
     this.cutDefaultColor = this.layout.cutLineColor || "#d0d5db";
     this.cuts = [];
+
     // A wheel gesture may span several updates. Keep its dispatcher and refresh
     // its listeners when the scales or plot geometry change.
     this.zoom = {
@@ -40,6 +44,7 @@ class LineSeries extends SvgPlotBase {
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
     const hasPoints = this.data?.series?.some((series) => series.data?.length);
+
     if (width <= 0 || height <= 0 || !hasPoints) {
       this.releaseZoom();
       plotArea.selectAll("*").remove();
@@ -52,20 +57,10 @@ class LineSeries extends SvgPlotBase {
 
     const lineWidth = layout.lineWidth || 2.5;
     const panZoomEnabled = layout.panZoom !== false;
-    const cutDefaultColor = layout.cutLineColor || "#d0d5db";
-    this.cutDefaultColor = cutDefaultColor;
+    this.cutDefaultColor = layout.cutLineColor || "#d0d5db";
     const margin = layout.margin;
     const enableTips = layout.enableTips !== false;
-
-    const colour = layout.colourMap === undefined ? d3.scaleOrdinal(d3.schemeTableau10) : d3.scaleOrdinal(layout.colourMap);
-    if (layout.cSet !== undefined) {
-      if (Array.isArray(layout.cSet)) {
-        colour.domain(layout.cSet);
-      } else if (this.highlightFilter) {
-        colour.domain(this.highlightFilter.categoricalUniqueValues[layout.cSet]);
-      }
-    }
-
+    const colours = lineColours(layout, this.highlightFilter);
     const clipId = `${this.id}-clip`;
 
     this.setRanges();
@@ -77,46 +72,40 @@ class LineSeries extends SvgPlotBase {
       bindLineCuts(this, this.xDataRange, this.yDataRange);
     }
 
-    let line;
-    if (!layout.segmentedLine) {
-      line = d3.line()
-        .x(d => xScale(d.x))
-        .y(d => yScale(d.y));
-    } else {
-      function segLine(lineSegs) {
-        const l = d3.line()
-          .x(d => xScale(d.x))
-          .y(d => yScale(d.y));
-        let path = "";
-        lineSegs.forEach(d => {
-          const seg = [{ x: d[0][0], y: d[0][1] }, { x: d[1][0], y: d[1][1] }];
-          path += l(seg);
-        });
-        return path;
-      }
-      line = segLine;
+    const profilePath = d3.line()
+      .x((point) => xScale(point.x))
+      .y((point) => yScale(point.y));
+
+    // A mesh cut supplies independent endpoint pairs. Each pair starts a new SVG subpath.
+    function segmentPaths(segments) {
+      let path = "";
+      segments.forEach((segment) => {
+        const start = { x: segment[0][0], y: segment[0][1] };
+        const end = { x: segment[1][0], y: segment[1][1] };
+        path += profilePath([start, end]);
+      });
+      return path;
     }
+
+    const line = layout.segmentedLine ? segmentPaths : profilePath;
     this.line = line;
 
-    const clipRect = plotArea.select(".clip-rect");
+    let clipRect = plotArea.select(".clip-rect");
     if (clipRect.empty()) {
-      plotArea.append("defs").append("clipPath")
+      clipRect = plotArea.append("defs")
+        .append("clipPath")
         .attr("id", clipId)
         .append("rect")
         .attr("class", "clip-rect")
-        .style("position", "absolute")
-        .attr("width", width)
-        .attr("height", height)
-        .style("left", `${this.plotAreaLeft}px`)
-        .style("top", `${this.plotAreaTop}px`);
-    } else {
-      clipRect.attr("width", width)
-        .attr("height", height)
-        .style("left", `${this.plotAreaLeft}px`)
-        .style("top", `${this.plotAreaTop}px`);
+        .style("position", "absolute");
     }
+    clipRect
+      .attr("width", width)
+      .attr("height", height)
+      .style("left", `${this.plotAreaLeft}px`)
+      .style("top", `${this.plotAreaTop}px`);
 
-    let focus = plotArea.select(".focus");
+    const focus = plotArea.select(".focus");
     if (focus.empty()) {
       plotArea.append("circle")
         .attr("class", "focus")
@@ -125,7 +114,8 @@ class LineSeries extends SvgPlotBase {
     }
 
     if (!layout.xAxisMean && !layout.yAxisMean) {
-      const allSeries = plotArea.selectAll(".plot-series").data(this.data.series, k => k.itemId);
+      const allSeries = plotArea.selectAll(".plot-series")
+        .data(this.data.series, (series) => series.itemId);
 
       const entered = allSeries.enter()
         .append("g")
@@ -139,117 +129,88 @@ class LineSeries extends SvgPlotBase {
 
       entered.merge(allSeries)
         .order()
-        .attr("series-name", d => d.label)
+        .attr("series-name", (series) => series.label)
         .select("path.line")
-        .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
+        .style("stroke", colours.series)
         .style("stroke-width", `${lineWidth}px`)
-        .attr("d", d => line(d.data));
+        .attr("d", (series) => line(series.data));
 
       allSeries.exit().remove();
     }
 
-    let area;
-    let areaData = [];
+    const bands = [];
+    let bandPath;
     if (layout.xAxisMean) {
-      area = d3.area()
-        .y(d => yScale(d.y))
-        .x0(d => xScale(d.x0))
-        .x1(d => xScale(d.x1));
-      const grouped = Array.from(d3.group(this.data.series, d => d.cKey));
-      grouped.forEach(s => {
-        const areaNow = { c: s[0], data: [] };
-        const nPts = s[1][0].data.length;
-        for (let i = 0; i < nPts; i++) {
-          const areaPt = {};
-          const xValues = s[1].map(d => d.data[i].x);
-          if (xValues.length === 1) xValues.push(xValues[0]);
-          const xMean = d3.mean(xValues);
-          const stdDev = d3.deviation(xValues);
-          areaPt.y = s[1][0].data[i].y;
-          areaPt.x = xMean;
-          areaPt.x0 = xMean - stdDev;
-          areaPt.x1 = xMean + stdDev;
-          areaNow.data.push(areaPt);
-        }
-        areaData.push(areaNow);
-      });
+      bandPath = d3.area()
+        .y((point) => yScale(point.y))
+        .x0((point) => xScale(point.x0))
+        .x1((point) => xScale(point.x1));
+      appendMeanBands(bands, this.data.series, "x");
     }
 
     if (layout.yAxisMean) {
-      area = d3.area()
-        .x(d => xScale(d.x))
-        .y0(d => yScale(d.y0))
-        .y1(d => yScale(d.y1));
-      const grouped = Array.from(d3.group(this.data.series, d => d.cKey));
-      grouped.forEach(s => {
-        const areaNow = { c: s[0], data: [] };
-        const nPts = s[1][0].data.length;
-        for (let i = 0; i < nPts; i++) {
-          const areaPt = {};
-          const yValues = s[1].map(d => d.data[i].y);
-          if (yValues.length === 1) yValues.push(yValues[0]);
-          const yMean = d3.mean(yValues);
-          const stdDev = d3.deviation(yValues);
-          areaPt.x = s[1][0].data[i].x;
-          areaPt.y = yMean;
-          areaPt.y0 = yMean - stdDev;
-          areaPt.y1 = yMean + stdDev;
-          areaNow.data.push(areaPt);
-        }
-        areaData.push(areaNow);
-      });
+      bandPath = d3.area()
+        .x((point) => xScale(point.x))
+        .y0((point) => yScale(point.y0))
+        .y1((point) => yScale(point.y1));
+      appendMeanBands(bands, this.data.series, "y");
     }
 
     if (layout.xAxisMean || layout.yAxisMean) {
-      const areas = plotArea.selectAll(".area").data(areaData, k => k.c);
+      const areas = plotArea.selectAll(".area").data(bands, (band) => band.c);
       areas.enter()
         .append("path")
         .attr("class", "area")
-        .attr("fill", d => colour(d.c))
+        .attr("fill", (band) => colours.group(band.c))
         .style("opacity", 0.5)
         .attr("clip-path", `url(#${clipId})`)
-        .attr("d", d => area(d.data));
+        .attr("d", (band) => bandPath(band.data));
 
-      areas
-        .attr("d", d => area(d.data));
-
+      areas.attr("d", (band) => bandPath(band.data));
       areas.exit().remove();
 
-      const meanLines = plotArea.selectAll(".mean-line").data(areaData, k => k.c);
+      const meanLines = plotArea.selectAll(".mean-line").data(bands, (band) => band.c);
       meanLines.enter()
         .append("path")
         .attr("class", "mean-line")
-        .style("stroke", d => colour(d.c))
+        .style("stroke", (band) => colours.group(band.c))
         .style("stroke-width", `${lineWidth}px`)
         .style("fill", "none")
         .attr("clip-path", `url(#${clipId})`)
-        .attr("d", d => line(d.data));
+        .attr("d", (band) => line(band.data));
 
       meanLines
-        .attr("d", d => line(d.data))
+        .attr("d", (band) => line(band.data))
         .raise();
-
       meanLines.exit().remove();
     }
 
     this.addCutLines();
 
     const xAxis = d3.axisBottom(xScale);
-    if (layout.xTickNumber !== undefined) { xAxis.ticks(layout.xTickNumber); }
-    if (layout.xTickFormat !== undefined) { xAxis.tickFormat(d3.format(layout.xTickFormat)); }
+    if (layout.xTickNumber !== undefined) {
+      xAxis.ticks(layout.xTickNumber);
+    }
+    if (layout.xTickFormat !== undefined) {
+      xAxis.tickFormat(d3.format(layout.xTickFormat));
+    }
 
     const yAxis = d3.axisLeft(yScale);
-    if (layout.yTickNumber !== undefined) { yAxis.ticks(layout.yTickNumber); }
-    if (layout.yTickFormat !== undefined) { yAxis.tickFormat(d3.format(layout.yTickFormat)); }
+    if (layout.yTickNumber !== undefined) {
+      yAxis.ticks(layout.yTickNumber);
+    }
+    if (layout.yTickFormat !== undefined) {
+      yAxis.tickFormat(d3.format(layout.yTickFormat));
+    }
 
-    let gX = plotArea.select(".axis-x");
-    if (gX.empty()) {
-      gX = plotArea.append("g")
+    let xAxisGroup = plotArea.select(".axis-x");
+    if (xAxisGroup.empty()) {
+      xAxisGroup = plotArea.append("g")
         .attr("transform", `translate(0,${height})`)
         .attr("class", "axis-x")
         .style("pointer-events", "bounding-box")
         .call(xAxis);
-      gX.append("text")
+      xAxisGroup.append("text")
         .attr("class", "x-axis-text")
         .attr("fill", "#000")
         .attr("x", width)
@@ -257,19 +218,19 @@ class LineSeries extends SvgPlotBase {
         .attr("text-anchor", "end")
         .text(layout.xAxisLabel);
     } else {
-      gX.attr("transform", `translate(0,${height})`);
-      gX.call(xAxis);
-      gX.select(".x-axis-text").attr("x", width);
+      xAxisGroup.attr("transform", `translate(0,${height})`);
+      xAxisGroup.call(xAxis);
+      xAxisGroup.select(".x-axis-text").attr("x", width);
     }
 
-    let gY = plotArea.select(".axis-y");
-    if (gY.empty()) {
-      gY = plotArea.append("g")
+    let yAxisGroup = plotArea.select(".axis-y");
+    if (yAxisGroup.empty()) {
+      yAxisGroup = plotArea.append("g")
         .attr("class", "axis-y")
         .style("pointer-events", "bounding-box")
         .call(yAxis);
 
-      gY.append("text")
+      yAxisGroup.append("text")
         .attr("fill", "#000")
         .attr("transform", "rotate(-90)")
         .attr("x", 0)
@@ -277,7 +238,7 @@ class LineSeries extends SvgPlotBase {
         .attr("text-anchor", "end")
         .text(layout.yAxisLabel);
     } else {
-      gY.call(yAxis);
+      yAxisGroup.call(yAxis);
     }
 
     const bindZoom = (target, axis) => {
@@ -292,110 +253,108 @@ class LineSeries extends SvgPlotBase {
       let start = d3.zoomTransform(target.node());
       let xStart = xScale.copy();
       let yStart = yScale.copy();
+
       zoom.on("start", ({ transform }) => {
         start = transform;
         xStart = xScale.copy();
         yStart = yScale.copy();
       });
+
       zoom.on("zoom", ({ transform }) => {
+        // Translation is in SVG pixels after applying the relative zoom factor.
         const k = transform.k / start.k;
         const dx = transform.x - k * start.x;
         const dy = transform.y - k * start.y;
         const change = d3.zoomIdentity.translate(dx, dy).scale(k);
+
         if (axis !== "y") {
           xScale.domain(change.rescaleX(xStart).domain());
-          gX.call(xAxis);
+          xAxisGroup.call(xAxis);
         }
         if (axis !== "x") {
           yScale.domain(change.rescaleY(yStart).domain());
-          gY.call(yAxis);
+          yAxisGroup.call(yAxis);
         }
-        plotArea.selectAll(".line, .mean-line").attr("d", d => line(d.data));
-        if (area) {
-          plotArea.selectAll(".area").attr("d", d => area(d.data));
+
+        plotArea.selectAll(".line, .mean-line").attr("d", (series) => line(series.data));
+        if (bandPath) {
+          plotArea.selectAll(".area").attr("d", (band) => bandPath(band.data));
         }
-        this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
+        this.cuts.forEach((cut) => this.setCutLinePosition(cut.dimensionName));
       });
       target.call(zoom);
     };
 
     this.zoomArea = plotArea;
     bindZoom(plotArea, "both");
-    bindZoom(gX, "x");
-    bindZoom(gY, "y");
+    bindZoom(xAxisGroup, "x");
+    bindZoom(yAxisGroup, "y");
 
-    const tipOn = (event, d) => {
-      const lines = plotArea.selectAll(".line");
-      lines.style("stroke", "#d3d3d3");
-      const target = d3.select(event.target);
-      target
-        .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
-        .style("stroke-width", "4px")
-        .each(function () {
-          this.parentNode.parentNode.appendChild(this.parentNode);
-        });
+    const showTip = (event, label) => {
       d3.select(`#${this.id}`).select(".tool-tip")
-        .style("opacity", 1.0)
-        .html(`<span>${d.label}</span>`)
-        .style("left", d3.pointer(event)[0] + "px")
-        .style("top", d3.pointer(event)[1] + "px");
-      this.publishHighlight([d.itemId]);
+        .style("opacity", 1)
+        .html(`<span>${label}</span>`)
+        .style("left", `${d3.pointer(event)[0]}px`)
+        .style("top", `${d3.pointer(event)[1]}px`);
     };
 
-    const tipOff = () => {
+    const showSeries = (event, series) => {
+      plotArea.selectAll(".line").style("stroke", "#d3d3d3");
+      d3.select(event.target)
+        .style("stroke", colours.series)
+        .style("stroke-width", "4px")
+        .each(raiseSeries);
+
+      showTip(event, series.label);
+      this.publishHighlight([series.itemId]);
+    };
+
+    const resetSeries = () => {
       if (!layout.timeSync) {
-        const lines = plotArea.selectAll(".line");
-        lines
-          .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
+        plotArea.selectAll(".line")
+          .style("stroke", colours.series)
           .style("stroke-width", "2.5px");
       }
-      d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
+      d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0);
       this.publishHighlight([]);
     };
 
-    const tipOnMeanLine = (event, d) => {
-      const lines = plotArea.selectAll(".mean-line");
-      lines.style("stroke", "#d3d3d3");
+    const showMean = (event, band) => {
+      plotArea.selectAll(".mean-line").style("stroke", "#d3d3d3");
       const areas = plotArea.selectAll(".area");
       areas.style("fill", "#d3d3d3");
-      const targetSet = d.c;
+
+      const groupKey = band.c;
       const targetLine = d3.select(event.target);
-      const targetArea = areas.filter(k => k.c == targetSet);
-      targetArea
-        .style("fill", d => colour(d.c))
+      areas.filter((area) => area.c == groupKey)
+        .style("fill", (area) => colours.group(area.c))
         .style("opacity", 0.7)
         .raise();
       targetLine
-        .style("stroke", d => colour(d.c))
+        .style("stroke", (mean) => colours.group(mean.c))
         .style("stroke-width", "4px")
         .raise();
-      d3.select(`#${this.id}`).select(".tool-tip")
-        .style("opacity", 1.0)
-        .html(`<span>${d.c}</span>`)
-        .style("left", d3.pointer(event)[0] + "px")
-        .style("top", d3.pointer(event)[1] + "px");
+      showTip(event, band.c);
     };
 
-    const tipOffMeanLine = () => {
-      const areas = plotArea.selectAll(".area");
-      areas
-        .style("fill", d => colour(d.c))
+    const resetMeans = () => {
+      plotArea.selectAll(".area")
+        .style("fill", (band) => colours.group(band.c))
         .style("opacity", 0.5);
-      const lines = plotArea.selectAll(".mean-line");
-      lines
-        .style("stroke", d => colour(d.c))
+      plotArea.selectAll(".mean-line")
+        .style("stroke", (band) => colours.group(band.c))
         .style("stroke-width", "2.5px")
         .raise();
 
-      d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
+      d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0);
     };
 
     plotArea.selectAll(".line")
-      .on("mouseover", enableTips ? tipOn : null)
-      .on("mouseout", enableTips ? tipOff : null);
+      .on("mouseover", enableTips ? showSeries : null)
+      .on("mouseout", enableTips ? resetSeries : null);
     plotArea.selectAll(".mean-line")
-      .on("mouseover", enableTips ? tipOnMeanLine : null)
-      .on("mouseout", enableTips ? tipOffMeanLine : null);
+      .on("mouseover", enableTips ? showMean : null)
+      .on("mouseout", enableTips ? resetMeans : null);
   }
 
   releaseZoom() {
@@ -419,83 +378,93 @@ class LineSeries extends SvgPlotBase {
     if (!this.highlightFilter) {
       return;
     }
+
     const plotArea = this.plotAreaSel;
     const lines = plotArea.selectAll(".line");
-    const colour = this.layout.colourMap === undefined ? d3.scaleOrdinal(d3.schemeTableau10) : d3.scaleOrdinal(this.layout.colourMap);
-
-    if (this.layout.cSet !== undefined) {
-      if (Array.isArray(this.layout.cSet)) {
-        colour.domain(this.layout.cSet);
-      } else {
-        colour.domain(this.highlightFilter.categoricalUniqueValues[this.layout.cSet]);
-      }
-    }
+    const colours = lineColours(this.layout, this.highlightFilter);
 
     if (!highlightItemIds || highlightItemIds.length === 0) {
       lines
         .style("stroke-width", "2.5px")
-        .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue');
-    } else {
-      lines
-        .style("stroke-width", "2.5px")
-        .style("stroke", "#d3d3d3");
-      highlightItemIds.forEach((itemId) => {
-        lines.filter(d => d.itemId == itemId)
-          .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
-          .style("stroke-width", "4px")
-          .each(function () {
-            this.parentNode.parentNode.appendChild(this.parentNode);
-          });
-      });
+        .style("stroke", colours.series);
+      return;
     }
+
+    lines
+      .style("stroke-width", "2.5px")
+      .style("stroke", "#d3d3d3");
+    highlightItemIds.forEach((itemId) => {
+      lines.filter((series) => series.itemId == itemId)
+        .style("stroke", colours.series)
+        .style("stroke-width", "4px")
+        .each(raiseSeries);
+    });
   }
 
   addCutLines() {
-    if (!this.cuts.length) return;
+    if (!this.cuts.length) {
+      return;
+    }
 
-    const cutLineDragStart = (event, dimensionName) => {
-      const cut = this.cuts.find(d => d.dimensionName == dimensionName);
-      if (cut) cut.brushing = true;
+    const publishCut = (dimensionName, cut) => {
+      const setDimension = this.contextEvents?.dimensions?.set;
+      if (setDimension) {
+        setDimension.state = {
+          name: dimensionName,
+          dimensionState: { value: cut.value, brushing: cut.brushing },
+        };
+      }
+      this.setCutLinePosition(dimensionName);
+    };
+
+    const cutLineDragStart = (dimensionName) => {
+      const cut = this.cuts.find((entry) => entry.dimensionName == dimensionName);
+      if (cut) {
+        cut.brushing = true;
+      }
       this.setCutLinePosition(dimensionName);
     };
 
     const cutLineDragged = (event, dimensionName) => {
-      const cut = this.cuts.find(d => d.dimensionName == dimensionName);
-      if (!cut) return;
-      const margin = 3;
-      const dx = Math.abs(this.xScale.invert(margin) - this.xScale.invert(0));
-      const dy = Math.abs(this.yScale.invert(margin) - this.yScale.invert(0));
+      const cut = this.cuts.find((entry) => entry.dimensionName == dimensionName);
+      if (!cut) {
+        return;
+      }
+
+      // Convert the three-pixel inset to axis units at the current zoom.
+      const insetPx = 3;
+      const dx = Math.abs(this.xScale.invert(insetPx) - this.xScale.invert(0));
+      const dy = Math.abs(this.yScale.invert(insetPx) - this.yScale.invert(0));
       if (cut.type == "x") {
-        let value = this.xScale.invert(event.x);
-        value = d3.min([d3.max([value, this.xRange[0] + dx]), this.xRange[1] - dx]);
-        cut.value = value;
+        const x = this.xScale.invert(event.x);
+        const fromLeft = d3.max([x, this.xRange[0] + dx]);
+        cut.value = d3.min([fromLeft, this.xRange[1] - dx]);
       } else if (cut.type == "y") {
-        let value = this.yScale.invert(event.y);
-        value = d3.min([d3.max([value, this.yRange[0] + dy]), this.yRange[1] - dy]);
-        cut.value = value;
+        const y = this.yScale.invert(event.y);
+        const fromBottom = d3.max([y, this.yRange[0] + dy]);
+        cut.value = d3.min([fromBottom, this.yRange[1] - dy]);
       }
-      const requestSetDimension = this.contextEvents?.dimensions?.set;
-      if (requestSetDimension) {
-        requestSetDimension.state = { name: dimensionName, dimensionState: { value: cut.value, brushing: cut.brushing } };
-      }
-      this.setCutLinePosition(dimensionName);
+      publishCut(dimensionName, cut);
     };
 
-    const cutLineDragEnd = (event, dimensionName) => {
-      const cut = this.cuts.find(d => d.dimensionName == dimensionName);
-      if (!cut) return;
-      cut.brushing = false;
-      const requestSetDimension = this.contextEvents?.dimensions?.set;
-      if (requestSetDimension) {
-        requestSetDimension.state = { name: dimensionName, dimensionState: { value: cut.value, brushing: cut.brushing } };
+    const cutLineDragEnd = (dimensionName) => {
+      const cut = this.cuts.find((entry) => entry.dimensionName == dimensionName);
+      if (!cut) {
+        return;
       }
-      this.setCutLinePosition(dimensionName);
+      cut.brushing = false;
+      publishCut(dimensionName, cut);
     };
 
     const plotArea = this.plotAreaSel;
-    this.cuts.forEach(cut => {
+    this.cuts.forEach((cut) => {
       const dimensionName = cut.dimensionName;
       if (!cut.line) {
+        const drag = d3.drag()
+          .on("start", () => cutLineDragStart(dimensionName))
+          .on("drag", (event) => cutLineDragged(event, dimensionName))
+          .on("end", () => cutLineDragEnd(dimensionName));
+
         cut.line = plotArea.append("path")
           .attr("class", "cut-line")
           .attr("id", `${dimensionName}-cut-line`)
@@ -505,28 +474,29 @@ class LineSeries extends SvgPlotBase {
           .style("opacity", 0.9)
           .attr("d", "")
           .attr("clip-path", `url(#${this.id}-clip)`)
-          .call(d3.drag()
-            .on("start", (event) => cutLineDragStart(event, dimensionName))
-            .on("drag", (event) => cutLineDragged(event, dimensionName))
-            .on("end", (event) => cutLineDragEnd(event, dimensionName)));
+          .call(drag);
       }
       this.setCutLinePosition(dimensionName);
     });
   }
 
   setCutLinePosition(dimensionName) {
-    const cut = this.cuts.find(d => d.dimensionName == dimensionName);
+    const cut = this.cuts.find((entry) => entry.dimensionName == dimensionName);
     if (!cut?.line) {
       return;
     }
+
     const cutLine = cut.line;
     let pathData;
     if (cut.type == "x") {
-      pathData = `M ${this.xScale(cut.value)} 0 L ${this.xScale(cut.value)} ${this.plotAreaHeight}`;
+      const x = this.xScale(cut.value);
+      pathData = `M ${x} 0 L ${x} ${this.plotAreaHeight}`;
     } else if (cut.type == "y") {
-      pathData = `M 0 ${this.yScale(cut.value)} L ${this.plotAreaWidth} ${this.yScale(cut.value)}`;
+      const y = this.yScale(cut.value);
+      pathData = `M 0 ${y} L ${this.plotAreaWidth} ${y}`;
     }
     cutLine.attr("d", pathData);
+
     if (cut.brushing) {
       cutLine.style("stroke", "#42d4f5");
     } else {
@@ -535,12 +505,17 @@ class LineSeries extends SvgPlotBase {
   }
 
   setRanges() {
-    let xMin, xMax, yMin, yMax;
+    let xMin;
+    let xMax;
+    let yMin;
+    let yMax;
+
     if (!this.layout.segmentedLine) {
-      xMin = d3.min(this.data.series, d => d3.min(d.data, d => d.x));
-      xMax = d3.max(this.data.series, d => d3.max(d.data, d => d.x));
-      yMin = d3.min(this.data.series, d => d3.min(d.data, d => d.y));
-      yMax = d3.max(this.data.series, d => d3.max(d.data, d => d.y));
+      const series = this.data.series;
+      xMin = d3.min(series, (profile) => d3.min(profile.data, (point) => point.x));
+      xMax = d3.max(series, (profile) => d3.max(profile.data, (point) => point.x));
+      yMin = d3.min(series, (profile) => d3.min(profile.data, (point) => point.y));
+      yMax = d3.max(series, (profile) => d3.max(profile.data, (point) => point.y));
     } else {
       // An unordered mesh segment can have an extreme at either endpoint.
       xMin = Infinity;
@@ -559,21 +534,24 @@ class LineSeries extends SvgPlotBase {
       }
     }
 
+    // Cuts use the sample extents. Only the automatic axis limits include padding.
     this.xDataRange = [xMin, xMax];
     this.yDataRange = [yMin, yMax];
 
-    let xDiff = xMax - xMin;
-    xMin -= 0.05 * xDiff;
-    xMax += 0.05 * xDiff;
-    let yDiff = yMax - yMin;
-    yMin -= 0.05 * yDiff;
-    yMax += 0.05 * yDiff;
+    const xSpan = xMax - xMin;
+    xMin -= 0.05 * xSpan;
+    xMax += 0.05 * xSpan;
+
+    const ySpan = yMax - yMin;
+    yMin -= 0.05 * ySpan;
+    yMax += 0.05 * ySpan;
 
     this.xRange = this.layout.xRange || [xMin, xMax];
     this.yRange = this.layout.yRange || [yMin, yMax];
   }
 
   setScales() {
+    // Explicit ranges retain the current zoom when the plot is resized.
     if (!this.xScale || !this.layout.xRange) {
       if (this.layout.xscale == "time") {
         this.xScale = d3.scaleTime();
@@ -588,6 +566,64 @@ class LineSeries extends SvgPlotBase {
       this.yScale = d3.scaleLinear().domain(this.yRange);
     }
     this.yScale.range([this.plotAreaHeight, 0]);
+  }
+}
+
+/** Use the same category order for drawing and restoring highlighted lines. */
+function lineColours(layout, highlightFilter) {
+  const palette = layout.colourMap === undefined ? d3.schemeTableau10 : layout.colourMap;
+  const group = d3.scaleOrdinal(palette);
+  if (Array.isArray(layout.cSet)) {
+    group.domain(layout.cSet);
+  } else if (layout.cSet !== undefined && highlightFilter) {
+    group.domain(highlightFilter.categoricalUniqueValues[layout.cSet]);
+  }
+
+  const series = (profile) => profile.cKey !== undefined ? group(profile.cKey) : "cornflowerblue";
+  return { group, series };
+}
+
+// Raise the enclosing series group so the highlighted path appears above its peers.
+function raiseSeries() {
+  const series = this.parentNode;
+  series.parentNode.appendChild(series);
+}
+
+/**
+ * Within a colour group, profiles share sample indices. Each profile has equal
+ * weight and the first supplies the coordinate along the other axis.
+ */
+function appendMeanBands(bands, series, axis) {
+  const groups = d3.group(series, (profile) => profile.cKey);
+  for (const [colourKey, profiles] of groups) {
+    const reference = profiles[0].data;
+    const points = [];
+    for (let i = 0; i < reference.length; i++) {
+      const values = profiles.map((profile) => profile.data[i][axis]);
+      // A single profile gets a zero-width band. D3 needs two samples for deviation.
+      if (values.length === 1) {
+        values.push(values[0]);
+      }
+      const mean = d3.mean(values);
+      const deviation = d3.deviation(values);
+
+      if (axis === "x") {
+        points.push({
+          y: reference[i].y,
+          x: mean,
+          x0: mean - deviation,
+          x1: mean + deviation,
+        });
+      } else {
+        points.push({
+          x: reference[i].x,
+          y: mean,
+          y0: mean - deviation,
+          y1: mean + deviation,
+        });
+      }
+    }
+    bands.push({ c: colourKey, data: points });
   }
 }
 

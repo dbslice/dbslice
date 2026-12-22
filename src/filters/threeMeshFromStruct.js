@@ -1,107 +1,96 @@
-import * as d3 from 'd3v7';
-import * as THREE from 'three124';
+// Convert structured surface grids to a legacy Three.js Geometry.
+//
+// threeMeshFromStruct centres all surfaces in one bounding box and applies
+// the same spatial scale to each axis. Field samples retain their original units.
 
+import * as d3 from "d3v7";
+import * as THREE from "three124";
 
-function threeMeshFromStruct ( data ) {
-	var x, y, z, v, n, m;
-   
-    var xMinAll = d3.min( data.surfaces[0].x );
-	var yMinAll = d3.min( data.surfaces[0].y );
-	var zMinAll = d3.min( data.surfaces[0].z );
-	var vMinAll = d3.min( data.surfaces[0].v );
+function threeMeshFromStruct(data) {
+  const fields = ["x", "y", "z", "v"];
+  const minimum = {};
+  const maximum = {};
 
+  // The first surface establishes the bounds for each coordinate and the field v.
+  for (const field of fields) {
+    minimum[field] = d3.min(data.surfaces[0][field]);
+  }
+  for (const field of fields) {
+    maximum[field] = d3.max(data.surfaces[0][field]);
+  }
 
-	var xMaxAll = d3.max( data.surfaces[0].x );
-	var yMaxAll = d3.max( data.surfaces[0].y );
-	var zMaxAll = d3.max( data.surfaces[0].z );
-	var vMaxAll = d3.max( data.surfaces[0].v );
+  const surfaceCount = data.surfaces.length;
+  for (let s = 1; s < surfaceCount; ++s) {
+    for (const field of fields) {
+      if (d3.min(data.surfaces[s][field]) < minimum[field]) {
+        minimum[field] = d3.min(data.surfaces[s][field]);
+      }
+    }
+    for (const field of fields) {
+      if (d3.max(data.surfaces[s][field]) > maximum[field]) {
+        maximum[field] = d3.max(data.surfaces[s][field]);
+      }
+    }
+  }
 
-	var nDataSets = data.surfaces.length;
+  const xRange = maximum.x - minimum.x;
+  const yRange = maximum.y - minimum.y;
+  const zRange = maximum.z - minimum.z;
 
-	for (var nds = 1; nds < nDataSets; ++nds ) {
-		xMinAll = ( d3.min( data.surfaces[nds].x ) < xMinAll ) ? d3.min( data.surfaces[nds].x ) : xMinAll;
-		yMinAll = ( d3.min( data.surfaces[nds].y ) < yMinAll ) ? d3.min( data.surfaces[nds].y ) : yMinAll;
-		zMinAll = ( d3.min( data.surfaces[nds].z ) < zMinAll ) ? d3.min( data.surfaces[nds].z ) : zMinAll;
-		vMinAll = ( d3.min( data.surfaces[nds].v ) < vMinAll ) ? d3.min( data.surfaces[nds].v ) : vMinAll;
-		xMaxAll = ( d3.max( data.surfaces[nds].x ) > xMaxAll ) ? d3.max( data.surfaces[nds].x ) : xMaxAll;
-		yMaxAll = ( d3.max( data.surfaces[nds].y ) > yMaxAll ) ? d3.max( data.surfaces[nds].y ) : yMaxAll;
-		zMaxAll = ( d3.max( data.surfaces[nds].z ) > zMaxAll ) ? d3.max( data.surfaces[nds].z ) : zMaxAll;
-	 	vMaxAll = ( d3.max( data.surfaces[nds].v ) > vMaxAll ) ? d3.max( data.surfaces[nds].v ) : vMaxAll;	
+  const xMid = 0.5 * (minimum.x + maximum.x);
+  const yMid = 0.5 * (minimum.y + maximum.y);
+  const zMid = 0.5 * (minimum.z + maximum.z);
+
+  // Scale the longest axis to unit length. This assumes at least one nonzero span.
+  const scale = 1 / d3.max([xRange, yRange, zRange]);
+
+  const geometry = new THREE.Geometry();
+  geometry.faceValues = [];
+  geometry.vScale = [minimum.v, maximum.v];
+
+  let vertexOffset = 0;
+  for (let s = 0; s < surfaceCount; ++s) {
+    const x = data.surfaces[s].x;
+    const y = data.surfaces[s].y;
+    const z = data.surfaces[s].z;
+    const v = data.surfaces[s].v;
+    const rows = data.surfaces[s].size[0];
+    const columns = data.surfaces[s].size[1];
+    const vertexCount = columns * rows;
+
+    for (let k = 0; k < vertexCount; ++k) {
+      const vertex = new THREE.Vector3(
+        (x[k] - xMid) * scale,
+        (y[k] - yMid) * scale,
+        (z[k] - zMid) * scale
+      );
+      geometry.vertices.push(vertex);
     }
 
-	var xrange = xMaxAll - xMinAll;
-	var yrange = yMaxAll - yMinAll;
-	var zrange = zMaxAll - zMinAll;
+    // Split each row-major cell along n0–n2. Faces index the combined geometry,
+    // while their field samples use the same winding in the local surface array.
+    for (let row = 0; row < rows - 1; ++row) {
+      for (let col = 0; col < columns - 1; ++col) {
+        const n0 = row * columns + col;
+        const n1 = n0 + 1;
+        const n2 = (row + 1) * columns + col + 1;
+        const n3 = n2 - 1;
 
-	var xmid = 0.5 * ( xMinAll + xMaxAll );
-	var ymid = 0.5 * ( yMinAll + yMaxAll );
-	var zmid = 0.5 * ( zMinAll + zMaxAll );
+        const face1 = new THREE.Face3(n0 + vertexOffset, n1 + vertexOffset, n2 + vertexOffset);
+        const face2 = new THREE.Face3(n2 + vertexOffset, n3 + vertexOffset, n0 + vertexOffset);
+        geometry.faces.push(face1);
+        geometry.faces.push(face2);
 
-	var scalefac = 1./d3.max( [ xrange, yrange, zrange ] );
+        const values1 = [v[n0], v[n1], v[n2]];
+        const values2 = [v[n2], v[n3], v[n0]];
+        geometry.faceValues.push(values1);
+        geometry.faceValues.push(values2);
+      }
+    }
+    vertexOffset += vertexCount;
+  }
 
-	// Use d3 for color scale 
-	// vMinAll=0.4;
-	// vMaxAll=1.1;
-	// var color = d3.scaleLinear()
-    //	.domain( [ vMinAll, vMaxAll ] )
-    //	.interpolate(function() { return d3.interpolateRdBu; });
-    
-	// Initialise threejs geometry
-	var geometry = new THREE.Geometry();
-	geometry.faceValues = []; 
-	geometry.vScale = [ vMinAll, vMaxAll ];
-
-	var noffset = 0
-	for ( nds = 0; nds < nDataSets; ++nds ) {
-		x = data.surfaces[nds].x;
-    	y = data.surfaces[nds].y;
-    	z = data.surfaces[nds].z;
-    	v = data.surfaces[nds].v;
-    	m = data.surfaces[nds].size[0];
-    	n = data.surfaces[nds].size[1];
-
-    	var nverts = n * m;
-
-    	// Add grid vertices to geometry
-		for (var k = 0; k < nverts; ++k) {
-    		var newvert= new THREE.Vector3( ( x[k] - xmid) * scalefac, ( y[k] - ymid) * scalefac, (z[k] - zmid) * scalefac);
-    		geometry.vertices.push(newvert);
-		}
-
-		// Add cell faces (2 traingles per cell) to geometry
-		for (var j = 0; j < m-1; j++){
-    		for (var i = 0; i < n-1; i++){ 
-        		var n0 = j*n + i;
-        		var n1 = n0 + 1;
-        		var n2 = (j+1)*n + i + 1;
-        		var n3 = n2 - 1;
-        		var face1 = new THREE.Face3( n0 + noffset, n1 + noffset, n2 + noffset );
-        		var face2 = new THREE.Face3( n2 + noffset, n3 + noffset, n0 + noffset );
-        		// face1.vertexColors[0] = new THREE.Color( color( v[n0] ) );
-        		// face1.vertexColors[1] = new THREE.Color( color( v[n1] ) );
-        		// face1.vertexColors[2] = new THREE.Color( color( v[n2] ) );
-        		// face2.vertexColors[0] = new THREE.Color( color( v[n2] ) );
-        		// face2.vertexColors[1] = new THREE.Color( color( v[n3] ) );
-        		// face2.vertexColors[2] = new THREE.Color( color( v[n0] ) );
-        		geometry.faces.push( face1 );
-        		geometry.faces.push( face2 );
-        		var faceValue1 = [];
-        		var faceValue2 = [];
-        		faceValue1.push( v[n0] );
-        		faceValue1.push( v[n1] );
-        		faceValue1.push( v[n2] );
-        		faceValue2.push( v[n2] );
-        		faceValue2.push( v[n3] );
-        		faceValue2.push( v[n0] );
-        		geometry.faceValues.push( faceValue1 );
-        		geometry.faceValues.push( faceValue2 );
-    		}
-		}
-		noffset = noffset + nverts;
-	}
-    
-    return geometry;
-
+  return geometry;
 }
 
 export { threeMeshFromStruct };

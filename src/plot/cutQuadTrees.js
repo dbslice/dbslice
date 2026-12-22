@@ -1,19 +1,23 @@
 // Intersect a triangular surface with a constant cut coordinate.
 //
 // indexCutSurface computes the coordinates that makeQuadTree indexes per triangle.
-// getLine interpolates the distance–value profile and the optional 3D segments.
+// getLine interpolates field values along the cut and the optional 3D segments.
 
 import { quadtree } from "d3v7";
 
-/** Project a surface into cut coordinate (zp) and profile distance (sdist).
- * The historical radial profile measures angle from +Z. A theta cut is
- * specified from +Y. Both angles are in radians. */
+/**
+ * Project vertices onto the cut coordinate (zp) and profile coordinate (sdist).
+ * Angles are in radians, measured from +Z for a radial profile and +Y for a theta cut.
+ */
 export function indexCutSurface({ vertices, indices, values, nVerts }, type) {
   const zp = new Float32Array(nVerts);
   const sdist = new Float32Array(nVerts);
+
   for (let i = 0; i < nVerts; i++) {
     const y = vertices[i * 3 + 1];
     const z = vertices[i * 3 + 2];
+
+    // The viewer's horizontal and vertical axes correspond to world Y and Z.
     if (type === "x") {
       zp[i] = y;
       sdist[i] = z;
@@ -30,7 +34,9 @@ export function indexCutSurface({ vertices, indices, values, nVerts }, type) {
       throw new Error(`Unknown mesh cut type: ${type}`);
     }
   }
-  return { vertices, indices, values, zp, sdist, tree: makeQuadTree(indices, zp) };
+
+  const tree = makeQuadTree(indices, zp);
+  return { vertices, indices, values, zp, sdist, tree };
 }
 
 export function makeQuadTree(indices, zp) {
@@ -45,6 +51,8 @@ export function makeQuadTree(indices, zp) {
       triangles.push({ zpMin, zpMax, i: offset / 3 });
     }
   }
+
+  // Each triangle occupies one point in the tree, indexed by its two range limits.
   return quadtree()
     .x((triangle) => triangle.zpMin)
     .y((triangle) => triangle.zpMax)
@@ -52,8 +60,9 @@ export function makeQuadTree(indices, zp) {
 }
 
 function findCutTriangles(tree, zpCut) {
-  const indices = [];
+  const triangleIds = [];
   tree.visit((node, xMin, yMin, xMax, yMax) => {
+    // Skip the whole node when every triangle lies on the same side of the cut.
     if (xMin > zpCut || yMax < zpCut) {
       return true;
     }
@@ -62,20 +71,21 @@ function findCutTriangles(tree, zpCut) {
       for (let leaf = node; leaf; leaf = leaf.next) {
         const { zpMin, zpMax, i } = leaf.data;
         if (zpMin <= zpCut && zpCut <= zpMax) {
-          indices.push(i);
+          triangleIds.push(i);
         }
       }
     }
     return false;
   });
-  return indices;
+  return triangleIds;
 }
 
 const edges = [[0, 1], [0, 2], [1, 2]];
 
 /**
- * Return pairs of [distance, value] samples. If positions is supplied, append
- * two XYZ triples per segment in the same order. Each surface owns its vertex IDs.
+ * Return pairs of [profile coordinate, field value] samples. For a constant
+ * radius the coordinate is an angle in radians. If positions is supplied,
+ * append two XYZ triples per segment in the same order.
  */
 export function getLine(surface, tree, zpCut, positions) {
   if (!Number.isFinite(zpCut)) {
@@ -85,19 +95,19 @@ export function getLine(surface, tree, zpCut, positions) {
   if (positions && !vertices) {
     throw new TypeError("World-space cut positions require surface vertices.");
   }
+
   const segments = [];
   const sharedEdges = new Set();
-
   for (const triangle of findCutTriangles(tree, zpCut)) {
     const offset = triangle * 3;
     const ids = [indices[offset], indices[offset + 1], indices[offset + 2]];
     if (ids[0] === ids[1] || ids[1] === ids[2] || ids[2] === ids[0]) {
       continue;
     }
-    const onCut = ids.filter((id) => zp[id] === zpCut);
 
     // A coplanar face has no unique intersection line. An edge lying in
     // the cut belongs to both adjacent triangles, so emit it only once.
+    const onCut = ids.filter((id) => zp[id] === zpCut);
     if (onCut.length === 3) {
       continue;
     }
@@ -129,14 +139,16 @@ export function getLine(surface, tree, zpCut, positions) {
 
     const profile = [];
     const xyz = [];
-    for (const [a, b, fraction] of hits) {
-      const weight = 1 - fraction;
-      const distance = weight * sdist[a] + fraction * sdist[b];
-      const value = weight * values[a] + fraction * values[b];
-      profile.push([distance, value]);
+    for (const [a, b, weightB] of hits) {
+      const weightA = 1 - weightB;
+      const coordinate = weightA * sdist[a] + weightB * sdist[b];
+      const value = weightA * values[a] + weightB * values[b];
+      profile.push([coordinate, value]);
+
+      // Use the same edge weights for the profile and the world-space segment.
       if (vertices) {
         for (let k = 0; k < 3; k++) {
-          xyz.push(weight * vertices[3 * a + k] + fraction * vertices[3 * b + k]);
+          xyz.push(weightA * vertices[3 * a + k] + weightB * vertices[3 * b + k]);
         }
       }
     }

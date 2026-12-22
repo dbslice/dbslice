@@ -63,6 +63,47 @@ test("inline plots draw once at mount, including a child added to an automatic l
   assert.deepEqual(widths, [[280, 300], [280, 300], [280, 300]]);
 });
 
+test("SVG profiles show one sample deviation either side of each group mean", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  const bands = await page.evaluate(async () => {
+    const { Box, LineSeries } = await import("/build/dbslice.js");
+    const series = [
+      { cKey: "A", data: [{ x: 1, y: 2 }, { x: 3, y: 8 }] },
+      { cKey: "B", data: [{ x: 1, y: 5 }, { x: 3, y: 9 }] },
+      { cKey: "A", data: [{ x: 1, y: 4 }, { x: 3, y: 5 }] },
+      { cKey: "A", data: [{ x: 1, y: 6 }, { x: 3, y: 2 }] },
+    ];
+    const transposed = series.map(({ cKey, data }) => ({
+      cKey,
+      data: data.map(({ x, y }) => ({ x: y, y: x })),
+    }));
+
+    const vertical = new LineSeries({ layout: { yAxisMean: true }, data: { series } });
+    const horizontal = new LineSeries({
+      layout: { xAxisMean: true },
+      data: { series: transposed },
+    });
+    const boxesToAdd = [vertical, horizontal].map((component) => new Box({ component }));
+    window.testBoard.updateBoxes({ boxesToAdd });
+    await new Promise(requestAnimationFrame);
+    return {
+      vertical: vertical.plotAreaSel.selectAll(".area").data(),
+      horizontal: horizontal.plotAreaSel.selectAll(".area").data(),
+    };
+  });
+
+  // A has sample deviations of 2 and 3. B has one profile and zero band width.
+  assert.deepEqual(bands.vertical, [
+    { c: "A", data: [{ x: 1, y: 4, y0: 2, y1: 6 }, { x: 3, y: 5, y0: 2, y1: 8 }] },
+    { c: "B", data: [{ x: 1, y: 5, y0: 5, y1: 5 }, { x: 3, y: 9, y0: 9, y1: 9 }] },
+  ]);
+  assert.deepEqual(bands.horizontal, [
+    { c: "A", data: [{ y: 1, x: 4, x0: 2, x1: 6 }, { y: 3, x: 5, x0: 2, x1: 8 }] },
+    { c: "B", data: [{ y: 1, x: 5, x0: 5, x1: 5 }, { y: 3, x: 9, x0: 9, x1: 9 }] },
+  ]);
+});
+
 test("the reference and metadata pages mount their plots", async (t) => {
   const reference = await openBoard(t, "/test/index.html");
   await waitForModels(reference, 4);

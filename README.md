@@ -184,17 +184,19 @@ and retries on the next update.
 
 ### Working with board-box
 
-The local dbslice 3.1.0-rc.0 candidate uses board-box 0.2.54-rc.0 from commit
-`9d48fcb`. A clean `npm ci` uses the pinned archive in `vendor/`. Run `npm test`
-before `npm pack` to rebuild the browser module. The packed dbslice candidate
-bundles the installed board-box dependency so it can be installed without either
-repository. The package contains the ES module, source, styles and TM3 converter.
+The local dbslice 3.1.0-rc.1 candidate pins board-box 0.2.54-rc.1 in
+`vendor/board-box-0.2.54-rc.1.tgz`. Run `npm ci` to install the pinned copy,
+then `npm test` to rebuild and check the browser module before `npm pack`.
+The dbslice package bundles the installed board-box dependency alongside the ES
+module, source, styles and TM3 converter. It can be installed without either
+repository.
 
 To test a different board-box revision locally, run `npm ci`, `npm test`, `npm run build`
 and `npm pack` in its checkout. From dbslice, run
-`npm install --no-save /path/to/board-box-0.2.53.tgz` with the generated file, then
-`npm test`. Run `npm ci` to return to the pinned package. When updating the pin, copy
-the tested archive to `vendor/board-box-<commit>.tgz`, install that file with
-`npm install --save-exact`, remove the superseded archive and verify a clean install.
+`npm install --no-save /path/to/board-box-<version>.tgz` with the generated file,
+then `npm test`. Run `npm ci` to return to the pinned package. When updating the pin,
+copy the tested archive to `vendor/` and run
+`npm install --save-exact ./vendor/board-box-<version>.tgz`. Remove the superseded
+archive and verify a clean install.
 
 
