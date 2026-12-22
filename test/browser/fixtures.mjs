@@ -25,8 +25,8 @@ after(async () => {
   await browser?.close();
 });
 
-export async function openBoard(t, path = mixed) {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+export async function openBoard(t, path = mixed, deviceScaleFactor = 1) {
+  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, deviceScaleFactor });
   const errors = [];
   t.after(async () => {
     const failures = await page.locator(".plot-fetch-error").allTextContents();

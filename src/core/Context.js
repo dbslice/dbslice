@@ -22,11 +22,30 @@ class Context extends bbContext {
             .style("height", "100%")
             .style("z-index", "1")
             .style("pointer-events", "none");
-        const renderer = new THREE.WebGLRenderer({canvas: canvas.node(), alpha:true, logarithmicDepthBuffer: true, stencil: true, antialias: true});
-        renderer.setPixelRatio( window.devicePixelRatio );
-        renderer.setSize(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
-        renderer.setScissorTest( true );
+        const renderer = new THREE.WebGLRenderer({
+            canvas: canvas.node(),
+            alpha: true,
+            logarithmicDepthBuffer: true,
+            stencil: true,
+            antialias: true
+        });
+        renderer.setScissorTest(true);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
+        this.resizeCanvas = () => {
+            // Keep the percentage CSS size. Only Three.js converts it to device pixels.
+            const { clientWidth, clientHeight } = renderer.domElement;
+            const size = renderer.getSize(new THREE.Vector2());
+            if (renderer.getPixelRatio() !== window.devicePixelRatio) {
+                renderer.setPixelRatio(window.devicePixelRatio);
+            } else if (size.width === clientWidth && size.height === clientHeight) {
+                return;
+            }
+            renderer.setSize(clientWidth, clientHeight, false);
+            for (const board of this.boards) {
+                board.sharedState.services.scheduler.markDirty();
+            }
+        };
+        this.resizeCanvas();
         this.metaData = {datasets:[], filters:[]};
         const requestCreateFilter = new Observable({flag: false, state: {}});
         requestCreateFilter.subscribe( this.createNewFilter.bind(this) );
@@ -73,12 +92,19 @@ class Context extends bbContext {
             throw new Error("A removed board cannot be registered again.");
         }
         const id = super.addBoard(board);
+        if (this.boards.length === 1) {
+            window.addEventListener("resize", this.resizeCanvas);
+            this.resizeCanvas();
+        }
         board._unregister = (mounted) => {
             const index = this.boards.indexOf(board);
             if (index < 0) {
                 return;
             }
             this.boards.splice(index, 1);
+            if (!this.boards.length) {
+                window.removeEventListener("resize", this.resizeCanvas);
+            }
             if (!mounted) {
                 return;
             }

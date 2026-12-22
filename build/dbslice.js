@@ -102794,57 +102794,53 @@ class WebGLPlotBase extends Plot {
   }
 
   renderScene() {
-    if (!this.scene || !this.camera || !this.renderer) return;
+    const renderer = this.renderer;
+    if (!this.scene || !this.camera || !renderer) {
+      return;
+    }
     this.applySharedCameraState();
 
     const plotArea = this.plotAreaSel;
-    if (plotArea.empty()) return;
+    if (plotArea.empty()) {
+      return;
+    }
 
-    const plotRect = plotArea.node().getBoundingClientRect();
-    let rect = {
-      left: plotRect.left,
-      right: plotRect.right,
-      top: plotRect.top,
-      bottom: plotRect.bottom,
-    };
+    const plot = plotArea.node().getBoundingClientRect();
+    const canvas = renderer.domElement.getBoundingClientRect();
+    let left = Math.max(plot.left, canvas.left);
+    let right = Math.min(plot.right, canvas.right);
+    let top = Math.max(plot.top, canvas.top);
+    let bottom = Math.min(plot.bottom, canvas.bottom);
 
-    const ancestorIds = (this.ancestorIds ?? []).filter(
-      (id) => id !== "context" && id.includes("box")
-    );
-    for (const ancestorId of ancestorIds) {
-      const el = select$1(`#${ancestorId}-component-plot-area`);
-      if (el.empty()) continue;
-      const r = el.node().getBoundingClientRect();
-      if (
-        rect.right < r.left ||
-        rect.left > r.right ||
-        rect.bottom < r.top ||
-        rect.top > r.bottom
-      ) {
-        return;
+    // The shared canvas sits outside the board and its scrollable groups.
+    // Reproduce their overflow clipping in the scissor rectangle.
+    for (const id of this.ancestorIds ?? []) {
+      if (id === "context") {
+        continue;
       }
-      rect.left = Math.max(rect.left, r.left);
-      rect.right = Math.min(rect.right, r.right);
-      rect.top = Math.max(rect.top, r.top);
-      rect.bottom = Math.min(rect.bottom, r.bottom);
+      const clipId = id === this.boardId ? id : `${id}-component-plot-area`;
+      const ancestor = document.getElementById(clipId);
+      if (!ancestor) {
+        continue;
+      }
+      const bounds = ancestor.getBoundingClientRect();
+      left = Math.max(left, bounds.left);
+      right = Math.min(right, bounds.right);
+      top = Math.max(top, bounds.top);
+      bottom = Math.min(bottom, bounds.bottom);
+    }
+    if (right <= left || bottom <= top) {
+      return;
     }
 
-    const canvasRect = this.renderer.domElement.getBoundingClientRect();
-    const pixelRatio = this.renderer.getPixelRatio ? this.renderer.getPixelRatio() : window.devicePixelRatio || 1;
-    const x = (rect.left - canvasRect.left) * pixelRatio;
-    const y = (canvasRect.bottom - rect.bottom) * pixelRatio;
-    const w = (rect.right - rect.left) * pixelRatio;
-    const h = (rect.bottom - rect.top) * pixelRatio;
-
-    if (this.layout?.useStencil !== false) {
-      this.refreshStencilRects(plotRect);
-    }
-
-    this.renderer.setScissorTest(true);
-    this.renderer.setViewport(x, y, w, h);
-    this.renderer.setScissor(x, y, w, h);
-    this.renderer.clear(true, true, false);
-    this.renderer.render(this.scene, this.camera);
+    // The viewport keeps the full projection as a plot scrolls out of view.
+    // Three.js converts both rectangles from bottom-left CSS pixels to device pixels.
+    this.refreshStencilRects(plot);
+    renderer.setScissorTest(true);
+    renderer.setViewport(plot.left - canvas.left, canvas.bottom - plot.bottom, plot.width, plot.height);
+    renderer.setScissor(left - canvas.left, canvas.bottom - bottom, right - left, bottom - top);
+    renderer.clear(true, true, true);
+    renderer.render(this.scene, this.camera);
   }
 
   clearStencilRects() {
@@ -102859,11 +102855,18 @@ class WebGLPlotBase extends Plot {
   }
 
   refreshStencilRects(plotRect) {
-    const overlaps = this.getOverlappingBoxesInClipSpace(plotRect);
     this.clearStencilRects();
-    // reset stencil to 0 over the plot area
-    this.addStencilRect({ left: -1, right: 1, top: 1, bottom: -1 }, 0, true);
+    if (this.layout?.useStencil === false) {
+      return;
+    }
+    const overlaps = this.getOverlappingBoxesInClipSpace(plotRect);
+    if (!overlaps.length) {
+      return;
+    }
 
+    // The scissored clear resets stencil to zero. Only nearer boxes need a mask.
+    // Unproject their corners using the latest controls position before the draw.
+    this.camera.updateMatrixWorld();
     overlaps.forEach((d) => {
       const margin = { left: 0.0, right: 0.02, top: 0.0, bottom: 0.02 };
       this.addStencilRect(
@@ -113540,11 +113543,30 @@ class Context extends Context$1 {
             .style("height", "100%")
             .style("z-index", "1")
             .style("pointer-events", "none");
-        const renderer = new WebGLRenderer({canvas: canvas.node(), alpha:true, logarithmicDepthBuffer: true, stencil: true, antialias: true});
-        renderer.setPixelRatio( window.devicePixelRatio );
-        renderer.setSize(renderer.domElement.clientWidth, renderer.domElement.clientHeight);
-        renderer.setScissorTest( true );
+        const renderer = new WebGLRenderer({
+            canvas: canvas.node(),
+            alpha: true,
+            logarithmicDepthBuffer: true,
+            stencil: true,
+            antialias: true
+        });
+        renderer.setScissorTest(true);
         renderer.outputColorSpace = SRGBColorSpace;
+        this.resizeCanvas = () => {
+            // Keep the percentage CSS size. Only Three.js converts it to device pixels.
+            const { clientWidth, clientHeight } = renderer.domElement;
+            const size = renderer.getSize(new Vector2());
+            if (renderer.getPixelRatio() !== window.devicePixelRatio) {
+                renderer.setPixelRatio(window.devicePixelRatio);
+            } else if (size.width === clientWidth && size.height === clientHeight) {
+                return;
+            }
+            renderer.setSize(clientWidth, clientHeight, false);
+            for (const board of this.boards) {
+                board.sharedState.services.scheduler.markDirty();
+            }
+        };
+        this.resizeCanvas();
         this.metaData = {datasets:[], filters:[]};
         const requestCreateFilter = new Observable({flag: false, state: {}});
         requestCreateFilter.subscribe( this.createNewFilter.bind(this) );
@@ -113591,12 +113613,19 @@ class Context extends Context$1 {
             throw new Error("A removed board cannot be registered again.");
         }
         const id = super.addBoard(board);
+        if (this.boards.length === 1) {
+            window.addEventListener("resize", this.resizeCanvas);
+            this.resizeCanvas();
+        }
         board._unregister = (mounted) => {
             const index = this.boards.indexOf(board);
             if (index < 0) {
                 return;
             }
             this.boards.splice(index, 1);
+            if (!this.boards.length) {
+                window.removeEventListener("resize", this.resizeCanvas);
+            }
             if (!mounted) {
                 return;
             }
