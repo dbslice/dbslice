@@ -1,21 +1,28 @@
 // Coalesce redraws and deferred work on the board's animation frame.
 //
-// Scheduler runs the latest job for each key. Plots cancel their jobs on removal.
+// Scheduler runs the latest job for each key. Plots cancel individual jobs.
+// Removing the board stops the loop and discards all outstanding work.
+
 export class Scheduler {
   constructor(renderEvent) {
     this.renderEvent = renderEvent || null;
     this.dirty = false;
+    this.stopped = false;
     this.jobs = new Map();
     this._loop = this._loop.bind(this);
-    requestAnimationFrame(this._loop);
+    this._frame = requestAnimationFrame(this._loop);
   }
 
   markDirty() {
-    this.dirty = true;
+    if (!this.stopped) {
+      this.dirty = true;
+    }
   }
 
   scheduleJob(key, fn) {
-    if (!key || !fn) return;
+    if (this.stopped || !key || !fn) {
+      return;
+    }
     this.jobs.set(key, fn);
   }
 
@@ -23,18 +30,38 @@ export class Scheduler {
     this.jobs.delete(key);
   }
 
+  stop() {
+    this.stopped = true;
+    if (this._frame !== null) {
+      cancelAnimationFrame(this._frame);
+      this._frame = null;
+    }
+    this.dirty = false;
+    this.jobs.clear();
+    this.renderEvent = null;
+  }
+
   _loop() {
+    this._frame = null;
+    if (this.stopped) {
+      return;
+    }
     if (this.dirty && this.renderEvent) {
       this.dirty = false;
       this.renderEvent.state = { redraw: true };
     }
 
+    // A job can remove a plot or the entire board during this frame.
     if (this.jobs.size) {
-      const pending = Array.from(this.jobs.entries());
-      this.jobs.clear();
-      pending.forEach(([, fn]) => fn());
+      for (const [key, job] of [...this.jobs]) {
+        if (this.jobs.get(key) === job) {
+          this.jobs.delete(key);
+          job();
+        }
+      }
     }
-
-    requestAnimationFrame(this._loop);
+    if (!this.stopped) {
+      this._frame = requestAnimationFrame(this._loop);
+    }
   }
 }

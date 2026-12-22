@@ -1,10 +1,13 @@
+// Host a board-box tree and coordinate its plots on the shared renderer.
+//
+// Board owns the mount target, render queue and board-local event channels.
+
 import { Board as bbBoard, Observable } from 'board-box';
 import * as d3 from 'd3v7';
 import { icon } from '@fortawesome/fontawesome-svg-core';
 import { faDownload  } from '@fortawesome/free-solid-svg-icons';
 import { Scheduler } from './services/Scheduler.js';
 import { PlotInteractionController } from './ui/PlotInteractionController.js';
-//import cloneDeep from 'lodash/cloneDeep';
 
 class Board extends bbBoard {
     constructor(options) {
@@ -43,23 +46,34 @@ class Board extends bbBoard {
             },
         }; 
         this.fetchCount = 0;
+        this.removed = false;
+        this._mount = null;
     }
 
     make() {
+        if (this.removed || this._mount) {
+            return;
+        }
+        // board-box renames and styles the caller's element in place.
+        const target = d3.select(`#${this.targetId}`);
+        this._mount = {
+            target,
+            id: target.attr("id"),
+            className: target.attr("class"),
+            style: target.attr("style")
+        };
         super.make();
-        const boardDiv = d3.select(`#${this.id}`);
-        const boundBoardClick = this.boardClick.bind(this);
-        boardDiv.append("div")
+        this._mount.modal = target.append("div")
             .attr("class", "modal")
             .attr("id", `${this.id}-modal`)
-            .on("click mousedown wheel", (event)=>{
+            .on("click mousedown wheel", (event) => {
                 event.stopPropagation();
-                })
-            .append("div")
-                .attr("class", "modal-content")
-                .attr("id", `${this.id}-modal-content`);
-        boardDiv.on("click", boundBoardClick);
-        const boardTopRightContainer = boardDiv.append("div")
+            });
+        this._mount.modal.append("div")
+            .attr("class", "modal-content")
+            .attr("id", `${this.id}-modal-content`);
+        target.on("click.dbslice", this.boardClick.bind(this));
+        const boardTopRightContainer = target.append("div")
             .attr("class", "board-top-right-container")
             .style("position", "absolute")
             .style("top", "3px")
@@ -71,6 +85,7 @@ class Board extends bbBoard {
             .style("border-radius", "4px")
             .style("background-color", "white")
             .style("padding", "2px");
+        this._mount.toolbar = boardTopRightContainer;
         const boardIconsContainer = boardTopRightContainer.append("div")
             .attr("class", "board-icons-container plot-icons");
         const boardTafficLightContainer = boardTopRightContainer.append("div")
@@ -106,6 +121,43 @@ class Board extends bbBoard {
         if (this.showPlotGroupModalOnStart) {
             this.plotGroupModal();
         }
+    }
+
+    remove() {
+        if (this.removed) {
+            return;
+        }
+        this.removed = true;
+        this.sharedState.preventZoom = true;
+        this.sharedState.services.scheduler.stop();
+
+        // These channels belong only to this board. A late fetch or queued
+        // command must no longer reach its DOM, even during child teardown.
+        const { boxes, webgl, ui } = this.sharedState.events;
+        boxes.update.observers.length = 0;
+        webgl.render.observers.length = 0;
+        ui.setTrafficLight.observers.length = 0;
+        boxes.update.state = { boxesToAdd: [], boxesToRemove: [] };
+        this.fetchCount = 0;
+
+        for (const box of [...this.boxes]) {
+            this.removeBox(box.id);
+        }
+        const mounted = this._mount !== null;
+        if (mounted) {
+            const { target, id, className, style, modal, toolbar } = this._mount;
+            target.on("click.dbslice", null);
+            if (!this.fixed) {
+                target.interrupt().on(".zoom", null).property("__zoom", null);
+            }
+            modal?.remove();
+            toolbar?.remove();
+            target.attr("id", id).attr("class", className).attr("style", style);
+            this._mount = null;
+        }
+        this._unregister?.(mounted);
+        this._unregister = null;
+        delete this.sharedStateByAncestorId.context;
     }
 
     boardClick() {

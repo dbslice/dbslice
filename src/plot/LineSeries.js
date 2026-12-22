@@ -1,6 +1,7 @@
 // Display item profiles and group statistics on shared SVG axes.
 //
 // LineSeries links hovering to other plots and supports zooming either axis independently.
+import { bindLineCuts } from "./bindLineCuts.js";
 import { initLineSelection } from "./ItemSelection.js";
 import * as d3 from 'd3v7';
 import { SvgPlotBase } from './SvgPlotBase.js';
@@ -12,7 +13,6 @@ class LineSeries extends SvgPlotBase {
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
     this.componentType = options.componentType || "LineSeries";
-    this.filter = null;
     this.cutDefaultColor = this.layout.cutLineColor || "#d0d5db";
     this.cuts = [];
     // A wheel gesture may span several updates. Keep its dispatcher and refresh
@@ -29,34 +29,8 @@ class LineSeries extends SvgPlotBase {
   }
 
   initBindings() {
+    super.initBindings();
     initLineSelection(this);
-
-    if (this.fetchData?.derivedDataName) {
-      const stores = this.contextState?.derivedData || [];
-      let store = stores.find(d => d.name === this.fetchData.derivedDataName);
-      if (!store && this.contextEvents?.derivedData?.createStore) {
-        this.contextEvents.derivedData.createStore.state = { name: this.fetchData.derivedDataName };
-        store = (this.contextState?.derivedData || []).find(d => d.name === this.fetchData.derivedDataName);
-      }
-      if (store?.newData) {
-        this.subscribe(store.newData, this.handleDerivedDataChange);
-      }
-    }
-
-    if (this.fetchData?.getUrlFromDimensions) {
-      const requestCreateDimension = this.contextEvents?.dimensions?.create;
-      const dimensions = this.contextState?.dimensions;
-      const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
-      dimNames.forEach((dimName) => {
-        if (requestCreateDimension) {
-          requestCreateDimension.state = { name: dimName, value: null };
-        }
-        const dim = dimensions?.find((d) => d.name === dimName);
-        if (dim) {
-          this.subscribe(dim, this.handleDimensionChange);
-        }
-      });
-    }
   }
 
   updateContent() {
@@ -75,15 +49,10 @@ class LineSeries extends SvgPlotBase {
       return;
     }
 
-    const highlightItemsFlag = layout.highlightItems;
     const lineWidth = layout.lineWidth || 2.5;
     const panZoomEnabled = layout.panZoom !== false;
     const cutDefaultColor = layout.cutLineColor || "#d0d5db";
     this.cutDefaultColor = cutDefaultColor;
-    let highlightItemIds;
-    if (highlightItemsFlag && this.filter) {
-      highlightItemIds = this.filter.highlightItemIds;
-    }
     const margin = layout.margin;
     const enableTips = layout.enableTips !== false;
 
@@ -91,8 +60,8 @@ class LineSeries extends SvgPlotBase {
     if (layout.cSet !== undefined) {
       if (Array.isArray(layout.cSet)) {
         colour.domain(layout.cSet);
-      } else if (this.filter) {
-        colour.domain(this.filter.categoricalUniqueValues[layout.cSet]);
+      } else if (this.highlightFilter) {
+        colour.domain(this.highlightFilter.categoricalUniqueValues[layout.cSet]);
       }
     }
 
@@ -104,7 +73,7 @@ class LineSeries extends SvgPlotBase {
     const yScale = this.yScale;
 
     if (!this.cuts.length) {
-      this.initCuts();
+      bindLineCuts(this, this.xDataRange, this.yDataRange);
     }
 
     let line;
@@ -369,9 +338,7 @@ class LineSeries extends SvgPlotBase {
         .html(`<span>${d.label}</span>`)
         .style("left", d3.pointer(event)[0] + "px")
         .style("top", d3.pointer(event)[1] + "px");
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [d.itemId] };
-      }
+      this.publishHighlight([d.itemId]);
     };
 
     const tipOff = () => {
@@ -382,9 +349,7 @@ class LineSeries extends SvgPlotBase {
           .style("stroke-width", "2.5px");
       }
       d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [] };
-      }
+      this.publishHighlight([]);
     };
 
     const tipOnMeanLine = (event, d) => {
@@ -449,10 +414,11 @@ class LineSeries extends SvgPlotBase {
     super.remove();
   }
 
-  highlightItems() {
-    if (!this.filter) return;
+  highlightItems(highlightItemIds = this.highlightedItemIds) {
+    if (!this.highlightFilter) {
+      return;
+    }
     const plotArea = this.plotAreaSel;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
     const lines = plotArea.selectAll(".line");
     const colour = this.layout.colourMap === undefined ? d3.scaleOrdinal(d3.schemeTableau10) : d3.scaleOrdinal(this.layout.colourMap);
 
@@ -460,7 +426,7 @@ class LineSeries extends SvgPlotBase {
       if (Array.isArray(this.layout.cSet)) {
         colour.domain(this.layout.cSet);
       } else {
-        colour.domain(this.filter.categoricalUniqueValues[this.layout.cSet]);
+        colour.domain(this.highlightFilter.categoricalUniqueValues[this.layout.cSet]);
       }
     }
 
@@ -481,47 +447,6 @@ class LineSeries extends SvgPlotBase {
           });
       });
     }
-  }
-
-  handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
-  initCuts() {
-    if (!this.layout.cuts?.length) return;
-    const requestCreateDimension = this.contextEvents?.dimensions?.create;
-    const dimensions = this.contextState?.dimensions;
-    this.layout.cuts.forEach((cut) => {
-      if (this.cuts.map(d => d.dimensionName).includes(cut.dimensionName)) {
-        return;
-      }
-      const cutToAdd = { ...cut, line: null, brushing: false };
-      let avgValue;
-      if (cut.type == "x") {
-        avgValue = d3.mean(this.xDataRange);
-      } else if (cut.type == "y") {
-        avgValue = d3.mean(this.yDataRange);
-      }
-      const initValue = cut.value ?? avgValue;
-      const dimensionName = cut.dimensionName;
-      const existing = dimensions?.find((entry) => entry.name === dimensionName);
-      if (requestCreateDimension && existing?.state?.value == null) {
-        requestCreateDimension.state = { name: dimensionName, value: initValue };
-      }
-      const dimension = dimensions?.find(d => d.name == dimensionName);
-      const dimValue = dimension?.state?.value ?? initValue;
-      cutToAdd.value = dimValue;
-      if (dimension) {
-        cutToAdd.dimensionObserverId = this.subscribe(dimension, (data) => {
-          const c = this.cuts.find(d => d.dimensionName == dimensionName);
-          if (!c) return;
-          c.value = data.value;
-          this.setCutLinePosition(dimensionName);
-        });
-      }
-      this.cuts.push(cutToAdd);
-    });
   }
 
   addCutLines() {
@@ -651,11 +576,6 @@ class LineSeries extends SvgPlotBase {
       this.yScale = d3.scaleLinear().domain(this.yRange);
     }
     this.yScale.range([this.plotAreaHeight, 0]);
-  }
-
-  handleDimensionChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
   }
 }
 

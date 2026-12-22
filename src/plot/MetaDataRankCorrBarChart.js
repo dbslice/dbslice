@@ -8,15 +8,12 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
     super(options);
     this.componentType = options.componentType || "MetaDataRankCorrBarChart";
-    this.filter = null;
     this.dimId = null;
   }
 
   initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
-    if (!this.filter) return;
-    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
+    super.initBindings();
+    this.bindFilter({ filterId: this.data?.filterId });
   }
 
   updateContent() {
@@ -128,11 +125,6 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
     keyLabels.attr("y", (d) => y(d.name) + 0.5 * y.bandwidth()).text((d) => d.name);
 
     keyLabels.exit().remove();
-  }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
   }
 }
 

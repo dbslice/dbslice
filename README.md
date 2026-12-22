@@ -29,11 +29,40 @@ sizes the plot area and awaits `updateContent()`. A concrete plot implements tha
 hook for its normal, resized and empty states. Existing custom plots should rename
 `doUpdate()` or `updateSceneFromData()` to `updateContent()`.
 
-Use `requestUpdate()` to coalesce changes into one animation frame. For WebGL,
-update the scene in `updateContent()`. The base schedules a redraw on success and
-draws in `renderScene()` during the board's render pass. Call `requestRender()` for
-camera changes and late tile arrivals. Preserve `super.initBindings()` in WebGL
-plots and `super.remove()` in every plot that owns cleanup.
+Use `requestUpdate()` to coalesce changes into one animation frame. Use
+`requestDataUpdate()` when the next update needs fresh data. Call
+`super.initBindings()` and `super.remove()` whenever overriding those hooks.
+
+### Shared plot inputs
+
+`Plot.initBindings()` follows dimension URLs and derived stores declared in
+`fetchData`. Use the same helpers for plot-specific inputs. Each binding reads the
+current source and replaces its previous listeners. Removing a plot releases them all.
+
+| Helper | Behaviour |
+| --- | --- |
+| `bindFilter({ filterId })` | Returns the filter and schedules updates when membership changes. Also binds its highlights by default. |
+| `bindHighlight({ filterId })` | Returns the highlighted IDs. Calls `highlightItems(ids)` when enabled. A plot can follow a separate filter for highlights. |
+| `bindDimensions({ names, role, initialValues, onChange })` | Returns a map of current values. The optional defaults map fills missing values. The callback receives the name and dimension state. A role such as `"cuts"` keeps these subscriptions separate from the URL. |
+| `bindDerivedData({ name })` | Returns the current store data and requests fresh data when the store changes. |
+
+To change the live selection of a line plot or viewer group, set
+`plot.boxEvents.data.fetchByFilter.state = { filterId }`. The selection keeps the
+dataset, labels and colour values together as membership changes.
+
+### WebGL and board removal
+
+Update the scene in `updateContent()`. `WebGLPlotBase` schedules a redraw on success
+and draws in `renderScene()` during the board's render pass. Call `requestRender()`
+for late tile arrivals. The default camera is perspective. A planar plot can return
+`super.getCameraSpec("ortho")` from `getCameraSpec()`. Use `configureControls(controls)`
+to customise OrbitControls and `onControlsChange()` to update axes or select tiles.
+
+Controls receive input on the local plot area. With `layout.cameraSync` enabled on
+both viewers in a group, a gesture updates the peer on the next render pass.
+Call `board.remove()` or `context.removeBoard(boardOrId)` to stop that board's
+scheduler, release its plots and restore the mount element. Create a new board to
+reuse the element. Other boards keep their shared renderer.
 
 ### Plot data and selection
 

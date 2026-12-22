@@ -2,13 +2,13 @@
 //
 // LineSeriesGL responds to item, dimension and derived-data changes.
 
+import { bindLineCuts } from "./bindLineCuts.js";
 import { initLineSelection } from "./ItemSelection.js";
 import * as THREE from "three";
 import * as d3 from "d3v7";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 class LineSeriesGL extends WebGLPlotBase {
@@ -19,98 +19,32 @@ class LineSeriesGL extends WebGLPlotBase {
     options.layout.lineWidth ??= 2.5;
     super(options);
     this.componentType = options.componentType || "LineSeriesGL";
-    this.filter = null;
     this.lineUuids = [];
     this.cuts = [];
     this.cutLineMeshes = new Map();
-    this._activeController = false;
   }
 
   initBindings() {
     super.initBindings();
     initLineSelection(this);
+  }
 
-    if (this.fetchData?.derivedDataName) {
-      const stores = this.contextState?.derivedData || [];
-      let store = stores.find((d) => d.name == this.fetchData.derivedDataName);
-      if (!store && this.contextEvents?.derivedData?.createStore) {
-        this.contextEvents.derivedData.createStore.state = { name: this.fetchData.derivedDataName };
-        store = (this.contextState?.derivedData || []).find((d) => d.name == this.fetchData.derivedDataName);
-      }
-      if (store?.newData) {
-        this.subscribe(store.newData, this.handleDerivedDataChange);
-      }
+  getCameraSpec() {
+    return super.getCameraSpec("ortho");
+  }
+
+  configureControls(controls) {
+    controls.enableRotate = false;
+  }
+
+  onControlsChange() {
+    if (this.lineUuids.length) {
+      this.updateCutLines();
+      this.addAxes();
     }
-
-    if (this.fetchData?.getUrlFromDimensions) {
-      const requestCreateDimension = this.contextEvents?.dimensions?.create;
-      const dimensions = this.contextState?.dimensions;
-      const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
-      dimNames.forEach((dimName) => {
-        if (requestCreateDimension) {
-          requestCreateDimension.state = { name: dimName, value: null };
-        }
-        const dim = dimensions?.find((d) => d.name === dimName);
-        if (dim) {
-          this.subscribe(dim, this.handleDimensionChange);
-        }
-      });
-    }
-  }
-
-  ensureScene() {
-    if (this.scene) return;
-    super.ensureScene();
-    this.scene.background = new THREE.Color(0xe0e0e0);
-    const ambient = new THREE.AmbientLight(0xffffff, 0.35);
-    this.scene.add(ambient);
-  }
-
-  ensureCamera() {
-    if (this.camera) return;
-    const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-    const cam = new THREE.OrthographicCamera(-1, 1, 1 / aspect, -1 / aspect, 0.0001, 1e6);
-    cam.position.set(0, 0, 10);
-    cam.lookAt(0, 0, 0);
-    this.camera = cam;
-  }
-
-  ensureControls() {
-    if (this.controls) return;
-    const dom = this.plotAreaSel?.node?.();
-    if (!dom) return;
-    this.controls = new OrbitControls(this.camera, dom);
-    this.controls.enableDamping = true;
-    this.controls.enableRotate = false;
-    this.controls.addEventListener("start", () => { this._activeController = true; });
-    this.controls.addEventListener("end", () => { this._activeController = false; });
-    this.controls.addEventListener("change", () => {
-      if (this._activeController && this.layout.cameraSync) {
-        this.publishSharedCameraState();
-      }
-      this.requestRender();
-      if (this.lineUuids.length) {
-        this.updateCutLines();
-        this.addAxes();
-      }
-    });
   }
 
   updateContent() {
-    if (this.camera?.isOrthographicCamera) {
-      const viewHeight = Math.max(1e-6, this.plotAreaHeight);
-      const viewWidth = Math.max(1e-6, this.plotAreaWidth);
-      this.camera.left = -viewWidth / 2;
-      this.camera.right = viewWidth / 2;
-      this.camera.top = viewHeight / 2;
-      this.camera.bottom = -viewHeight / 2;
-      this.camera.updateProjectionMatrix();
-    }
-
-    if (this.layout.cameraSync && !this._activeController) {
-      this.applySharedCameraState();
-    }
-
     const hasPoints = this.data?.series?.some((series) => series.data?.length);
     if (!hasPoints || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       this.clearLines();
@@ -123,7 +57,7 @@ class LineSeriesGL extends WebGLPlotBase {
     // Cuts default to the middle of the first usable range. Their dimension
     // subscriptions survive subsequent resizes and empty selections.
     if (!this.cuts.length) {
-      this.initCuts();
+      bindLineCuts(this, this.xRange, this.yRange);
     }
 
     this.clearLines();
@@ -131,13 +65,11 @@ class LineSeriesGL extends WebGLPlotBase {
 
     this.addAxes();
     this.cuts.forEach((cut) => {
-      if (!cut.lineAdded) {
+      if (!cut.line) {
         this.addCutLine(cut);
       }
       this.setCutLinePosition(cut.dimensionName);
     });
-
-    this.controls?.update();
   }
 
   setRanges() {
@@ -160,8 +92,8 @@ class LineSeriesGL extends WebGLPlotBase {
 
   buildLines() {
     const colour = this.layout.colourMap === undefined ? d3.scaleOrdinal(d3.schemeTableau10) : d3.scaleOrdinal(this.layout.colourMap);
-    if (this.layout.cSet !== undefined && this.filter) {
-      colour.domain(Array.isArray(this.layout.cSet) ? this.layout.cSet : this.filter.categoricalUniqueValues[this.layout.cSet]);
+    if (this.layout.cSet !== undefined && this.highlightFilter) {
+      colour.domain(Array.isArray(this.layout.cSet) ? this.layout.cSet : this.highlightFilter.categoricalUniqueValues[this.layout.cSet]);
     }
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
@@ -262,30 +194,13 @@ class LineSeriesGL extends WebGLPlotBase {
     }
   }
 
-  publishSharedCameraState() {
-    if (!this.plotGroupState) return;
-    this.plotGroupState.sharedCamera = {
-      position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
-      zoom: this.camera.zoom
-    };
-  }
-
-  applySharedCameraState() {
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared || !this.camera) return;
-    if (shared.position) this.camera.position.copy(shared.position);
-    if (shared.rotation) this.camera.rotation.copy(shared.rotation);
-    if (shared.zoom) this.camera.zoom = shared.zoom;
-    this.camera.updateProjectionMatrix();
-  }
-
-  highlightItems() {
-    if (!this.filter) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
+  highlightItems(highlightItemIds = this.highlightedItemIds) {
+    if (!this.highlightFilter || !this.scene) {
+      return;
+    }
     const colour = this.layout.colourMap === undefined ? d3.scaleOrdinal(d3.schemeTableau10) : d3.scaleOrdinal(this.layout.colourMap);
     if (this.layout.cSet !== undefined) {
-      colour.domain(Array.isArray(this.layout.cSet) ? this.layout.cSet : this.filter.categoricalUniqueValues[this.layout.cSet]);
+      colour.domain(Array.isArray(this.layout.cSet) ? this.layout.cSet : this.highlightFilter.categoricalUniqueValues[this.layout.cSet]);
     }
     this.scene.children.forEach((obj) => {
       if (!obj.userData.seriesData) return;
@@ -305,50 +220,6 @@ class LineSeriesGL extends WebGLPlotBase {
       obj.material.needsUpdate = true;
     });
     this.requestRender();
-  }
-
-  handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
-  handleDimensionChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
-  initCuts() {
-    if (!this.layout.cuts?.length) return;
-    const requestCreateDimension = this.contextEvents?.dimensions?.create;
-    const dimensions = this.contextState?.dimensions;
-    this.cuts = [];
-    this.layout.cuts.forEach((cut) => {
-      if (this.cuts.map((d) => d.dimensionName).includes(cut.dimensionName)) return;
-      const cutToAdd = { ...cut, lineAdded: false, line: null, point: new THREE.Vector3(), brushing: false };
-      let avgValue;
-      if (cut.type == "x") {
-        avgValue = d3.mean(this.xRange);
-      } else if (cut.type == "y") {
-        avgValue = d3.mean(this.yRange);
-      }
-      const initValue = cut.value ?? avgValue;
-      const existing = dimensions?.find((entry) => entry.name === cut.dimensionName);
-      if (requestCreateDimension && existing?.state?.value == null) {
-        requestCreateDimension.state = { name: cut.dimensionName, value: initValue };
-      }
-      const dimension = dimensions?.find((d) => d.name == cut.dimensionName);
-      const dimValue = dimension?.state?.value ?? initValue;
-      cutToAdd.value = dimValue;
-      if (dimension) {
-        this.subscribe(dimension, (data) => {
-          const c = this.cuts.find((d) => d.dimensionName == cut.dimensionName);
-          if (!c) return;
-          c.value = data.value;
-          this.setCutLinePosition(cut.dimensionName);
-        });
-      }
-      this.cuts.push(cutToAdd);
-    });
   }
 
   addCutLine(cut) {
@@ -375,7 +246,6 @@ class LineSeriesGL extends WebGLPlotBase {
     line.computeLineDistances();
     line.renderOrder = 15;
     cut.line = line;
-    cut.lineAdded = true;
     this.cutLineMeshes.set(cut.dimensionName, line);
     this.scene.add(line);
   }
@@ -410,7 +280,6 @@ class LineSeriesGL extends WebGLPlotBase {
     const cut = this.cuts.find((entry) => entry.dimensionName === name);
     if (cut) {
       cut.line = null;
-      cut.lineAdded = false;
     }
   }
 

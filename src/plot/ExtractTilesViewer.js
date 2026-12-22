@@ -3,9 +3,7 @@
 // ExtractTilesViewer owns camera and manifest changes. TileManager selects
 // visible tiles and discards outstanding loads when their manifest changes.
 
-import * as d3 from "d3v7";
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
@@ -17,113 +15,28 @@ class ExtractTilesViewer extends WebGLPlotBase {
     options.layout.cameraSync = options.layout.cameraSync ?? false;
     super(options);
     this.componentType = "ExtractTilesViewer";
-    this.filter = null;
-    this.scene = null;
-    this.camera = null;
-    this.controls = null;
     this.tileManager = null;
     this.manifestVersion = 0;
-    this.cameraLight = null;
     this.cameraDimConfig = this.layout.setCameraFromDimensions || null;
-    this.cameraDimSubs = [];
-    this._activeController = false;
   }
 
   initBindings() {
     super.initBindings();
 
-    const filterId = this.layout.filterId || this.fetchData?.filterId || this.data?.filterId;
-    if (filterId && this.contextState?.filters) {
-      this.filter = this.contextState.filters.find(f => f.id === filterId) || null;
-      if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-      }
-    }
-
-    if (this.fetchData?.getUrlFromDimensions) {
-      const requestCreateDimension = this.contextEvents?.dimensions?.create;
-      const dimensions = this.contextState?.dimensions;
-      const dimensionNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
-
-      dimensionNames.forEach(dimName => {
-        if (requestCreateDimension) {
-          requestCreateDimension.state = { name: dimName, value: null };
-        }
-        const dimension = dimensions?.find(d => d.name == dimName);
-        if (dimension) {
-          this.subscribe(dimension, this.handleDimensionChange);
-        }
-      });
-    }
     this.initCameraDimensionBindings();
   }
 
-  ensureScene() {
-    if (this.scene) return;
-    super.ensureScene();
-    this.scene.background = new THREE.Color(0xe0e0e0);
-    const ambient = new THREE.AmbientLight(0xffffff, 0.35);
-    this.scene.add(ambient);
+  configureControls(controls) {
+    controls.enableDamping = false;
   }
 
-  ensureCamera() {
-    if (this.camera) return;
-    const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-    this.camera = new THREE.PerspectiveCamera(60, aspect, 0.01, 10000);
-    this.camera.position.set(0, 0, 2);
-    this.cameraLight = new THREE.DirectionalLight(0xffffff, 1.0);
-    this.cameraLight.position.set(0, 0, 1);
-    this.camera.add(this.cameraLight);
-    this.scene.add(this.camera);
-  }
-
-  ensureControls() {
-    if (this.controls) return;
-    const dom = this.plotAreaSel?.node?.();
-    if (!dom) return;
-    this._controlsDom = dom;
-    this._domHandlers = this._domHandlers || {};
-    this._domHandlers.pointerDown = (e) => { e.preventDefault(); e.stopPropagation(); };
-    this._domHandlers.pointerMove = (e) => e.stopPropagation();
-    this._domHandlers.wheel = (e) => { e.preventDefault(); e.stopPropagation(); };
-    dom.style.touchAction = "none";
-    dom.style.msTouchAction = "none";
-    dom.addEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
-    ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
-      dom.addEventListener(type, this._domHandlers.pointerMove, { passive: true });
-    });
-    dom.addEventListener("wheel", this._domHandlers.wheel, { passive: false });
-
-    this.controls = new OrbitControls(this.camera, dom);
-    this.controls.enableDamping = false;
-    this.controls.addEventListener("start", () => { this._activeController = true; });
-    this.controls.addEventListener("end", () => { this._activeController = false; });
-    this.controls.addEventListener("change", () => {
-      if (this._activeController && this.layout.cameraSync) {
-        this.publishSharedCameraState();
-      }
-      if (this.tileManager) {
-        this.tileManager.tick();
-      }
-      this.requestRender();
-    });
+  onControlsChange() {
+    this.tileManager?.tick();
   }
 
   updateContent() {
     if (this.removed) {
       return;
-    }
-
-    if (this.camera?.isPerspectiveCamera) {
-      const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-      if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
-        this.camera.aspect = aspect;
-        this.camera.updateProjectionMatrix();
-      }
-    }
-
-    if (this.layout.cameraSync && this.plotGroupState?.sharedCamera && !this._activeController) {
-      this.applySharedCameraState();
     }
 
     if (!this.data) {
@@ -156,59 +69,27 @@ class ExtractTilesViewer extends WebGLPlotBase {
       const manifestUrl = this.fetchData?.url || this.requestState?.lastUrl || null;
       this.tileManager.loadManifest(manifest, version, manifestUrl);
       this.recenterCamera(manifest);
-      this.highlightItems();
       this.newData = false;
     }
 
     this.tileManager.tick();
-    this.controls?.update();
-  }
-
-  publishSharedCameraState() {
-    if (!this.plotGroupState) return;
-    this.plotGroupState.sharedCamera = {
-      position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
-      zoom: this.camera.zoom
-    };
-  }
-
-  applySharedCameraState() {
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared || !this.camera) return;
-    if (shared.position) this.camera.position.copy(shared.position);
-    if (shared.rotation) this.camera.rotation.copy(shared.rotation);
-    if (shared.zoom) this.camera.zoom = shared.zoom;
-    this.camera.updateProjectionMatrix();
-  }
-
-  handleDimensionChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
   }
 
   initCameraDimensionBindings() {
-    if (!this.cameraDimConfig) return;
     const cfg = this.cameraDimConfig;
-    const dims = this.contextState?.dimensions || [];
-    const requestCreateDimension = this.contextEvents?.dimensions?.create;
-    const names = new Set();
-    ["position", "target", "up"].forEach(key => {
-      const block = cfg[key];
-      if (!block) return;
-      Object.values(block).forEach(n => { if (typeof n === "string") names.add(n); });
-    });
-    ["zoom", "fov"].forEach(key => {
-      const n = cfg[key];
-      if (typeof n === "string") names.add(n);
-    });
-    names.forEach(name => {
-      if (requestCreateDimension) {
-        requestCreateDimension.state = { name, value: null };
+    if (!cfg) {
+      return;
+    }
+    const names = [cfg.zoom, cfg.fov];
+    for (const block of [cfg.position, cfg.target, cfg.up]) {
+      if (block) {
+        names.push(...Object.values(block));
       }
-      const dim = dims.find(d => d.name === name);
-      if (!dim) return;
-      this.subscribe(dim, this.applyCameraDimensions);
+    }
+    this.bindDimensions({
+      role: "camera",
+      names: names.filter((name) => typeof name === "string"),
+      onChange: this.applyCameraDimensions,
     });
     this.applyCameraDimensions();
   }
@@ -310,8 +191,12 @@ class ExtractTilesViewer extends WebGLPlotBase {
       if (Number.isFinite(f)) this.camera.fov = f;
     }
     this.camera.updateProjectionMatrix();
-    this.controls?.update();
-    this.tileManager?.tick();
+    // Projection-only changes do not emit an OrbitControls change event.
+    // When update() returns true the listener has already done both jobs.
+    if (!this.controls?.update()) {
+      this.onControlsChange();
+      this.requestRender();
+    }
   }
 
   recenterCamera(manifest) {
@@ -340,40 +225,9 @@ class ExtractTilesViewer extends WebGLPlotBase {
     this.controls?.update();
   }
 
-  highlightItems() {
-    if (!this.filter) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
-    const container = d3.select(`#${this.id}`);
-    const isHighlighted = highlightItemIds?.includes?.(this.itemId);
-    if (!isHighlighted) {
-      container.style("outline-width", "0px");
-      return;
-    }
-    container
-      .style("outline-style", "solid")
-      .style("outline-color", "red")
-      .style("outline-width", "4px")
-      .style("outline-offset", "0px")
-      .raise();
-  }
-
-  handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
   remove() {
     super.remove();
     this.tileManager?.dispose();
-    if (this._controlsDom && this._domHandlers) {
-      this._controlsDom.removeEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
-      ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
-        this._controlsDom.removeEventListener(type, this._domHandlers.pointerMove, { passive: true });
-      });
-      this._controlsDom.removeEventListener("wheel", this._domHandlers.wheel, { passive: false });
-    }
-    this._controlsDom = null;
-    this._domHandlers = null;
     this.tileManager = null;
   }
 }
@@ -475,7 +329,6 @@ class TileManager {
     this.version++;
     this._resetTiles();
     this.manifest = null;
-    this.scene = null;
     this.camera = null;
     this.renderer = null;
     this.onSceneChanged = null;

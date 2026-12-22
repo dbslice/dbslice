@@ -3,7 +3,6 @@
 // TriMesh3D reads the mesh buffers, updates geometry and schedules derived cut data.
 
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 import { interpolateSpectral } from "d3-scale-chromatic";
 import * as d3 from "d3v7";
@@ -26,7 +25,6 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.layout.showYAxis) this.marginAdd.left += 35;
     if (this.layout.showColorBar) this.marginAdd.right += 50;
     this.componentType = options.componentType || "TriMesh3D";
-    this._activeController = false;
     this.meshUuids = [];
     this.offsets = [];
     this.nSteps = 0;
@@ -40,96 +38,23 @@ class TriMesh3D extends WebGLPlotBase {
   initBindings() {
     super.initBindings();
 
-    const filterId = this.layout.filterId;
-    if (filterId && this.contextState?.filters) {
-      this.filter = this.contextState.filters.find((f) => f.id === filterId);
-      this.filterId = filterId;
-      if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-      }
-    }
-
-    const requestCreateDimension = this.contextEvents?.dimensions?.create;
-    const dimensions = this.contextState?.dimensions;
-    if (requestCreateDimension && dimensions && Array.isArray(this.layout.cuts)) {
-      this.layout.cuts.forEach((cut) => {
-        const name = cut.dimensionName;
-        if (!name) return;
-        requestCreateDimension.state = { name, value: cut.value ?? null };
-        const dim = dimensions.find((d) => d.name === name);
-        if (dim) {
-          this.subscribe(dim, (data) => this.onCutDimensionChange(name, data));
-        }
-      });
-    }
     this.initCuts();
-
-    // Dimension-driven URL fetching
-    if (this.fetchData?.getUrlFromDimensions) {
-      const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
-      const requestCreateDimension = this.contextEvents?.dimensions?.create;
-      const dimensions = this.contextState?.dimensions;
-      dimNames.forEach((dimName) => {
-        if (requestCreateDimension) {
-          requestCreateDimension.state = { name: dimName, value: null };
-        }
-        const dim = dimensions?.find((d) => d.name === dimName);
-        if (dim) {
-          this.subscribe(dim, (data) => this.handleDimensionChange(dimName, data));
-        }
-      });
+    const initialValues = new Map();
+    for (const cut of this.cuts) {
+      initialValues.set(cut.dimensionName, cut.value);
     }
-  }
-
-  ensureScene() {
-    if (this.scene) return;
-    super.ensureScene();
-    this.scene.background = new THREE.Color(0xe0e0e0);
-    const ambient = new THREE.AmbientLight(0xffffff, 0.35);
-    this.scene.add(ambient);
-  }
-
-  ensureCamera() {
-    if (this.camera) return;
-    const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-    const cam = new THREE.PerspectiveCamera(60, aspect, 0.01, 10000);
-    cam.position.set(0, 0, 2);
-    this.camera = cam;
-    this.cameraLight = new THREE.DirectionalLight(0xffffff, 1.0);
-    this.cameraLight.position.set(0, 0, 1);
-    this.camera.add(this.cameraLight);
-    this.scene.add(this.camera);
-  }
-
-  ensureControls() {
-    if (this.controls) return;
-    const dom = this.plotAreaSel?.node?.();
-    if (!dom) return;
-    this.controls = new OrbitControls(this.camera, dom);
-    this.controls.enableDamping = true;
-    this.controls.addEventListener("start", () => { this._activeController = true; });
-    this.controls.addEventListener("end", () => { this._activeController = false; });
-    this.controls.addEventListener("change", () => {
-      if (this._activeController && this.layout.cameraSync) {
-        this.publishSharedCameraState();
-      }
-      this.requestRender();
+    const values = this.bindDimensions({
+      role: "cuts",
+      names: initialValues.keys(),
+      initialValues,
+      onChange: this.onCutDimensionChange,
     });
+    for (const cut of this.cuts) {
+      cut.value = values.get(cut.dimensionName) ?? cut.value;
+    }
   }
 
   updateContent() {
-    if (this.camera?.isPerspectiveCamera) {
-      const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-      if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
-        this.camera.aspect = aspect;
-        this.camera.updateProjectionMatrix();
-      }
-    }
-
-    if (this.layout.cameraSync && !this._activeController) {
-      this.applySharedCameraState();
-    }
-
     if (!this.data?.byteLength || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       this.clearSurface();
       return;
@@ -153,8 +78,6 @@ class TriMesh3D extends WebGLPlotBase {
 
     this.addAxes();
     this.addColorBar();
-
-    this.controls?.update();
   }
 
   prepareColorScale() {
@@ -488,47 +411,6 @@ class TriMesh3D extends WebGLPlotBase {
       this.scene.remove(old);
     });
     this.meshUuids = [];
-  }
-
-  publishSharedCameraState() {
-    if (!this.plotGroupState) return;
-    this.plotGroupState.sharedCamera = {
-      position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
-      zoom: this.camera.zoom
-    };
-  }
-
-  applySharedCameraState() {
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared || !this.camera) return;
-    if (shared.position) this.camera.position.copy(shared.position);
-    if (shared.rotation) this.camera.rotation.copy(shared.rotation);
-    if (shared.zoom) this.camera.zoom = shared.zoom;
-    this.camera.updateProjectionMatrix();
-  }
-
-  handleDimensionChange(dimName, data) {
-    if (!this.fetchData) return;
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
-  highlightItems() {
-    if (!this.filter) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
-    const container = d3.select(`#${this.id}`);
-    const isHighlighted = highlightItemIds?.includes?.(this.itemId);
-    if (!isHighlighted) {
-      container.style("outline-width", "0px");
-      return;
-    }
-    container
-      .style("outline-style", "solid")
-      .style("outline-color", "red")
-      .style("outline-width", "4px")
-      .style("outline-offset", "0px")
-      .raise();
   }
 
   onCutDimensionChange(name, data) {

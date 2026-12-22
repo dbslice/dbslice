@@ -293,6 +293,51 @@ test("lines and viewers follow the selected IDs when a filter changes mid-reques
   assert.deepEqual(await readSeries(), []);
 });
 
+test("retained and new viewers both highlight from the selected filter", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  const fixture = await page.evaluateHandle(() => {
+    const group = window.testBoard.boxes.find((box) => box.component.ctrl);
+    const context = window.testContext;
+    const { filters, datasets } = context.sharedState.state;
+    context.addFilter(datasets[0].createFilter());
+    const [first, second] = filters;
+    const selection = group.component.boxEvents.data;
+    group.component.ctrl.layout.highlightItems = true;
+    selection.fetchByItemIds.state = { itemIds: [] };
+    return { group, selection, first, second };
+  });
+  await waitForModels(page, 0);
+  await fixture.evaluate(({ selection }) => {
+    selection.fetchByItemIds.state = { itemIds: ["item_00"] };
+  });
+  await waitForModels(page, 1);
+  const retainedId = await fixture.evaluate(({ group, selection, first, second }) => {
+    const retained = group.boxes[0].id;
+    first.highlightItemIds.state = { itemIds: ["item_00"] };
+    second.itemIdsInFilter.state = { itemIds: ["item_00", "item_02"], brushing: false };
+    second.highlightItemIds.state = { itemIds: ["item_02"] };
+    selection.fetchByFilter.state = { filterId: second.id };
+    return retained;
+  });
+  await waitForModels(page, 2);
+  const result = await fixture.evaluate(({ group, first, second }) => {
+    const highlighted = () => group.boxes
+      .filter((box) => document.getElementById(box.component.id).style.outlineWidth === "4px")
+      .map((box) => box.component.itemId);
+    first.highlightItemIds.state = { itemIds: ["item_00"] };
+    const initial = highlighted();
+    second.highlightItemIds.state = { itemIds: ["item_00"] };
+    const updated = highlighted();
+    const retained = group.boxes.find((box) => box.component.itemId === "item_00").id;
+    group.component.removePlot();
+    return { retained, initial, updated, remaining: second.highlightItemIds.observers.length };
+  });
+  assert.deepEqual(result, {
+    retained: retainedId, initial: ["item_02"], updated: ["item_00"], remaining: 0,
+  });
+});
+
 test("the item selector keeps numeric IDs and labels from the chosen dataset", async (t) => {
   const page = await openBoard(t);
   await page.locator(".plot-series").nth(3).waitFor();

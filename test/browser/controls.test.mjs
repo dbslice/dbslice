@@ -111,6 +111,56 @@ test("changing metadata properties replaces the active dimension and its group",
   });
 });
 
+test("switching filters replaces bar counts, highlights and both listeners", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  const result = await page.evaluate(async () => {
+    const bars = window.testBoard.boxes[1].component;
+    const context = window.testContext;
+    const { datasets, filters } = context.sharedState.state;
+    context.addFilter(datasets[0].createFilter());
+    const [first, second] = filters;
+    const listeners = (filter) => [
+      filter.itemIdsInFilter.observers.length,
+      filter.highlightItemIds.observers.length,
+    ];
+    const counts = () => bars.group.all().map((item) => item.value);
+    const highlighted = () => bars.plotAreaSel.selectAll("rect")
+      .filter(function () { return this.style.strokeWidth === "4px"; })
+      .data().map((item) => item.key);
+
+    const before = listeners(first);
+    const initial = counts();
+    second.requestSetContinuousFilterRange.state = { dimId: 0, range: [0.7, 0.84], brushing: false };
+    second.highlightItemIds.state = { itemIds: ["item_01"] };
+    bars.boxEvents.data.fetchByFilter.state = { filterId: second.id };
+    bars.boxEvents.data.fetchByFilter.state = { filterId: second.id };
+    await new Promise(requestAnimationFrame);
+    const switched = counts();
+    const current = listeners(second);
+    const released = listeners(first).map((count, i) => before[i] - count);
+    first.highlightItemIds.state = { itemIds: ["item_00"] };
+    const active = highlighted();
+    second.highlightItemIds.state = { itemIds: [] };
+    const cleared = highlighted();
+    second.requestSetContinuousFilterRange.state = { dimId: 0, range: [0.7, 0.8], brushing: false };
+    await new Promise(requestAnimationFrame);
+    const filtered = counts();
+    bars.removePlot();
+    return { initial, switched, released, current, active, cleared, filtered, after: listeners(second) };
+  });
+  assert.deepEqual(result, {
+    initial: [2, 2],
+    switched: [1, 1],
+    released: [1, 1],
+    current: [1, 1],
+    active: ["Improved"],
+    cleared: [],
+    filtered: [1, 0],
+    after: [0, 0],
+  });
+});
+
 test("a line cut keeps its dimension through empty data and releases it on removal", async (t) => {
   const page = await openBoard(t);
   await page.locator(".plot-series").nth(3).waitFor();

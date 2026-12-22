@@ -73,10 +73,20 @@ class Box extends bbBox {
         // passes the selection to the plots placed inside it.
         if (this.component?.itemSelection) {
             this.component.itemSelection.select(selection);
+            // Viewers present in both filters keep their scenes and controls.
+            if (selection.filter && this.component.ctrl) {
+                for (const child of this.boxes) {
+                    child.component?.bindHighlight({ filterId: selection.filter.id });
+                }
+            }
+            return;
+        }
+        if (selection.filter && this.component?.filter) {
+            this.component.bindFilter({ filterId: selection.filter.id });
             return;
         }
         for (const box of this.boxes) {
-            box.component?.itemSelection?.select(selection);
+            box.selectItems(selection);
         }
     }
 

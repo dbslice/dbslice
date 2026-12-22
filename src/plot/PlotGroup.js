@@ -4,8 +4,7 @@
 
 import { ItemSelection } from "./ItemSelection.js";
 import { Plot } from './Plot.js';
-import { Box } from '../core/Box.js';
-import { getComponentFromType } from './getComponentFromType.js';
+import { createItemBox } from "../core/composition/createItemBox.js";
 
 class PlotGroup extends Plot {
 
@@ -28,6 +27,7 @@ class PlotGroup extends Plot {
   }
 
   initBindings() {
+    super.initBindings();
     this.boxState.sharedCamera ??= { position: null, rotation: null, zoom: null };
     const source = this.ctrl?.fetchData;
     if (source) {
@@ -47,8 +47,6 @@ class PlotGroup extends Plot {
     if (data.brushing || this.removed) {
       return;
     }
-    const ctrl = this.ctrl;
-    const fetchData = ctrl.fetchData;
     const needed = new Set(data.itemIds);
     const boxesToRemove = [];
     for (const box of this.boxState.boxes) {
@@ -59,29 +57,10 @@ class PlotGroup extends Plot {
     if (!needed.size && !boxesToRemove.length) {
       return;
     }
-    const boxesToAdd = [];
-    const ComponentClass = getComponentFromType(ctrl.type);
-    for (const itemId of needed) {
-      const url = fetchData.urlTemplate.replace("${itemId}", itemId);
-      const plotFetchData = { ...fetchData, url };
-      delete plotFetchData.urlTemplate;
-      delete plotFetchData.itemIds;
-      delete plotFetchData.getItemIdsFromFilter;
-      delete plotFetchData.autoFetchOnFilterChange;
-      const plotLayout = { ...ctrl.layout };
-      if (plotLayout.title) {
-        plotLayout.title = plotLayout.title.replace("${itemId}", itemId);
-      }
-      const plot = new ComponentClass({ itemId, fetchData: plotFetchData, layout: plotLayout });
-      const box = new Box({
-        x: 0,
-        y: 0,
-        width: plotLayout.width,
-        height: plotLayout.height,
-        component: plot
-      });
-      boxesToAdd.push(box);
-    }
+    const highlightFilterId = this.itemSelection?.highlightFilterId;
+    const boxesToAdd = Array.from(needed, (itemId) => {
+      return createItemBox(this.ctrl, itemId, highlightFilterId);
+    });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
   }
 

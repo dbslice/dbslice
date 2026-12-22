@@ -13,23 +13,15 @@ class MetaDataHistogram extends SvgPlotBase {
     options.layout.xTickNumber ??= 5;
     super(options);
     this.componentType = options.componentType || "MetaDataHistogram";
-    this.filter = null;
     this.dimId = null;
+    this.dimension = null;
     this.brushing = false;
     this.xDomain = null;
   }
 
   initBindings() {
-    const filterId = this.data.filterId;
-    this.filter = this.contextState.filters.find((f) => f.id === filterId);
-    if (!this.filter) {
-      return;
-    }
-
-    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
-    if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-    }
+    super.initBindings();
+    this.bindFilter({ filterId: this.data?.filterId });
   }
 
   updateContent() {
@@ -38,12 +30,13 @@ class MetaDataHistogram extends SvgPlotBase {
     const height = this.plotAreaHeight;
     const property = this.data?.property;
     const dimId = this.filter?.continuousProperties.indexOf(property);
-    if (dimId !== this.dimId) {
+    const dim = this.filter?.continuousDims?.[dimId];
+    if (dim !== this.dimension) {
+      this.dimension = dim;
       this.dimId = dimId;
       this.xDomain = null;
       this.brushing = false;
     }
-    const dim = this.filter?.continuousDims?.[this.dimId];
     const extent = this.filter?.continuousExtents?.[property];
     if (!dim || extent?.[0] == null || width <= 0 || height <= 0) {
       plotArea.selectAll("*").remove();
@@ -93,9 +86,6 @@ class MetaDataHistogram extends SvgPlotBase {
 
     if (!this.brushing) {
       this.drawBrush(x);
-    }
-    if (this.layout.highlightItems) {
-      this.highlightItems();
     }
   }
 
@@ -174,8 +164,7 @@ class MetaDataHistogram extends SvgPlotBase {
     gY.call(yAxis);
   }
 
-  highlightItems() {
-    const ids = this.filter?.highlightItemIds?.state?.itemIds ?? [];
+  highlightItems(ids = this.highlightedItemIds) {
     const highlighted = new Set(ids);
     this.plotAreaSel.selectAll(".bar")
       .style("stroke", "red")
@@ -183,11 +172,6 @@ class MetaDataHistogram extends SvgPlotBase {
         const containsHighlight = bin.some((item) => highlighted.has(item.itemId));
         return containsHighlight ? "4px" : "0px";
       });
-  }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
   }
 }
 

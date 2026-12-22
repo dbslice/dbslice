@@ -1,3 +1,7 @@
+// Share data, filters and one WebGL renderer among a set of boards.
+//
+// Context registers boards and keeps the renderer alive when a board is removed.
+
 import { Context as bbContext } from 'board-box';
 import { Observable } from 'board-box';
 import { Board } from './Board.js';
@@ -62,6 +66,43 @@ class Context extends bbContext {
         };
         this.maxDataset = 0;
         this.maxFilter = 0;
+    }
+
+    addBoard(board) {
+        if (board.removed) {
+            throw new Error("A removed board cannot be registered again.");
+        }
+        const id = super.addBoard(board);
+        board._unregister = (mounted) => {
+            const index = this.boards.indexOf(board);
+            if (index < 0) {
+                return;
+            }
+            this.boards.splice(index, 1);
+            if (!mounted) {
+                return;
+            }
+
+            // The renderer may still be clipped to the last plot that drew.
+            const renderer = this.sharedState.services.renderer;
+            const clipped = renderer.getScissorTest();
+            renderer.setScissorTest(false);
+            renderer.clear();
+            renderer.setScissorTest(clipped);
+            for (const sibling of this.boards) {
+                sibling.sharedState.services.scheduler.markDirty();
+            }
+        };
+        return id;
+    }
+
+    removeBoard(boardOrId) {
+        const board = this.boards.find((entry) => entry === boardOrId || entry.id === boardOrId);
+        if (!board) {
+            return false;
+        }
+        board.remove();
+        return true;
     }
 
     addDataset(dataset) {

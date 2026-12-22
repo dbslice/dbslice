@@ -14,19 +14,12 @@ class MetaDataScatter extends SvgPlotBase {
     super(options);
     this.componentType = options.componentType || "MetaDataScatter";
     this.zoom = d3.zoom().scaleExtent([0.01, Infinity]);
-    this.filter = null;
     this.dimId = null;
   }
 
   initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find(f => f.id === filterId);
-    if (!this.filter) return;
-
-    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
-    if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-    }
+    super.initBindings();
+    this.bindFilter({ filterId: this.data?.filterId });
   }
 
   updateContent() {
@@ -45,8 +38,6 @@ class MetaDataScatter extends SvgPlotBase {
       d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0);
       return;
     }
-    const highlightItemsFlag = layout.highlightItems;
-    const highlightItemIds = this.filter.highlightItemIds;
 
     let xRange, yRange;
     if (!layout.xRange) {
@@ -244,9 +235,7 @@ class MetaDataScatter extends SvgPlotBase {
         .style("left", target.attr("cx") + "px")
         .style("top", target.attr("cy") - 30 + "px");
 
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [d.itemId] };
-      }
+      this.publishHighlight([d.itemId]);
     };
 
     const tipOff = (event) => {
@@ -254,9 +243,7 @@ class MetaDataScatter extends SvgPlotBase {
       d3.select(event.target).attr("r", 5);
       d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
 
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [] };
-      }
+      this.publishHighlight([]);
     };
 
     markers.on("mouseover", tipOn).on("mouseout", tipOff);
@@ -292,11 +279,12 @@ class MetaDataScatter extends SvgPlotBase {
     super.remove();
   }
 
-  highlightItems() {
-    if (!this.filter || !this.data) return;
+  highlightItems(highlightItemIds = this.highlightedItemIds) {
+    if (!this.filter || !this.data) {
+      return;
+    }
     const layout = this.layout;
     const plotArea = this.plotAreaSel;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
     const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
     const cProperty = this.data.cProperty;
     const colour = layout.colourMap === undefined ? d3.scaleOrdinal(d3.schemeTableau10) : d3.scaleOrdinal(layout.colourMap);
@@ -322,11 +310,6 @@ class MetaDataScatter extends SvgPlotBase {
           .raise();
       });
     }
-  }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
   }
 }
 

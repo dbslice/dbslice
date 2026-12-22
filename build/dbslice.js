@@ -62392,6 +62392,10 @@ class Plot extends Component {
 
     this.componentType = null;
     this.icons = [];
+    this.filter = null;
+    this.highlightFilter = null;
+    this._onHighlight = null;
+    this.derivedDataStore = null;
     this.subscriptions = [];
     this._pendingFrame = null;
     this._mounted = false;
@@ -62559,6 +62563,10 @@ class Plot extends Component {
     if (this.fetchError) {
       this.setFetchError(null);
     }
+    // New marks may have appeared while the highlight was already active.
+    if (this._onHighlight && this.highlightedItemIds.length) {
+      this._onHighlight(this.highlightedItemIds);
+    }
     this.setLasts();
     this.requestRender?.();
   }
@@ -62573,10 +62581,135 @@ class Plot extends Component {
     });
   }
 
-  // hooks to override in subclasses
   createPlotArea() {}
-  initBindings() {}
   async updateContent() {}
+
+  initBindings() {
+    const source = this.fetchData;
+    if (source?.getUrlFromDimensions) {
+      this.bindDimensions({ names: source.getUrlFromDimensions.dimensionNames });
+    }
+    if (source?.derivedDataName) {
+      this.bindDerivedData({ name: source.derivedDataName });
+    }
+  }
+
+  requestDataUpdate() {
+    this.fetchDataNow = true;
+    this.requestUpdate();
+  }
+
+  // ---- Shared inputs ----
+  getFilterById(filterId) {
+    if (filterId == null) {
+      return null;
+    }
+    return this.contextState?.filters?.find((entry) => entry.id === filterId) ?? null;
+  }
+
+  bindFilter({ filterId, onChange = this.requestUpdate, highlightFilterId = filterId }) {
+    if (this.removed) {
+      return null;
+    }
+    const previous = this.filter;
+    this.releaseBindings("filter");
+    this.filter = this.getFilterById(filterId);
+    this.subscribe(this.filter?.itemIdsInFilter, onChange, "filter");
+    this.bindHighlight({ filterId: highlightFilterId });
+    if (previous !== this.filter && this._updateId > 0) {
+      this.requestUpdate();
+    }
+    return this.filter;
+  }
+
+  get highlightedItemIds() {
+    return this.highlightFilter?.highlightItemIds?.state?.itemIds ?? [];
+  }
+
+  publishHighlight(itemIds) {
+    if (this._onHighlight) {
+      this.highlightFilter.highlightItemIds.state = { itemIds };
+    }
+  }
+
+  bindHighlight({
+    filterId = this.filter?.id,
+    enabled = this.layout.highlightItems ?? true,
+    onChange = this.highlightItems,
+  } = {}) {
+    if (this.removed) {
+      return [];
+    }
+    if (this._onHighlight && this.highlightedItemIds.length) {
+      this._onHighlight([]);
+    }
+    this.releaseBindings("highlight");
+    this.highlightFilter = this.getFilterById(filterId);
+    const highlights = this.highlightFilter?.highlightItemIds;
+    this._onHighlight = enabled && highlights ? onChange : null;
+    if (this._onHighlight) {
+      this.subscribe(highlights, ({ itemIds }) => onChange.call(this, itemIds), "highlight");
+      if (this._updateId > 0 && this.highlightedItemIds.length) {
+        this._onHighlight(this.highlightedItemIds);
+      }
+    }
+    return this.highlightedItemIds;
+  }
+
+  /** A dimension can drive a URL, a cut and a camera independently. Rebind
+   * only the named use and keep the live value when another plot set it first. */
+  bindDimensions({
+    names = [],
+    initialValues = new Map(),
+    role = "data",
+    onChange = this.requestDataUpdate,
+  }) {
+    const values = new Map();
+    if (this.removed) {
+      return values;
+    }
+    const key = `dimensions:${role}`;
+    this.releaseBindings(key);
+    const dimensions = this.contextState?.dimensions ?? [];
+    const create = this.contextEvents.dimensions?.create;
+    for (const name of new Set(names)) {
+      if (!name) {
+        continue;
+      }
+      let dimension = dimensions.find((entry) => entry.name === name);
+      const value = initialValues.get(name) ?? null;
+      if (create && (!dimension || (dimension.state.value == null && value != null))) {
+        create.state = { name, value };
+        dimension = dimensions.find((entry) => entry.name === name);
+      }
+      values.set(name, dimension?.state.value ?? value);
+      this.subscribe(dimension, (state) => onChange.call(this, name, state), key);
+    }
+    return values;
+  }
+
+  bindDerivedData({ name, onChange = this.requestDataUpdate }) {
+    if (this.removed) {
+      return;
+    }
+    const previous = this.derivedDataStore;
+    this.releaseBindings("derived");
+    const stores = this.contextState?.derivedData ?? [];
+    let store = stores.find((entry) => entry.name === name);
+    const create = this.contextEvents.derivedData?.createStore;
+    if (name && !store && create) {
+      create.state = { name };
+      store = stores.find((entry) => entry.name === name);
+    }
+    this.derivedDataStore = store ?? null;
+    if (store) {
+      this.subscribe(store.newData, () => onChange.call(this, store.data), "derived");
+    }
+    if (previous !== this.derivedDataStore && this._updateId > 0) {
+      this.requestDataUpdate();
+    }
+    return store?.data;
+  }
 
   // ---- Header + icons ----
   addTitle() {
@@ -62695,6 +62828,9 @@ class Plot extends Component {
       const selection = this.itemSelection;
       const source = selection?.source === this.fetchData ? selection.snapshot() : this.fetchData;
       const options = { ...source, signal: request.signal };
+      if (this.derivedDataStore) {
+        options.derivedDataName = this.derivedDataStore.name;
+      }
       const requestState = { ...this.requestState };
       const result = await fetchPlotData(options, derivedData, dimensions, requestState);
       if (!isCurrent()) {
@@ -62806,12 +62942,24 @@ class Plot extends Component {
   }
 
   // ---- Subscription helpers ----
-  subscribe(observable, handler) {
-    if (!observable || !handler) return null;
+  subscribe(observable, handler, key) {
+    if (this.removed || !observable || !handler) {
+      return null;
+    }
     const bound = handler.bind(this);
     const id = observable.subscribe(bound);
-    this.subscriptions.push({ observable, id });
+    this.subscriptions.push({ observable, id, key });
     return id;
+  }
+
+  releaseBindings(key) {
+    this.subscriptions = this.subscriptions.filter((sub) => {
+      if (sub.key !== key) {
+        return true;
+      }
+      sub.observable.unsubscribeById(sub.id);
+      return false;
+    });
   }
 
   unsubscribe(observable, id) {
@@ -62836,6 +62984,10 @@ class Plot extends Component {
       this._pendingFrame = null;
     }
     this.removeSubscriptions();
+    this._onHighlight = null;
+    this.highlightFilter = null;
+    this.filter = null;
+    this.derivedDataStore = null;
   }
 }
 
@@ -62849,14 +63001,11 @@ class ItemSelection {
     this.plot = plot;
     this.source = source;
     this.onChange = onChange;
-    this.listeners = [];
 
-    const filters = plot.contextState?.filters ?? [];
     const filterId = source.filterId ?? plot.layout.filterId;
-    const filter = filters.find((entry) => entry.id === filterId);
+    const filter = plot.getFilterById(filterId);
     this.datasetId = source.datasetId ?? filter?.datasetId;
-    const highlightId = plot.layout.filterId ?? source.filterId;
-    this.highlightFilter = filters.find((entry) => entry.id === highlightId);
+    this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? source.filterId;
     if (source.getItemIdsFromFilter && filter) {
       this.select({ filter }, true);
     } else {
@@ -62868,47 +63017,33 @@ class ItemSelection {
     if (this.plot.removed) {
       return;
     }
-    for (const { observable, id } of this.listeners) {
-      this.plot.unsubscribe(observable, id);
-    }
-    this.listeners = [];
-
     if (filter) {
       this.datasetId = filter.datasetId ?? this.source.datasetId;
       if (!initial) {
-        this.highlightFilter = filter;
+        this.highlightFilterId = filter.id;
       }
-      const membership = filter.itemIdsInFilter;
-      itemIds = membership.state.itemIds;
-      // A controlled group can request a one-off initial list. Choosing a
-      // filter in the selector switches back to following live membership.
-      const follow = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
-      if (follow) {
-        this.listen(membership, (change) => {
-          if (!change.brushing) {
-            this.itemIds = change.itemIds.slice();
-            this.onChange(this.itemIds);
-          }
-        });
-      }
+      itemIds = filter.itemIdsInFilter.state.itemIds;
     }
 
-    if (this.plot.highlightItems) {
-      this.plot.filter = this.highlightFilter;
-      const highlights = this.highlightFilter?.highlightItemIds;
-      if (this.plot.layout.highlightItems && highlights) {
-        this.listen(highlights, this.plot.highlightItems);
-      }
-    }
+    // A group can request a one-off initial list. Selecting a filter later
+    // always follows live membership. Explicit IDs retain only the highlight.
+    const follow = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
+    this.plot.bindFilter({
+      filterId: filter?.id,
+      highlightFilterId: this.highlightFilterId,
+      onChange: follow ? (change) => this.membershipChanged(change) : null,
+    });
     this.itemIds = itemIds?.slice() ?? [];
     if (!initial) {
       this.onChange(this.itemIds);
     }
   }
 
-  listen(observable, handler) {
-    const id = this.plot.subscribe(observable, handler);
-    this.listeners.push({ observable, id });
+  membershipChanged({ itemIds, brushing }) {
+    if (!brushing) {
+      this.itemIds = itemIds.slice();
+      this.onChange(this.itemIds);
+    }
   }
 
   snapshot() {
@@ -62933,17 +63068,10 @@ class ItemSelection {
 
 function initLineSelection(plot) {
   if (plot.fetchData?.urlTemplate) {
-    plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => {
-      plot.fetchDataNow = true;
-      plot.requestUpdate();
-    });
+    plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => plot.requestDataUpdate());
     return;
   }
-  const filterId = plot.layout.filterId ?? plot.fetchData?.filterId;
-  plot.filter = plot.contextState?.filters?.find((entry) => entry.id === filterId);
-  if (plot.layout.highlightItems && plot.filter?.highlightItemIds) {
-    plot.subscribe(plot.filter.highlightItemIds, plot.highlightItems);
-  }
+  plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
 }
 
 /**
@@ -102395,7 +102523,11 @@ class WebGLPlotBase extends Plot {
     super(options);
     this.scene = null;
     this.camera = null;
+    this.cameraLight = null;
     this.controls = null;
+    this._controlHandlers = null;
+    this._activeController = false;
+    this._lastSharedCamera = null;
     this.renderer = null;
     this.overlay = null;
     this.renderObserverId = null;
@@ -102415,6 +102547,7 @@ class WebGLPlotBase extends Plot {
 
   updatePlotAreaSize() {
     super.updatePlotAreaSize();
+    this.resizeCamera();
     if (!this.overlay) {
       return;
     }
@@ -102429,6 +102562,7 @@ class WebGLPlotBase extends Plot {
   }
 
   initBindings() {
+    super.initBindings();
     this.renderer = this.contextServices?.renderer ?? null;
     const renderEvent = this.boardEvents?.webgl?.render ?? null;
 
@@ -102446,16 +102580,189 @@ class WebGLPlotBase extends Plot {
     this.ensureScene();
     this.ensureCamera();
     this.ensureControls();
+    if (this.itemId != null) {
+      const filterId = this.layout.filterId ?? this.fetchData?.filterId ?? this.data?.filterId;
+      this.bindHighlight({ filterId });
+    }
   }
 
   ensureScene() {
-    if (this.scene) return;
+    if (this.scene) {
+      return;
+    }
     this.scene = new Scene();
+    this.scene.background = new Color(0xe0e0e0);
+    const ambient = new AmbientLight(0xffffff, 0.35);
+    this.scene.add(ambient);
   }
 
-  // subclasses should override
-  ensureCamera() {}
-  ensureControls() {}
+  highlightItems(ids = this.highlightedItemIds) {
+    const container = select$1(`#${this.id}`);
+    if (!ids.includes(this.itemId)) {
+      container.style("outline-width", "0px");
+      return;
+    }
+    container
+      .style("outline-style", "solid")
+      .style("outline-color", "red")
+      .style("outline-width", "4px")
+      .style("outline-offset", "0px")
+      .raise();
+  }
+
+  getCameraSpec(type = "perspective") {
+    if (type === "ortho") {
+      return {
+        type: "ortho",
+        near: 0.0001,
+        far: 1e6,
+        position: [0, 0, 10],
+        lookAt: [0, 0, 0],
+        zoom: 1,
+        addLight: false,
+      };
+    }
+    return {
+      type: "perspective",
+      fov: 60,
+      near: 0.01,
+      far: 10000,
+      position: [0, 0, 2],
+      lookAt: [0, 0, 0],
+      zoom: 1,
+      addLight: true,
+    };
+  }
+
+  ensureCamera() {
+    if (this.camera) {
+      return;
+    }
+    const spec = this.getCameraSpec();
+    if (spec.type === "ortho") {
+      this.camera = new OrthographicCamera(-1, 1, 1, -1, spec.near, spec.far);
+    } else {
+      this.camera = new PerspectiveCamera(spec.fov, 1, spec.near, spec.far);
+    }
+    this.camera.position.fromArray(spec.position);
+    this.camera.lookAt(...spec.lookAt);
+    this.camera.zoom = spec.zoom ?? 1;
+    this.resizeCamera();
+
+    if (spec.addLight) {
+      this.cameraLight = new DirectionalLight(0xffffff, 1);
+      this.cameraLight.position.set(0, 0, 1);
+      this.camera.add(this.cameraLight);
+      this.scene.add(this.camera);
+    }
+  }
+
+  resizeCamera() {
+    const camera = this.camera;
+    if (!camera) {
+      return;
+    }
+
+    // The projection follows the full plot area in CSS pixels, even when clipped.
+    const width = Math.max(1e-6, this.plotAreaWidth);
+    const height = Math.max(1, this.plotAreaHeight);
+    if (camera.isOrthographicCamera) {
+      camera.left = -width / 2;
+      camera.right = width / 2;
+      camera.top = height / 2;
+      camera.bottom = -height / 2;
+    } else {
+      camera.aspect = width / height;
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  ensureControls() {
+    if (this.controls) {
+      return;
+    }
+    const dom = this.plotAreaSel.node();
+    if (!dom) {
+      return;
+    }
+
+    // Orbit gestures belong to this plot. Keep them from moving the enclosing board.
+    select$1(dom)
+      .on("pointerdown.orbit wheel.orbit", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }, { passive: false })
+      .on("pointermove.orbit pointerup.orbit pointercancel.orbit contextmenu.orbit", (event) => {
+        event.stopPropagation();
+      });
+
+    const controls = new OrbitControls(this.camera, dom);
+    this.controls = controls;
+    controls.enableDamping = true;
+    controls.target.fromArray(this.getCameraSpec().lookAt);
+    this.configureControls(controls);
+    controls.update();
+
+    this._controlHandlers = {
+      start: () => {
+        this._activeController = true;
+      },
+      end: () => {
+        this._activeController = false;
+      },
+      change: () => {
+        if (this._activeController && this.layout.cameraSync) {
+          this.publishSharedCameraState();
+        }
+        this.onControlsChange();
+        this.requestRender();
+      },
+    };
+    for (const [type, handler] of Object.entries(this._controlHandlers)) {
+      controls.addEventListener(type, handler);
+    }
+  }
+
+  configureControls(controls) {}
+  onControlsChange() {}
+
+  publishSharedCameraState() {
+    // Only PlotGroup initialises sharedCamera. Direct children of a board have no group.
+    const group = this.plotGroupState;
+    if (!this.layout.cameraSync || !group?.sharedCamera) {
+      return;
+    }
+    group.sharedCamera = {
+      position: this.camera.position.clone(),
+      rotation: this.camera.rotation.clone(),
+      up: this.camera.up.clone(),
+      zoom: this.camera.zoom,
+      target: this.controls.target.clone(),
+    };
+    this._lastSharedCamera = group.sharedCamera;
+  }
+
+  applySharedCameraState() {
+    if (!this.layout.cameraSync || this._activeController) {
+      return;
+    }
+    const shared = this.plotGroupState?.sharedCamera;
+    if (!shared?.position || shared === this._lastSharedCamera) {
+      return;
+    }
+
+    // Copy the view once per snapshot. A controls.update() here could apply local
+    // damping again and publish a second change while rendering the first one.
+    this._lastSharedCamera = shared;
+    this.camera.position.copy(shared.position);
+    this.camera.rotation.copy(shared.rotation);
+    this.camera.up.copy(shared.up);
+    this.camera.zoom = shared.zoom;
+    this.controls?.target.copy(shared.target);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    this.onControlsChange();
+  }
 
   requestRender() {
     if (!this.removed) {
@@ -102467,6 +102774,15 @@ class WebGLPlotBase extends Plot {
     super.remove();
     this.renderObserverId = null;
     this.clearStencilRects();
+    if (this._controlHandlers) {
+      for (const [type, handler] of Object.entries(this._controlHandlers)) {
+        this.controls.removeEventListener(type, handler);
+      }
+      select$1(this.controls.domElement).on(".orbit", null);
+      this._controlHandlers = null;
+    }
+    this._lastSharedCamera = null;
+    this._activeController = false;
     this.controls?.dispose();
     this.controls = null;
     this.overlay?.remove();
@@ -102479,6 +102795,7 @@ class WebGLPlotBase extends Plot {
 
   renderScene() {
     if (!this.scene || !this.camera || !this.renderer) return;
+    this.applySharedCameraState();
 
     const plotArea = this.plotAreaSel;
     if (plotArea.empty()) return;
@@ -104049,7 +104366,6 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.layout.showYAxis) this.marginAdd.left += 35;
     if (this.layout.showColorBar) this.marginAdd.right += 50;
     this.componentType = options.componentType || "TriMesh3D";
-    this._activeController = false;
     this.meshUuids = [];
     this.offsets = [];
     this.nSteps = 0;
@@ -104063,96 +104379,23 @@ class TriMesh3D extends WebGLPlotBase {
   initBindings() {
     super.initBindings();
 
-    const filterId = this.layout.filterId;
-    if (filterId && this.contextState?.filters) {
-      this.filter = this.contextState.filters.find((f) => f.id === filterId);
-      this.filterId = filterId;
-      if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-      }
-    }
-
-    const requestCreateDimension = this.contextEvents?.dimensions?.create;
-    const dimensions = this.contextState?.dimensions;
-    if (requestCreateDimension && dimensions && Array.isArray(this.layout.cuts)) {
-      this.layout.cuts.forEach((cut) => {
-        const name = cut.dimensionName;
-        if (!name) return;
-        requestCreateDimension.state = { name, value: cut.value ?? null };
-        const dim = dimensions.find((d) => d.name === name);
-        if (dim) {
-          this.subscribe(dim, (data) => this.onCutDimensionChange(name, data));
-        }
-      });
-    }
     this.initCuts();
-
-    // Dimension-driven URL fetching
-    if (this.fetchData?.getUrlFromDimensions) {
-      const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
-      const requestCreateDimension = this.contextEvents?.dimensions?.create;
-      const dimensions = this.contextState?.dimensions;
-      dimNames.forEach((dimName) => {
-        if (requestCreateDimension) {
-          requestCreateDimension.state = { name: dimName, value: null };
-        }
-        const dim = dimensions?.find((d) => d.name === dimName);
-        if (dim) {
-          this.subscribe(dim, (data) => this.handleDimensionChange(dimName, data));
-        }
-      });
+    const initialValues = new Map();
+    for (const cut of this.cuts) {
+      initialValues.set(cut.dimensionName, cut.value);
     }
-  }
-
-  ensureScene() {
-    if (this.scene) return;
-    super.ensureScene();
-    this.scene.background = new Color(0xe0e0e0);
-    const ambient = new AmbientLight(0xffffff, 0.35);
-    this.scene.add(ambient);
-  }
-
-  ensureCamera() {
-    if (this.camera) return;
-    const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-    const cam = new PerspectiveCamera(60, aspect, 0.01, 10000);
-    cam.position.set(0, 0, 2);
-    this.camera = cam;
-    this.cameraLight = new DirectionalLight(0xffffff, 1.0);
-    this.cameraLight.position.set(0, 0, 1);
-    this.camera.add(this.cameraLight);
-    this.scene.add(this.camera);
-  }
-
-  ensureControls() {
-    if (this.controls) return;
-    const dom = this.plotAreaSel?.node?.();
-    if (!dom) return;
-    this.controls = new OrbitControls(this.camera, dom);
-    this.controls.enableDamping = true;
-    this.controls.addEventListener("start", () => { this._activeController = true; });
-    this.controls.addEventListener("end", () => { this._activeController = false; });
-    this.controls.addEventListener("change", () => {
-      if (this._activeController && this.layout.cameraSync) {
-        this.publishSharedCameraState();
-      }
-      this.requestRender();
+    const values = this.bindDimensions({
+      role: "cuts",
+      names: initialValues.keys(),
+      initialValues,
+      onChange: this.onCutDimensionChange,
     });
+    for (const cut of this.cuts) {
+      cut.value = values.get(cut.dimensionName) ?? cut.value;
+    }
   }
 
   updateContent() {
-    if (this.camera?.isPerspectiveCamera) {
-      const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-      if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
-        this.camera.aspect = aspect;
-        this.camera.updateProjectionMatrix();
-      }
-    }
-
-    if (this.layout.cameraSync && !this._activeController) {
-      this.applySharedCameraState();
-    }
-
     if (!this.data?.byteLength || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       this.clearSurface();
       return;
@@ -104176,8 +104419,6 @@ class TriMesh3D extends WebGLPlotBase {
 
     this.addAxes();
     this.addColorBar();
-
-    this.controls?.update();
   }
 
   prepareColorScale() {
@@ -104511,47 +104752,6 @@ class TriMesh3D extends WebGLPlotBase {
       this.scene.remove(old);
     });
     this.meshUuids = [];
-  }
-
-  publishSharedCameraState() {
-    if (!this.plotGroupState) return;
-    this.plotGroupState.sharedCamera = {
-      position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
-      zoom: this.camera.zoom
-    };
-  }
-
-  applySharedCameraState() {
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared || !this.camera) return;
-    if (shared.position) this.camera.position.copy(shared.position);
-    if (shared.rotation) this.camera.rotation.copy(shared.rotation);
-    if (shared.zoom) this.camera.zoom = shared.zoom;
-    this.camera.updateProjectionMatrix();
-  }
-
-  handleDimensionChange(dimName, data) {
-    if (!this.fetchData) return;
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
-  highlightItems() {
-    if (!this.filter) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
-    const container = select$1(`#${this.id}`);
-    const isHighlighted = highlightItemIds?.includes?.(this.itemId);
-    if (!isHighlighted) {
-      container.style("outline-width", "0px");
-      return;
-    }
-    container
-      .style("outline-style", "solid")
-      .style("outline-color", "red")
-      .style("outline-width", "4px")
-      .style("outline-offset", "0px")
-      .raise();
   }
 
   onCutDimensionChange(name, data) {
@@ -109477,68 +109677,17 @@ class GLTFViewer extends WebGLPlotBase {
     this.componentType = options.componentType || "GLTFViewer";
     this.loader = new GLTFLoader();
     this.modelRoot = null;
-    this.cameraLight = null;
-    this._activeController = false;
     this._lastUrl = null;
     this._pendingModel = null;
   }
 
-  ensureScene() {
-    if (this.scene) return;
-    super.ensureScene();
-    this.scene.background = new Color(0xe0e0e0);
-    const ambient = new AmbientLight(0xffffff, 0.35);
-    this.scene.add(ambient);
-  }
-
-  ensureCamera() {
-    if (this.camera) return;
-    const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-    this.camera = new PerspectiveCamera(45, aspect, 0.01, 1e7);
-    this.camera.position.set(0, 0, 5);
-    this.camera.lookAt(0, 0, 0);
-    this.cameraLight = new DirectionalLight(0xffffff, 1.0);
-    this.cameraLight.position.set(0, 0, 1);
-    this.camera.add(this.cameraLight);
-    this.scene.add(this.camera);
-  }
-
-  ensureControls() {
-    if (this.controls) return;
-    const dom = this.plotAreaSel?.node?.();
-    if (!dom) return;
-
-    this.controls = new OrbitControls(this.camera, dom);
-    this.controls.enableDamping = true;
-
-    this.controls.addEventListener("start", () => { this._activeController = true; });
-    this.controls.addEventListener("end",   () => { this._activeController = false; });
-
-    this.controls.addEventListener("change", () => {
-      if (this._activeController && this.layout.cameraSync) {
-        this.publishSharedCameraState();
-      }
-      this.requestRender();
-    });
+  getCameraSpec() {
+    return { ...super.getCameraSpec(), fov: 45, far: 1e7, position: [0, 0, 5] };
   }
 
   async updateContent() {
     if (this.removed) {
       return;
-    }
-
-    // keep aspect updated
-    if (this.camera?.isPerspectiveCamera) {
-      const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-      if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
-        this.camera.aspect = aspect;
-        this.camera.updateProjectionMatrix();
-      }
-    }
-
-    // consume shared camera unless actively controlling
-    if (this.layout.cameraSync && !this._activeController) {
-      this.applySharedCameraState();
     }
 
     const url = this.data?.url;
@@ -109558,12 +109707,7 @@ class GLTFViewer extends WebGLPlotBase {
       this._pendingModel = request;
       request.ready = this.loadModel(url, request);
       await request.ready;
-      if (this.removed || this._lastUrl !== url) {
-        return;
-      }
     }
-
-    this.controls?.update();
   }
 
   async loadModel(url, request) {
@@ -109612,6 +109756,9 @@ class GLTFViewer extends WebGLPlotBase {
 
   frameModel() {
     if (!this.modelRoot || !this.camera?.isPerspectiveCamera) return;
+    if (this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position) {
+      return;
+    }
     const box = new Box3().setFromObject(this.modelRoot);
     const size = new Vector3();
     const center = new Vector3();
@@ -109624,24 +109771,6 @@ class GLTFViewer extends WebGLPlotBase {
     this.camera.lookAt(center);
     this.controls?.target.copy(center);
     this.controls?.update();
-  }
-
-  publishSharedCameraState() {
-    if (!this.plotGroupState) return;
-    this.plotGroupState.sharedCamera = {
-      position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
-      zoom: this.camera.zoom
-    };
-  }
-
-  applySharedCameraState() {
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared || !this.camera) return;
-    if (shared.position) this.camera.position.copy(shared.position);
-    if (shared.rotation) this.camera.rotation.copy(shared.rotation);
-    if (shared.zoom) this.camera.zoom = shared.zoom;
-    this.camera.updateProjectionMatrix();
   }
 
   applySimpleShading(root) {
@@ -109679,6 +109808,39 @@ class GLTFViewer extends WebGLPlotBase {
   }
 }
 
+// Initialise dimension-driven cuts for SVG and WebGL line plots.
+
+function bindLineCuts(plot, xRange, yRange) {
+  const cuts = new Map();
+  const initialValues = new Map();
+  for (const spec of plot.layout.cuts ?? []) {
+    const name = spec.dimensionName;
+    if (!name || cuts.has(name)) {
+      continue;
+    }
+    const range = spec.type === "x" ? xRange : yRange;
+    initialValues.set(name, spec.value ?? mean$1(range));
+    cuts.set(name, { ...spec, line: null, brushing: false });
+  }
+  if (!cuts.size) {
+    return;
+  }
+
+  const values = plot.bindDimensions({
+    role: "cuts",
+    names: cuts.keys(),
+    initialValues,
+    onChange(name, state) {
+      cuts.get(name).value = state.value;
+      plot.setCutLinePosition(name);
+    },
+  });
+  for (const [name, cut] of cuts) {
+    cut.value = values.get(name);
+  }
+  plot.cuts = [...cuts.values()];
+}
+
 // Create the local SVG surface and optional tooltip for a plot.
 
 class SvgPlotBase extends Plot {
@@ -109703,7 +109865,6 @@ class LineSeries extends SvgPlotBase {
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
     this.componentType = options.componentType || "LineSeries";
-    this.filter = null;
     this.cutDefaultColor = this.layout.cutLineColor || "#d0d5db";
     this.cuts = [];
     // A wheel gesture may span several updates. Keep its dispatcher and refresh
@@ -109720,34 +109881,8 @@ class LineSeries extends SvgPlotBase {
   }
 
   initBindings() {
+    super.initBindings();
     initLineSelection(this);
-
-    if (this.fetchData?.derivedDataName) {
-      const stores = this.contextState?.derivedData || [];
-      let store = stores.find(d => d.name === this.fetchData.derivedDataName);
-      if (!store && this.contextEvents?.derivedData?.createStore) {
-        this.contextEvents.derivedData.createStore.state = { name: this.fetchData.derivedDataName };
-        store = (this.contextState?.derivedData || []).find(d => d.name === this.fetchData.derivedDataName);
-      }
-      if (store?.newData) {
-        this.subscribe(store.newData, this.handleDerivedDataChange);
-      }
-    }
-
-    if (this.fetchData?.getUrlFromDimensions) {
-      const requestCreateDimension = this.contextEvents?.dimensions?.create;
-      const dimensions = this.contextState?.dimensions;
-      const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
-      dimNames.forEach((dimName) => {
-        if (requestCreateDimension) {
-          requestCreateDimension.state = { name: dimName, value: null };
-        }
-        const dim = dimensions?.find((d) => d.name === dimName);
-        if (dim) {
-          this.subscribe(dim, this.handleDimensionChange);
-        }
-      });
-    }
   }
 
   updateContent() {
@@ -109766,15 +109901,10 @@ class LineSeries extends SvgPlotBase {
       return;
     }
 
-    const highlightItemsFlag = layout.highlightItems;
     const lineWidth = layout.lineWidth || 2.5;
     const panZoomEnabled = layout.panZoom !== false;
     const cutDefaultColor = layout.cutLineColor || "#d0d5db";
     this.cutDefaultColor = cutDefaultColor;
-    let highlightItemIds;
-    if (highlightItemsFlag && this.filter) {
-      highlightItemIds = this.filter.highlightItemIds;
-    }
     const margin = layout.margin;
     const enableTips = layout.enableTips !== false;
 
@@ -109782,8 +109912,8 @@ class LineSeries extends SvgPlotBase {
     if (layout.cSet !== undefined) {
       if (Array.isArray(layout.cSet)) {
         colour.domain(layout.cSet);
-      } else if (this.filter) {
-        colour.domain(this.filter.categoricalUniqueValues[layout.cSet]);
+      } else if (this.highlightFilter) {
+        colour.domain(this.highlightFilter.categoricalUniqueValues[layout.cSet]);
       }
     }
 
@@ -109795,7 +109925,7 @@ class LineSeries extends SvgPlotBase {
     const yScale = this.yScale;
 
     if (!this.cuts.length) {
-      this.initCuts();
+      bindLineCuts(this, this.xDataRange, this.yDataRange);
     }
 
     let line$1;
@@ -110060,9 +110190,7 @@ class LineSeries extends SvgPlotBase {
         .html(`<span>${d.label}</span>`)
         .style("left", pointer$1(event)[0] + "px")
         .style("top", pointer$1(event)[1] + "px");
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [d.itemId] };
-      }
+      this.publishHighlight([d.itemId]);
     };
 
     const tipOff = () => {
@@ -110073,9 +110201,7 @@ class LineSeries extends SvgPlotBase {
           .style("stroke-width", "2.5px");
       }
       select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [] };
-      }
+      this.publishHighlight([]);
     };
 
     const tipOnMeanLine = (event, d) => {
@@ -110140,10 +110266,11 @@ class LineSeries extends SvgPlotBase {
     super.remove();
   }
 
-  highlightItems() {
-    if (!this.filter) return;
+  highlightItems(highlightItemIds = this.highlightedItemIds) {
+    if (!this.highlightFilter) {
+      return;
+    }
     const plotArea = this.plotAreaSel;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
     const lines = plotArea.selectAll(".line");
     const colour = this.layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(this.layout.colourMap);
 
@@ -110151,7 +110278,7 @@ class LineSeries extends SvgPlotBase {
       if (Array.isArray(this.layout.cSet)) {
         colour.domain(this.layout.cSet);
       } else {
-        colour.domain(this.filter.categoricalUniqueValues[this.layout.cSet]);
+        colour.domain(this.highlightFilter.categoricalUniqueValues[this.layout.cSet]);
       }
     }
 
@@ -110172,47 +110299,6 @@ class LineSeries extends SvgPlotBase {
           });
       });
     }
-  }
-
-  handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
-  initCuts() {
-    if (!this.layout.cuts?.length) return;
-    const requestCreateDimension = this.contextEvents?.dimensions?.create;
-    const dimensions = this.contextState?.dimensions;
-    this.layout.cuts.forEach((cut) => {
-      if (this.cuts.map(d => d.dimensionName).includes(cut.dimensionName)) {
-        return;
-      }
-      const cutToAdd = { ...cut, line: null, brushing: false };
-      let avgValue;
-      if (cut.type == "x") {
-        avgValue = mean$1(this.xDataRange);
-      } else if (cut.type == "y") {
-        avgValue = mean$1(this.yDataRange);
-      }
-      const initValue = cut.value ?? avgValue;
-      const dimensionName = cut.dimensionName;
-      const existing = dimensions?.find((entry) => entry.name === dimensionName);
-      if (requestCreateDimension && existing?.state?.value == null) {
-        requestCreateDimension.state = { name: dimensionName, value: initValue };
-      }
-      const dimension = dimensions?.find(d => d.name == dimensionName);
-      const dimValue = dimension?.state?.value ?? initValue;
-      cutToAdd.value = dimValue;
-      if (dimension) {
-        cutToAdd.dimensionObserverId = this.subscribe(dimension, (data) => {
-          const c = this.cuts.find(d => d.dimensionName == dimensionName);
-          if (!c) return;
-          c.value = data.value;
-          this.setCutLinePosition(dimensionName);
-        });
-      }
-      this.cuts.push(cutToAdd);
-    });
   }
 
   addCutLines() {
@@ -110343,11 +110429,6 @@ class LineSeries extends SvgPlotBase {
     }
     this.yScale.range([this.plotAreaHeight, 0]);
   }
-
-  handleDimensionChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
 }
 
 // Draw a set of line series on the shared WebGL canvas.
@@ -110360,98 +110441,32 @@ class LineSeriesGL extends WebGLPlotBase {
     options.layout.lineWidth ??= 2.5;
     super(options);
     this.componentType = options.componentType || "LineSeriesGL";
-    this.filter = null;
     this.lineUuids = [];
     this.cuts = [];
     this.cutLineMeshes = new Map();
-    this._activeController = false;
   }
 
   initBindings() {
     super.initBindings();
     initLineSelection(this);
+  }
 
-    if (this.fetchData?.derivedDataName) {
-      const stores = this.contextState?.derivedData || [];
-      let store = stores.find((d) => d.name == this.fetchData.derivedDataName);
-      if (!store && this.contextEvents?.derivedData?.createStore) {
-        this.contextEvents.derivedData.createStore.state = { name: this.fetchData.derivedDataName };
-        store = (this.contextState?.derivedData || []).find((d) => d.name == this.fetchData.derivedDataName);
-      }
-      if (store?.newData) {
-        this.subscribe(store.newData, this.handleDerivedDataChange);
-      }
+  getCameraSpec() {
+    return super.getCameraSpec("ortho");
+  }
+
+  configureControls(controls) {
+    controls.enableRotate = false;
+  }
+
+  onControlsChange() {
+    if (this.lineUuids.length) {
+      this.updateCutLines();
+      this.addAxes();
     }
-
-    if (this.fetchData?.getUrlFromDimensions) {
-      const requestCreateDimension = this.contextEvents?.dimensions?.create;
-      const dimensions = this.contextState?.dimensions;
-      const dimNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
-      dimNames.forEach((dimName) => {
-        if (requestCreateDimension) {
-          requestCreateDimension.state = { name: dimName, value: null };
-        }
-        const dim = dimensions?.find((d) => d.name === dimName);
-        if (dim) {
-          this.subscribe(dim, this.handleDimensionChange);
-        }
-      });
-    }
-  }
-
-  ensureScene() {
-    if (this.scene) return;
-    super.ensureScene();
-    this.scene.background = new Color(0xe0e0e0);
-    const ambient = new AmbientLight(0xffffff, 0.35);
-    this.scene.add(ambient);
-  }
-
-  ensureCamera() {
-    if (this.camera) return;
-    const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-    const cam = new OrthographicCamera(-1, 1, 1 / aspect, -1 / aspect, 0.0001, 1e6);
-    cam.position.set(0, 0, 10);
-    cam.lookAt(0, 0, 0);
-    this.camera = cam;
-  }
-
-  ensureControls() {
-    if (this.controls) return;
-    const dom = this.plotAreaSel?.node?.();
-    if (!dom) return;
-    this.controls = new OrbitControls(this.camera, dom);
-    this.controls.enableDamping = true;
-    this.controls.enableRotate = false;
-    this.controls.addEventListener("start", () => { this._activeController = true; });
-    this.controls.addEventListener("end", () => { this._activeController = false; });
-    this.controls.addEventListener("change", () => {
-      if (this._activeController && this.layout.cameraSync) {
-        this.publishSharedCameraState();
-      }
-      this.requestRender();
-      if (this.lineUuids.length) {
-        this.updateCutLines();
-        this.addAxes();
-      }
-    });
   }
 
   updateContent() {
-    if (this.camera?.isOrthographicCamera) {
-      const viewHeight = Math.max(1e-6, this.plotAreaHeight);
-      const viewWidth = Math.max(1e-6, this.plotAreaWidth);
-      this.camera.left = -viewWidth / 2;
-      this.camera.right = viewWidth / 2;
-      this.camera.top = viewHeight / 2;
-      this.camera.bottom = -viewHeight / 2;
-      this.camera.updateProjectionMatrix();
-    }
-
-    if (this.layout.cameraSync && !this._activeController) {
-      this.applySharedCameraState();
-    }
-
     const hasPoints = this.data?.series?.some((series) => series.data?.length);
     if (!hasPoints || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       this.clearLines();
@@ -110464,7 +110479,7 @@ class LineSeriesGL extends WebGLPlotBase {
     // Cuts default to the middle of the first usable range. Their dimension
     // subscriptions survive subsequent resizes and empty selections.
     if (!this.cuts.length) {
-      this.initCuts();
+      bindLineCuts(this, this.xRange, this.yRange);
     }
 
     this.clearLines();
@@ -110472,13 +110487,11 @@ class LineSeriesGL extends WebGLPlotBase {
 
     this.addAxes();
     this.cuts.forEach((cut) => {
-      if (!cut.lineAdded) {
+      if (!cut.line) {
         this.addCutLine(cut);
       }
       this.setCutLinePosition(cut.dimensionName);
     });
-
-    this.controls?.update();
   }
 
   setRanges() {
@@ -110501,8 +110514,8 @@ class LineSeriesGL extends WebGLPlotBase {
 
   buildLines() {
     const colour = this.layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(this.layout.colourMap);
-    if (this.layout.cSet !== undefined && this.filter) {
-      colour.domain(Array.isArray(this.layout.cSet) ? this.layout.cSet : this.filter.categoricalUniqueValues[this.layout.cSet]);
+    if (this.layout.cSet !== undefined && this.highlightFilter) {
+      colour.domain(Array.isArray(this.layout.cSet) ? this.layout.cSet : this.highlightFilter.categoricalUniqueValues[this.layout.cSet]);
     }
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
@@ -110603,30 +110616,13 @@ class LineSeriesGL extends WebGLPlotBase {
     }
   }
 
-  publishSharedCameraState() {
-    if (!this.plotGroupState) return;
-    this.plotGroupState.sharedCamera = {
-      position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
-      zoom: this.camera.zoom
-    };
-  }
-
-  applySharedCameraState() {
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared || !this.camera) return;
-    if (shared.position) this.camera.position.copy(shared.position);
-    if (shared.rotation) this.camera.rotation.copy(shared.rotation);
-    if (shared.zoom) this.camera.zoom = shared.zoom;
-    this.camera.updateProjectionMatrix();
-  }
-
-  highlightItems() {
-    if (!this.filter) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
+  highlightItems(highlightItemIds = this.highlightedItemIds) {
+    if (!this.highlightFilter || !this.scene) {
+      return;
+    }
     const colour = this.layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(this.layout.colourMap);
     if (this.layout.cSet !== undefined) {
-      colour.domain(Array.isArray(this.layout.cSet) ? this.layout.cSet : this.filter.categoricalUniqueValues[this.layout.cSet]);
+      colour.domain(Array.isArray(this.layout.cSet) ? this.layout.cSet : this.highlightFilter.categoricalUniqueValues[this.layout.cSet]);
     }
     this.scene.children.forEach((obj) => {
       if (!obj.userData.seriesData) return;
@@ -110646,50 +110642,6 @@ class LineSeriesGL extends WebGLPlotBase {
       obj.material.needsUpdate = true;
     });
     this.requestRender();
-  }
-
-  handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
-  handleDimensionChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
-  initCuts() {
-    if (!this.layout.cuts?.length) return;
-    const requestCreateDimension = this.contextEvents?.dimensions?.create;
-    const dimensions = this.contextState?.dimensions;
-    this.cuts = [];
-    this.layout.cuts.forEach((cut) => {
-      if (this.cuts.map((d) => d.dimensionName).includes(cut.dimensionName)) return;
-      const cutToAdd = { ...cut, lineAdded: false, line: null, point: new Vector3(), brushing: false };
-      let avgValue;
-      if (cut.type == "x") {
-        avgValue = mean$1(this.xRange);
-      } else if (cut.type == "y") {
-        avgValue = mean$1(this.yRange);
-      }
-      const initValue = cut.value ?? avgValue;
-      const existing = dimensions?.find((entry) => entry.name === cut.dimensionName);
-      if (requestCreateDimension && existing?.state?.value == null) {
-        requestCreateDimension.state = { name: cut.dimensionName, value: initValue };
-      }
-      const dimension = dimensions?.find((d) => d.name == cut.dimensionName);
-      const dimValue = dimension?.state?.value ?? initValue;
-      cutToAdd.value = dimValue;
-      if (dimension) {
-        this.subscribe(dimension, (data) => {
-          const c = this.cuts.find((d) => d.dimensionName == cut.dimensionName);
-          if (!c) return;
-          c.value = data.value;
-          this.setCutLinePosition(cut.dimensionName);
-        });
-      }
-      this.cuts.push(cutToAdd);
-    });
   }
 
   addCutLine(cut) {
@@ -110716,7 +110668,6 @@ class LineSeriesGL extends WebGLPlotBase {
     line.computeLineDistances();
     line.renderOrder = 15;
     cut.line = line;
-    cut.lineAdded = true;
     this.cutLineMeshes.set(cut.dimensionName, line);
     this.scene.add(line);
   }
@@ -110751,7 +110702,6 @@ class LineSeriesGL extends WebGLPlotBase {
     const cut = this.cuts.find((entry) => entry.dimensionName === name);
     if (cut) {
       cut.line = null;
-      cut.lineAdded = false;
     }
   }
 
@@ -110782,58 +110732,54 @@ class DimensionSliders extends Plot {
   }
 
   initBindings() {
+    super.initBindings();
     this.syncSliders();
   }
 
   syncSliders() {
     const previous = new Map(this.sliders.map((slider) => [slider.dimensionName, slider]));
     const current = new Map();
+    const initialValues = new Map();
     for (const config of this.data?.sliders ?? []) {
       const name = config.dimensionName || "dim1";
       if (current.has(name)) {
         continue;
       }
-      const slider = previous.get(name) ?? this.bindSlider(name, config.value ?? 0);
-      previous.delete(name);
+      const slider = previous.get(name) ?? { dimensionName: name, brushing: false };
       slider.min = config.min ?? 0;
       slider.max = config.max ?? 1;
       slider.step = config.step ?? 0.01;
       current.set(name, slider);
+      initialValues.set(name, config.value ?? 0);
     }
 
-    for (const slider of previous.values()) {
-      if (slider.dimension) {
-        this.unsubscribe(slider.dimension, slider.subscriptionId);
+    for (const [name, slider] of previous) {
+      if (!current.has(name)) {
+        slider.input?.on(".slider", null);
+        slider.row?.remove();
       }
-      slider.input?.on(".slider", null);
-      slider.row?.remove();
     }
     this.sliders = [...current.values()];
-  }
-
-  bindSlider(dimensionName, initialValue) {
-    const dimensions = this.contextState?.dimensions;
-    const create = this.contextEvents?.dimensions?.create;
-    let dimension = dimensions?.find((d) => d.name === dimensionName);
-    if (create && dimension?.state?.value == null) {
-      create.state = { name: dimensionName, value: initialValue };
-      dimension = dimensions?.find((d) => d.name === dimensionName);
+    const sameNames = previous.size === current.size && this.sliders.every(
+      (slider) => previous.has(slider.dimensionName)
+    );
+    if (sameNames) {
+      return;
     }
-
-    const slider = {
-      dimensionName,
-      dimension,
-      value: dimension?.state?.value ?? initialValue,
-      brushing: false,
-    };
-    if (dimension) {
-      slider.subscriptionId = this.subscribe(dimension, ({ value }) => {
+    const values = this.bindDimensions({
+      role: "sliders",
+      names: current.keys(),
+      initialValues,
+      onChange(name, { value }) {
+        const slider = current.get(name);
         slider.value = value;
         slider.input?.property("value", value);
         slider.valueLabel?.text(value);
-      });
+      },
+    });
+    for (const [name, slider] of current) {
+      slider.value = values.get(name);
     }
-    return slider;
   }
 
   updateContent() {
@@ -110922,20 +110868,13 @@ class MetaDataBarChart extends SvgPlotBase {
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
     this.componentType = options.componentType || "MetaDataBarChart";
-    this.filter = null;
-    this.dimId = null;
+    this.groupDimension = null;
     this.group = null;
   }
 
   initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
-    if (!this.filter) return;
-
-    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
-    if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-    }
+    super.initBindings();
+    this.bindFilter({ filterId: this.data?.filterId });
   }
 
   updateContent() {
@@ -110946,12 +110885,12 @@ class MetaDataBarChart extends SvgPlotBase {
     const height = this.plotAreaHeight;
     const property = this.data?.property;
     const dimId = this.filter?.categoricalProperties.indexOf(property);
-    if (dimId !== this.dimId) {
-      // Crossfilter groups subscribe to future changes. Retain the current
-      // one across resizes and dispose it when the displayed property changes.
+    const dimension = this.filter?.categoricalDims[dimId];
+    if (dimension !== this.groupDimension) {
+      // Two filters can use the same property index but own different Crossfilter groups.
       this.group?.dispose();
-      this.dimId = dimId;
-      this.group = this.filter?.categoricalDims[dimId]?.group();
+      this.groupDimension = dimension;
+      this.group = dimension?.group();
       plotArea.selectAll("*").remove();
     }
     if (!this.group || width <= 0 || height <= 0) {
@@ -111068,13 +111007,14 @@ class MetaDataBarChart extends SvgPlotBase {
     keyLabels.exit().remove();
   }
 
-  highlightItems() {
-    if (!this.group || !this.data?.property) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
+  highlightItems(highlightItemIds = this.highlightedItemIds) {
+    if (!this.group || !this.data?.property) {
+      return;
+    }
     const plotArea = this.plotAreaSel;
     const bars = plotArea.selectAll("rect");
     const property = this.data.property;
-    const dim = this.filter.categoricalDims[this.dimId];
+    const dim = this.groupDimension;
 
     if (!highlightItemIds || highlightItemIds.length === 0) {
       bars.style("stroke-width", "0px");
@@ -111091,14 +111031,11 @@ class MetaDataBarChart extends SvgPlotBase {
     });
   }
 
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
 
   remove() {
     this.group?.dispose();
     this.group = null;
+    this.groupDimension = null;
     super.remove();
   }
 }
@@ -111387,15 +111324,12 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
     super(options);
     this.componentType = options.componentType || "MetaDataRankCorrBarChart";
-    this.filter = null;
     this.dimId = null;
   }
 
   initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
-    if (!this.filter) return;
-    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
+    super.initBindings();
+    this.bindFilter({ filterId: this.data?.filterId });
   }
 
   updateContent() {
@@ -111507,11 +111441,6 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
 
     keyLabels.exit().remove();
   }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
 }
 
 // Compare two continuous properties for the items in the current filter.
@@ -111526,19 +111455,12 @@ class MetaDataScatter extends SvgPlotBase {
     super(options);
     this.componentType = options.componentType || "MetaDataScatter";
     this.zoom = zoom$1().scaleExtent([0.01, Infinity]);
-    this.filter = null;
     this.dimId = null;
   }
 
   initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find(f => f.id === filterId);
-    if (!this.filter) return;
-
-    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
-    if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-    }
+    super.initBindings();
+    this.bindFilter({ filterId: this.data?.filterId });
   }
 
   updateContent() {
@@ -111557,8 +111479,6 @@ class MetaDataScatter extends SvgPlotBase {
       select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
       return;
     }
-    const highlightItemsFlag = layout.highlightItems;
-    const highlightItemIds = this.filter.highlightItemIds;
 
     let xRange, yRange;
     if (!layout.xRange) {
@@ -111756,9 +111676,7 @@ class MetaDataScatter extends SvgPlotBase {
         .style("left", target.attr("cx") + "px")
         .style("top", target.attr("cy") - 30 + "px");
 
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [d.itemId] };
-      }
+      this.publishHighlight([d.itemId]);
     };
 
     const tipOff = (event) => {
@@ -111766,9 +111684,7 @@ class MetaDataScatter extends SvgPlotBase {
       select$1(event.target).attr("r", 5);
       select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
 
-      if (highlightItemsFlag && highlightItemIds) {
-        highlightItemIds.state = { itemIds: [] };
-      }
+      this.publishHighlight([]);
     };
 
     markers.on("mouseover", tipOn).on("mouseout", tipOff);
@@ -111804,11 +111720,12 @@ class MetaDataScatter extends SvgPlotBase {
     super.remove();
   }
 
-  highlightItems() {
-    if (!this.filter || !this.data) return;
+  highlightItems(highlightItemIds = this.highlightedItemIds) {
+    if (!this.filter || !this.data) {
+      return;
+    }
     const layout = this.layout;
     const plotArea = this.plotAreaSel;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
     const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
     const cProperty = this.data.cProperty;
     const colour = layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(layout.colourMap);
@@ -111835,11 +111752,6 @@ class MetaDataScatter extends SvgPlotBase {
       });
     }
   }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
 }
 
 // Bin the current filter population and let the user select a continuous range.
@@ -111852,23 +111764,15 @@ class MetaDataHistogram extends SvgPlotBase {
     options.layout.xTickNumber ??= 5;
     super(options);
     this.componentType = options.componentType || "MetaDataHistogram";
-    this.filter = null;
     this.dimId = null;
+    this.dimension = null;
     this.brushing = false;
     this.xDomain = null;
   }
 
   initBindings() {
-    const filterId = this.data.filterId;
-    this.filter = this.contextState.filters.find((f) => f.id === filterId);
-    if (!this.filter) {
-      return;
-    }
-
-    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
-    if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-    }
+    super.initBindings();
+    this.bindFilter({ filterId: this.data?.filterId });
   }
 
   updateContent() {
@@ -111877,12 +111781,13 @@ class MetaDataHistogram extends SvgPlotBase {
     const height = this.plotAreaHeight;
     const property = this.data?.property;
     const dimId = this.filter?.continuousProperties.indexOf(property);
-    if (dimId !== this.dimId) {
+    const dim = this.filter?.continuousDims?.[dimId];
+    if (dim !== this.dimension) {
+      this.dimension = dim;
       this.dimId = dimId;
       this.xDomain = null;
       this.brushing = false;
     }
-    const dim = this.filter?.continuousDims?.[this.dimId];
     const extent$1 = this.filter?.continuousExtents?.[property];
     if (!dim || extent$1?.[0] == null || width <= 0 || height <= 0) {
       plotArea.selectAll("*").remove();
@@ -111932,9 +111837,6 @@ class MetaDataHistogram extends SvgPlotBase {
 
     if (!this.brushing) {
       this.drawBrush(x);
-    }
-    if (this.layout.highlightItems) {
-      this.highlightItems();
     }
   }
 
@@ -112013,8 +111915,7 @@ class MetaDataHistogram extends SvgPlotBase {
     gY.call(yAxis);
   }
 
-  highlightItems() {
-    const ids = this.filter?.highlightItemIds?.state?.itemIds ?? [];
+  highlightItems(ids = this.highlightedItemIds) {
     const highlighted = new Set(ids);
     this.plotAreaSel.selectAll(".bar")
       .style("stroke", "red")
@@ -112022,11 +111923,6 @@ class MetaDataHistogram extends SvgPlotBase {
         const containsHighlight = bin.some((item) => highlighted.has(item.itemId));
         return containsHighlight ? "4px" : "0px";
       });
-  }
-
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
   }
 }
 
@@ -112040,113 +111936,28 @@ class ExtractTilesViewer extends WebGLPlotBase {
     options.layout.cameraSync = options.layout.cameraSync ?? false;
     super(options);
     this.componentType = "ExtractTilesViewer";
-    this.filter = null;
-    this.scene = null;
-    this.camera = null;
-    this.controls = null;
     this.tileManager = null;
     this.manifestVersion = 0;
-    this.cameraLight = null;
     this.cameraDimConfig = this.layout.setCameraFromDimensions || null;
-    this.cameraDimSubs = [];
-    this._activeController = false;
   }
 
   initBindings() {
     super.initBindings();
 
-    const filterId = this.layout.filterId || this.fetchData?.filterId || this.data?.filterId;
-    if (filterId && this.contextState?.filters) {
-      this.filter = this.contextState.filters.find(f => f.id === filterId) || null;
-      if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-      }
-    }
-
-    if (this.fetchData?.getUrlFromDimensions) {
-      const requestCreateDimension = this.contextEvents?.dimensions?.create;
-      const dimensions = this.contextState?.dimensions;
-      const dimensionNames = this.fetchData.getUrlFromDimensions.dimensionNames || [];
-
-      dimensionNames.forEach(dimName => {
-        if (requestCreateDimension) {
-          requestCreateDimension.state = { name: dimName, value: null };
-        }
-        const dimension = dimensions?.find(d => d.name == dimName);
-        if (dimension) {
-          this.subscribe(dimension, this.handleDimensionChange);
-        }
-      });
-    }
     this.initCameraDimensionBindings();
   }
 
-  ensureScene() {
-    if (this.scene) return;
-    super.ensureScene();
-    this.scene.background = new Color(0xe0e0e0);
-    const ambient = new AmbientLight(0xffffff, 0.35);
-    this.scene.add(ambient);
+  configureControls(controls) {
+    controls.enableDamping = false;
   }
 
-  ensureCamera() {
-    if (this.camera) return;
-    const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-    this.camera = new PerspectiveCamera(60, aspect, 0.01, 10000);
-    this.camera.position.set(0, 0, 2);
-    this.cameraLight = new DirectionalLight(0xffffff, 1.0);
-    this.cameraLight.position.set(0, 0, 1);
-    this.camera.add(this.cameraLight);
-    this.scene.add(this.camera);
-  }
-
-  ensureControls() {
-    if (this.controls) return;
-    const dom = this.plotAreaSel?.node?.();
-    if (!dom) return;
-    this._controlsDom = dom;
-    this._domHandlers = this._domHandlers || {};
-    this._domHandlers.pointerDown = (e) => { e.preventDefault(); e.stopPropagation(); };
-    this._domHandlers.pointerMove = (e) => e.stopPropagation();
-    this._domHandlers.wheel = (e) => { e.preventDefault(); e.stopPropagation(); };
-    dom.style.touchAction = "none";
-    dom.style.msTouchAction = "none";
-    dom.addEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
-    ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
-      dom.addEventListener(type, this._domHandlers.pointerMove, { passive: true });
-    });
-    dom.addEventListener("wheel", this._domHandlers.wheel, { passive: false });
-
-    this.controls = new OrbitControls(this.camera, dom);
-    this.controls.enableDamping = false;
-    this.controls.addEventListener("start", () => { this._activeController = true; });
-    this.controls.addEventListener("end", () => { this._activeController = false; });
-    this.controls.addEventListener("change", () => {
-      if (this._activeController && this.layout.cameraSync) {
-        this.publishSharedCameraState();
-      }
-      if (this.tileManager) {
-        this.tileManager.tick();
-      }
-      this.requestRender();
-    });
+  onControlsChange() {
+    this.tileManager?.tick();
   }
 
   updateContent() {
     if (this.removed) {
       return;
-    }
-
-    if (this.camera?.isPerspectiveCamera) {
-      const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-      if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
-        this.camera.aspect = aspect;
-        this.camera.updateProjectionMatrix();
-      }
-    }
-
-    if (this.layout.cameraSync && this.plotGroupState?.sharedCamera && !this._activeController) {
-      this.applySharedCameraState();
     }
 
     if (!this.data) {
@@ -112179,59 +111990,27 @@ class ExtractTilesViewer extends WebGLPlotBase {
       const manifestUrl = this.fetchData?.url || this.requestState?.lastUrl || null;
       this.tileManager.loadManifest(manifest, version, manifestUrl);
       this.recenterCamera(manifest);
-      this.highlightItems();
       this.newData = false;
     }
 
     this.tileManager.tick();
-    this.controls?.update();
-  }
-
-  publishSharedCameraState() {
-    if (!this.plotGroupState) return;
-    this.plotGroupState.sharedCamera = {
-      position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
-      zoom: this.camera.zoom
-    };
-  }
-
-  applySharedCameraState() {
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared || !this.camera) return;
-    if (shared.position) this.camera.position.copy(shared.position);
-    if (shared.rotation) this.camera.rotation.copy(shared.rotation);
-    if (shared.zoom) this.camera.zoom = shared.zoom;
-    this.camera.updateProjectionMatrix();
-  }
-
-  handleDimensionChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
   }
 
   initCameraDimensionBindings() {
-    if (!this.cameraDimConfig) return;
     const cfg = this.cameraDimConfig;
-    const dims = this.contextState?.dimensions || [];
-    const requestCreateDimension = this.contextEvents?.dimensions?.create;
-    const names = new Set();
-    ["position", "target", "up"].forEach(key => {
-      const block = cfg[key];
-      if (!block) return;
-      Object.values(block).forEach(n => { if (typeof n === "string") names.add(n); });
-    });
-    ["zoom", "fov"].forEach(key => {
-      const n = cfg[key];
-      if (typeof n === "string") names.add(n);
-    });
-    names.forEach(name => {
-      if (requestCreateDimension) {
-        requestCreateDimension.state = { name, value: null };
+    if (!cfg) {
+      return;
+    }
+    const names = [cfg.zoom, cfg.fov];
+    for (const block of [cfg.position, cfg.target, cfg.up]) {
+      if (block) {
+        names.push(...Object.values(block));
       }
-      const dim = dims.find(d => d.name === name);
-      if (!dim) return;
-      this.subscribe(dim, this.applyCameraDimensions);
+    }
+    this.bindDimensions({
+      role: "camera",
+      names: names.filter((name) => typeof name === "string"),
+      onChange: this.applyCameraDimensions,
     });
     this.applyCameraDimensions();
   }
@@ -112333,8 +112112,12 @@ class ExtractTilesViewer extends WebGLPlotBase {
       if (Number.isFinite(f)) this.camera.fov = f;
     }
     this.camera.updateProjectionMatrix();
-    this.controls?.update();
-    this.tileManager?.tick();
+    // Projection-only changes do not emit an OrbitControls change event.
+    // When update() returns true the listener has already done both jobs.
+    if (!this.controls?.update()) {
+      this.onControlsChange();
+      this.requestRender();
+    }
   }
 
   recenterCamera(manifest) {
@@ -112363,40 +112146,9 @@ class ExtractTilesViewer extends WebGLPlotBase {
     this.controls?.update();
   }
 
-  highlightItems() {
-    if (!this.filter) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
-    const container = select$1(`#${this.id}`);
-    const isHighlighted = highlightItemIds?.includes?.(this.itemId);
-    if (!isHighlighted) {
-      container.style("outline-width", "0px");
-      return;
-    }
-    container
-      .style("outline-style", "solid")
-      .style("outline-color", "red")
-      .style("outline-width", "4px")
-      .style("outline-offset", "0px")
-      .raise();
-  }
-
-  handleDerivedDataChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
-
   remove() {
     super.remove();
     this.tileManager?.dispose();
-    if (this._controlsDom && this._domHandlers) {
-      this._controlsDom.removeEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
-      ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
-        this._controlsDom.removeEventListener(type, this._domHandlers.pointerMove, { passive: true });
-      });
-      this._controlsDom.removeEventListener("wheel", this._domHandlers.wheel, { passive: false });
-    }
-    this._controlsDom = null;
-    this._domHandlers = null;
     this.tileManager = null;
   }
 }
@@ -112498,7 +112250,6 @@ class TileManager {
     this.version++;
     this._resetTiles();
     this.manifest = null;
-    this.scene = null;
     this.camera = null;
     this.renderer = null;
     this.onSceneChanged = null;
@@ -112993,10 +112744,20 @@ class Box extends Box$1 {
         // passes the selection to the plots placed inside it.
         if (this.component?.itemSelection) {
             this.component.itemSelection.select(selection);
+            // Viewers present in both filters keep their scenes and controls.
+            if (selection.filter && this.component.ctrl) {
+                for (const child of this.boxes) {
+                    child.component?.bindHighlight({ filterId: selection.filter.id });
+                }
+            }
+            return;
+        }
+        if (selection.filter && this.component?.filter) {
+            this.component.bindFilter({ filterId: selection.filter.id });
             return;
         }
         for (const box of this.boxes) {
-            box.component?.itemSelection?.select(selection);
+            box.selectItems(selection);
         }
     }
 
@@ -113026,6 +112787,28 @@ class Box extends Box$1 {
 
 }
 
+// Instantiate a single controlled child from a PlotGroup template.
+
+function createItemBox(ctrl, itemId, highlightFilterId) {
+  const fetchData = { ...ctrl.fetchData };
+  fetchData.url = fetchData.urlTemplate.replace("${itemId}", itemId);
+  delete fetchData.urlTemplate;
+  delete fetchData.itemIds;
+  delete fetchData.getItemIdsFromFilter;
+  delete fetchData.autoFetchOnFilterChange;
+
+  const layout = { ...ctrl.layout };
+  if (highlightFilterId != null) {
+    layout.filterId = highlightFilterId;
+  }
+  if (layout.title) {
+    layout.title = layout.title.replace("${itemId}", itemId);
+  }
+  const ComponentClass = getComponentFromType(ctrl.type);
+  const component = new ComponentClass({ itemId, fetchData, layout });
+  return new Box({ x: 0, y: 0, width: layout.width, height: layout.height, component });
+}
+
 // Coordinate the child plots and shared camera inside a scrollable box.
 
 class PlotGroup extends Plot {
@@ -113049,6 +112832,7 @@ class PlotGroup extends Plot {
   }
 
   initBindings() {
+    super.initBindings();
     this.boxState.sharedCamera ??= { position: null, rotation: null, zoom: null };
     const source = this.ctrl?.fetchData;
     if (source) {
@@ -113068,8 +112852,6 @@ class PlotGroup extends Plot {
     if (data.brushing || this.removed) {
       return;
     }
-    const ctrl = this.ctrl;
-    const fetchData = ctrl.fetchData;
     const needed = new Set(data.itemIds);
     const boxesToRemove = [];
     for (const box of this.boxState.boxes) {
@@ -113080,29 +112862,10 @@ class PlotGroup extends Plot {
     if (!needed.size && !boxesToRemove.length) {
       return;
     }
-    const boxesToAdd = [];
-    const ComponentClass = getComponentFromType(ctrl.type);
-    for (const itemId of needed) {
-      const url = fetchData.urlTemplate.replace("${itemId}", itemId);
-      const plotFetchData = { ...fetchData, url };
-      delete plotFetchData.urlTemplate;
-      delete plotFetchData.itemIds;
-      delete plotFetchData.getItemIdsFromFilter;
-      delete plotFetchData.autoFetchOnFilterChange;
-      const plotLayout = { ...ctrl.layout };
-      if (plotLayout.title) {
-        plotLayout.title = plotLayout.title.replace("${itemId}", itemId);
-      }
-      const plot = new ComponentClass({ itemId, fetchData: plotFetchData, layout: plotLayout });
-      const box = new Box({
-        x: 0,
-        y: 0,
-        width: plotLayout.width,
-        height: plotLayout.height,
-        component: plot
-      });
-      boxesToAdd.push(box);
-    }
+    const highlightFilterId = this.itemSelection?.highlightFilterId;
+    const boxesToAdd = Array.from(needed, (itemId) => {
+      return createItemBox(this.ctrl, itemId, highlightFilterId);
+    });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
   }
 
@@ -113116,22 +112879,29 @@ class PlotGroup extends Plot {
 
 // Coalesce redraws and deferred work on the board's animation frame.
 //
-// Scheduler runs the latest job for each key. Plots cancel their jobs on removal.
+// Scheduler runs the latest job for each key. Plots cancel individual jobs.
+// Removing the board stops the loop and discards all outstanding work.
+
 class Scheduler {
   constructor(renderEvent) {
     this.renderEvent = renderEvent || null;
     this.dirty = false;
+    this.stopped = false;
     this.jobs = new Map();
     this._loop = this._loop.bind(this);
-    requestAnimationFrame(this._loop);
+    this._frame = requestAnimationFrame(this._loop);
   }
 
   markDirty() {
-    this.dirty = true;
+    if (!this.stopped) {
+      this.dirty = true;
+    }
   }
 
   scheduleJob(key, fn) {
-    if (!key || !fn) return;
+    if (this.stopped || !key || !fn) {
+      return;
+    }
     this.jobs.set(key, fn);
   }
 
@@ -113139,19 +112909,39 @@ class Scheduler {
     this.jobs.delete(key);
   }
 
+  stop() {
+    this.stopped = true;
+    if (this._frame !== null) {
+      cancelAnimationFrame(this._frame);
+      this._frame = null;
+    }
+    this.dirty = false;
+    this.jobs.clear();
+    this.renderEvent = null;
+  }
+
   _loop() {
+    this._frame = null;
+    if (this.stopped) {
+      return;
+    }
     if (this.dirty && this.renderEvent) {
       this.dirty = false;
       this.renderEvent.state = { redraw: true };
     }
 
+    // A job can remove a plot or the entire board during this frame.
     if (this.jobs.size) {
-      const pending = Array.from(this.jobs.entries());
-      this.jobs.clear();
-      pending.forEach(([, fn]) => fn());
+      for (const [key, job] of [...this.jobs]) {
+        if (this.jobs.get(key) === job) {
+          this.jobs.delete(key);
+          job();
+        }
+      }
     }
-
-    requestAnimationFrame(this._loop);
+    if (!this.stopped) {
+      this._frame = requestAnimationFrame(this._loop);
+    }
   }
 }
 
@@ -113532,7 +113322,7 @@ class PlotInteractionController {
   }
 }
 
-//import cloneDeep from 'lodash/cloneDeep';
+// Host a board-box tree and coordinate its plots on the shared renderer.
 
 class Board extends Board$1 {
     constructor(options) {
@@ -113570,23 +113360,34 @@ class Board extends Board$1 {
             },
         }; 
         this.fetchCount = 0;
+        this.removed = false;
+        this._mount = null;
     }
 
     make() {
+        if (this.removed || this._mount) {
+            return;
+        }
+        // board-box renames and styles the caller's element in place.
+        const target = select$1(`#${this.targetId}`);
+        this._mount = {
+            target,
+            id: target.attr("id"),
+            className: target.attr("class"),
+            style: target.attr("style")
+        };
         super.make();
-        const boardDiv = select$1(`#${this.id}`);
-        const boundBoardClick = this.boardClick.bind(this);
-        boardDiv.append("div")
+        this._mount.modal = target.append("div")
             .attr("class", "modal")
             .attr("id", `${this.id}-modal`)
-            .on("click mousedown wheel", (event)=>{
+            .on("click mousedown wheel", (event) => {
                 event.stopPropagation();
-                })
-            .append("div")
-                .attr("class", "modal-content")
-                .attr("id", `${this.id}-modal-content`);
-        boardDiv.on("click", boundBoardClick);
-        const boardTopRightContainer = boardDiv.append("div")
+            });
+        this._mount.modal.append("div")
+            .attr("class", "modal-content")
+            .attr("id", `${this.id}-modal-content`);
+        target.on("click.dbslice", this.boardClick.bind(this));
+        const boardTopRightContainer = target.append("div")
             .attr("class", "board-top-right-container")
             .style("position", "absolute")
             .style("top", "3px")
@@ -113598,6 +113399,7 @@ class Board extends Board$1 {
             .style("border-radius", "4px")
             .style("background-color", "white")
             .style("padding", "2px");
+        this._mount.toolbar = boardTopRightContainer;
         const boardIconsContainer = boardTopRightContainer.append("div")
             .attr("class", "board-icons-container plot-icons");
         const boardTafficLightContainer = boardTopRightContainer.append("div")
@@ -113633,6 +113435,43 @@ class Board extends Board$1 {
         if (this.showPlotGroupModalOnStart) {
             this.plotGroupModal();
         }
+    }
+
+    remove() {
+        if (this.removed) {
+            return;
+        }
+        this.removed = true;
+        this.sharedState.preventZoom = true;
+        this.sharedState.services.scheduler.stop();
+
+        // These channels belong only to this board. A late fetch or queued
+        // command must no longer reach its DOM, even during child teardown.
+        const { boxes, webgl, ui } = this.sharedState.events;
+        boxes.update.observers.length = 0;
+        webgl.render.observers.length = 0;
+        ui.setTrafficLight.observers.length = 0;
+        boxes.update.state = { boxesToAdd: [], boxesToRemove: [] };
+        this.fetchCount = 0;
+
+        for (const box of [...this.boxes]) {
+            this.removeBox(box.id);
+        }
+        const mounted = this._mount !== null;
+        if (mounted) {
+            const { target, id, className, style, modal, toolbar } = this._mount;
+            target.on("click.dbslice", null);
+            if (!this.fixed) {
+                target.interrupt().on(".zoom", null).property("__zoom", null);
+            }
+            modal?.remove();
+            toolbar?.remove();
+            target.attr("id", id).attr("class", className).attr("style", style);
+            this._mount = null;
+        }
+        this._unregister?.(mounted);
+        this._unregister = null;
+        delete this.sharedStateByAncestorId.context;
     }
 
     boardClick() {
@@ -113685,6 +113524,8 @@ class Board extends Board$1 {
     }
 
 }
+
+// Share data, filters and one WebGL renderer among a set of boards.
 
 class Context extends Context$1 {
     constructor() {
@@ -113743,6 +113584,43 @@ class Context extends Context$1 {
         };
         this.maxDataset = 0;
         this.maxFilter = 0;
+    }
+
+    addBoard(board) {
+        if (board.removed) {
+            throw new Error("A removed board cannot be registered again.");
+        }
+        const id = super.addBoard(board);
+        board._unregister = (mounted) => {
+            const index = this.boards.indexOf(board);
+            if (index < 0) {
+                return;
+            }
+            this.boards.splice(index, 1);
+            if (!mounted) {
+                return;
+            }
+
+            // The renderer may still be clipped to the last plot that drew.
+            const renderer = this.sharedState.services.renderer;
+            const clipped = renderer.getScissorTest();
+            renderer.setScissorTest(false);
+            renderer.clear();
+            renderer.setScissorTest(clipped);
+            for (const sibling of this.boards) {
+                sibling.sharedState.services.scheduler.markDirty();
+            }
+        };
+        return id;
+    }
+
+    removeBoard(boardOrId) {
+        const board = this.boards.find((entry) => entry === boardOrId || entry.id === boardOrId);
+        if (!board) {
+            return false;
+        }
+        board.remove();
+        return true;
     }
 
     addDataset(dataset) {

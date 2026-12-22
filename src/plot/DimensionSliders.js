@@ -23,58 +23,54 @@ class DimensionSliders extends Plot {
   }
 
   initBindings() {
+    super.initBindings();
     this.syncSliders();
   }
 
   syncSliders() {
     const previous = new Map(this.sliders.map((slider) => [slider.dimensionName, slider]));
     const current = new Map();
+    const initialValues = new Map();
     for (const config of this.data?.sliders ?? []) {
       const name = config.dimensionName || "dim1";
       if (current.has(name)) {
         continue;
       }
-      const slider = previous.get(name) ?? this.bindSlider(name, config.value ?? 0);
-      previous.delete(name);
+      const slider = previous.get(name) ?? { dimensionName: name, brushing: false };
       slider.min = config.min ?? 0;
       slider.max = config.max ?? 1;
       slider.step = config.step ?? 0.01;
       current.set(name, slider);
+      initialValues.set(name, config.value ?? 0);
     }
 
-    for (const slider of previous.values()) {
-      if (slider.dimension) {
-        this.unsubscribe(slider.dimension, slider.subscriptionId);
+    for (const [name, slider] of previous) {
+      if (!current.has(name)) {
+        slider.input?.on(".slider", null);
+        slider.row?.remove();
       }
-      slider.input?.on(".slider", null);
-      slider.row?.remove();
     }
     this.sliders = [...current.values()];
-  }
-
-  bindSlider(dimensionName, initialValue) {
-    const dimensions = this.contextState?.dimensions;
-    const create = this.contextEvents?.dimensions?.create;
-    let dimension = dimensions?.find((d) => d.name === dimensionName);
-    if (create && dimension?.state?.value == null) {
-      create.state = { name: dimensionName, value: initialValue };
-      dimension = dimensions?.find((d) => d.name === dimensionName);
+    const sameNames = previous.size === current.size && this.sliders.every(
+      (slider) => previous.has(slider.dimensionName)
+    );
+    if (sameNames) {
+      return;
     }
-
-    const slider = {
-      dimensionName,
-      dimension,
-      value: dimension?.state?.value ?? initialValue,
-      brushing: false,
-    };
-    if (dimension) {
-      slider.subscriptionId = this.subscribe(dimension, ({ value }) => {
+    const values = this.bindDimensions({
+      role: "sliders",
+      names: current.keys(),
+      initialValues,
+      onChange(name, { value }) {
+        const slider = current.get(name);
         slider.value = value;
         slider.input?.property("value", value);
         slider.valueLabel?.text(value);
-      });
+      },
+    });
+    for (const [name, slider] of current) {
+      slider.value = values.get(name);
     }
-    return slider;
   }
 
   updateContent() {

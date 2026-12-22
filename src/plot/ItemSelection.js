@@ -8,14 +8,11 @@ class ItemSelection {
     this.plot = plot;
     this.source = source;
     this.onChange = onChange;
-    this.listeners = [];
 
-    const filters = plot.contextState?.filters ?? [];
     const filterId = source.filterId ?? plot.layout.filterId;
-    const filter = filters.find((entry) => entry.id === filterId);
+    const filter = plot.getFilterById(filterId);
     this.datasetId = source.datasetId ?? filter?.datasetId;
-    const highlightId = plot.layout.filterId ?? source.filterId;
-    this.highlightFilter = filters.find((entry) => entry.id === highlightId);
+    this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? source.filterId;
     if (source.getItemIdsFromFilter && filter) {
       this.select({ filter }, true);
     } else {
@@ -27,47 +24,33 @@ class ItemSelection {
     if (this.plot.removed) {
       return;
     }
-    for (const { observable, id } of this.listeners) {
-      this.plot.unsubscribe(observable, id);
-    }
-    this.listeners = [];
-
     if (filter) {
       this.datasetId = filter.datasetId ?? this.source.datasetId;
       if (!initial) {
-        this.highlightFilter = filter;
+        this.highlightFilterId = filter.id;
       }
-      const membership = filter.itemIdsInFilter;
-      itemIds = membership.state.itemIds;
-      // A controlled group can request a one-off initial list. Choosing a
-      // filter in the selector switches back to following live membership.
-      const follow = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
-      if (follow) {
-        this.listen(membership, (change) => {
-          if (!change.brushing) {
-            this.itemIds = change.itemIds.slice();
-            this.onChange(this.itemIds);
-          }
-        });
-      }
+      itemIds = filter.itemIdsInFilter.state.itemIds;
     }
 
-    if (this.plot.highlightItems) {
-      this.plot.filter = this.highlightFilter;
-      const highlights = this.highlightFilter?.highlightItemIds;
-      if (this.plot.layout.highlightItems && highlights) {
-        this.listen(highlights, this.plot.highlightItems);
-      }
-    }
+    // A group can request a one-off initial list. Selecting a filter later
+    // always follows live membership. Explicit IDs retain only the highlight.
+    const follow = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
+    this.plot.bindFilter({
+      filterId: filter?.id,
+      highlightFilterId: this.highlightFilterId,
+      onChange: follow ? (change) => this.membershipChanged(change) : null,
+    });
     this.itemIds = itemIds?.slice() ?? [];
     if (!initial) {
       this.onChange(this.itemIds);
     }
   }
 
-  listen(observable, handler) {
-    const id = this.plot.subscribe(observable, handler);
-    this.listeners.push({ observable, id });
+  membershipChanged({ itemIds, brushing }) {
+    if (!brushing) {
+      this.itemIds = itemIds.slice();
+      this.onChange(this.itemIds);
+    }
   }
 
   snapshot() {
@@ -92,17 +75,10 @@ class ItemSelection {
 
 function initLineSelection(plot) {
   if (plot.fetchData?.urlTemplate) {
-    plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => {
-      plot.fetchDataNow = true;
-      plot.requestUpdate();
-    });
+    plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => plot.requestDataUpdate());
     return;
   }
-  const filterId = plot.layout.filterId ?? plot.fetchData?.filterId;
-  plot.filter = plot.contextState?.filters?.find((entry) => entry.id === filterId);
-  if (plot.layout.highlightItems && plot.filter?.highlightItemIds) {
-    plot.subscribe(plot.filter.highlightItemIds, plot.highlightItems);
-  }
+  plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
 }
 
 export { ItemSelection, initLineSelection };

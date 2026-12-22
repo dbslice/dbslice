@@ -34,6 +34,10 @@ class Plot extends Component {
 
     this.componentType = null;
     this.icons = [];
+    this.filter = null;
+    this.highlightFilter = null;
+    this._onHighlight = null;
+    this.derivedDataStore = null;
     this.subscriptions = [];
     this._pendingFrame = null;
     this._mounted = false;
@@ -201,6 +205,10 @@ class Plot extends Component {
     if (this.fetchError) {
       this.setFetchError(null);
     }
+    // New marks may have appeared while the highlight was already active.
+    if (this._onHighlight && this.highlightedItemIds.length) {
+      this._onHighlight(this.highlightedItemIds);
+    }
     this.setLasts();
     this.requestRender?.();
   }
@@ -215,10 +223,135 @@ class Plot extends Component {
     });
   }
 
-  // hooks to override in subclasses
   createPlotArea() {}
-  initBindings() {}
   async updateContent() {}
+
+  initBindings() {
+    const source = this.fetchData;
+    if (source?.getUrlFromDimensions) {
+      this.bindDimensions({ names: source.getUrlFromDimensions.dimensionNames });
+    }
+    if (source?.derivedDataName) {
+      this.bindDerivedData({ name: source.derivedDataName });
+    }
+  }
+
+  requestDataUpdate() {
+    this.fetchDataNow = true;
+    this.requestUpdate();
+  }
+
+  // ---- Shared inputs ----
+  getFilterById(filterId) {
+    if (filterId == null) {
+      return null;
+    }
+    return this.contextState?.filters?.find((entry) => entry.id === filterId) ?? null;
+  }
+
+  bindFilter({ filterId, onChange = this.requestUpdate, highlightFilterId = filterId }) {
+    if (this.removed) {
+      return null;
+    }
+    const previous = this.filter;
+    this.releaseBindings("filter");
+    this.filter = this.getFilterById(filterId);
+    this.subscribe(this.filter?.itemIdsInFilter, onChange, "filter");
+    this.bindHighlight({ filterId: highlightFilterId });
+    if (previous !== this.filter && this._updateId > 0) {
+      this.requestUpdate();
+    }
+    return this.filter;
+  }
+
+  get highlightedItemIds() {
+    return this.highlightFilter?.highlightItemIds?.state?.itemIds ?? [];
+  }
+
+  publishHighlight(itemIds) {
+    if (this._onHighlight) {
+      this.highlightFilter.highlightItemIds.state = { itemIds };
+    }
+  }
+
+  bindHighlight({
+    filterId = this.filter?.id,
+    enabled = this.layout.highlightItems ?? true,
+    onChange = this.highlightItems,
+  } = {}) {
+    if (this.removed) {
+      return [];
+    }
+    if (this._onHighlight && this.highlightedItemIds.length) {
+      this._onHighlight([]);
+    }
+    this.releaseBindings("highlight");
+    this.highlightFilter = this.getFilterById(filterId);
+    const highlights = this.highlightFilter?.highlightItemIds;
+    this._onHighlight = enabled && highlights ? onChange : null;
+    if (this._onHighlight) {
+      this.subscribe(highlights, ({ itemIds }) => onChange.call(this, itemIds), "highlight");
+      if (this._updateId > 0 && this.highlightedItemIds.length) {
+        this._onHighlight(this.highlightedItemIds);
+      }
+    }
+    return this.highlightedItemIds;
+  }
+
+  /** A dimension can drive a URL, a cut and a camera independently. Rebind
+   * only the named use and keep the live value when another plot set it first. */
+  bindDimensions({
+    names = [],
+    initialValues = new Map(),
+    role = "data",
+    onChange = this.requestDataUpdate,
+  }) {
+    const values = new Map();
+    if (this.removed) {
+      return values;
+    }
+    const key = `dimensions:${role}`;
+    this.releaseBindings(key);
+    const dimensions = this.contextState?.dimensions ?? [];
+    const create = this.contextEvents.dimensions?.create;
+    for (const name of new Set(names)) {
+      if (!name) {
+        continue;
+      }
+      let dimension = dimensions.find((entry) => entry.name === name);
+      const value = initialValues.get(name) ?? null;
+      if (create && (!dimension || (dimension.state.value == null && value != null))) {
+        create.state = { name, value };
+        dimension = dimensions.find((entry) => entry.name === name);
+      }
+      values.set(name, dimension?.state.value ?? value);
+      this.subscribe(dimension, (state) => onChange.call(this, name, state), key);
+    }
+    return values;
+  }
+
+  bindDerivedData({ name, onChange = this.requestDataUpdate }) {
+    if (this.removed) {
+      return;
+    }
+    const previous = this.derivedDataStore;
+    this.releaseBindings("derived");
+    const stores = this.contextState?.derivedData ?? [];
+    let store = stores.find((entry) => entry.name === name);
+    const create = this.contextEvents.derivedData?.createStore;
+    if (name && !store && create) {
+      create.state = { name };
+      store = stores.find((entry) => entry.name === name);
+    }
+    this.derivedDataStore = store ?? null;
+    if (store) {
+      this.subscribe(store.newData, () => onChange.call(this, store.data), "derived");
+    }
+    if (previous !== this.derivedDataStore && this._updateId > 0) {
+      this.requestDataUpdate();
+    }
+    return store?.data;
+  }
 
   // ---- Header + icons ----
   addTitle() {
@@ -337,6 +470,9 @@ class Plot extends Component {
       const selection = this.itemSelection;
       const source = selection?.source === this.fetchData ? selection.snapshot() : this.fetchData;
       const options = { ...source, signal: request.signal };
+      if (this.derivedDataStore) {
+        options.derivedDataName = this.derivedDataStore.name;
+      }
       const requestState = { ...this.requestState };
       const result = await fetchPlotData(options, derivedData, dimensions, requestState);
       if (!isCurrent()) {
@@ -448,12 +584,24 @@ class Plot extends Component {
   }
 
   // ---- Subscription helpers ----
-  subscribe(observable, handler) {
-    if (!observable || !handler) return null;
+  subscribe(observable, handler, key) {
+    if (this.removed || !observable || !handler) {
+      return null;
+    }
     const bound = handler.bind(this);
     const id = observable.subscribe(bound);
-    this.subscriptions.push({ observable, id });
+    this.subscriptions.push({ observable, id, key });
     return id;
+  }
+
+  releaseBindings(key) {
+    this.subscriptions = this.subscriptions.filter((sub) => {
+      if (sub.key !== key) {
+        return true;
+      }
+      sub.observable.unsubscribeById(sub.id);
+      return false;
+    });
   }
 
   unsubscribe(observable, id) {
@@ -478,6 +626,10 @@ class Plot extends Component {
       this._pendingFrame = null;
     }
     this.removeSubscriptions();
+    this._onHighlight = null;
+    this.highlightFilter = null;
+    this.filter = null;
+    this.derivedDataStore = null;
   }
 }
 

@@ -4,6 +4,7 @@
 
 import * as d3 from "d3v7";
 import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Plot } from "./Plot.js";
 
 export class WebGLPlotBase extends Plot {
@@ -11,7 +12,11 @@ export class WebGLPlotBase extends Plot {
     super(options);
     this.scene = null;
     this.camera = null;
+    this.cameraLight = null;
     this.controls = null;
+    this._controlHandlers = null;
+    this._activeController = false;
+    this._lastSharedCamera = null;
     this.renderer = null;
     this.overlay = null;
     this.renderObserverId = null;
@@ -31,6 +36,7 @@ export class WebGLPlotBase extends Plot {
 
   updatePlotAreaSize() {
     super.updatePlotAreaSize();
+    this.resizeCamera();
     if (!this.overlay) {
       return;
     }
@@ -45,6 +51,7 @@ export class WebGLPlotBase extends Plot {
   }
 
   initBindings() {
+    super.initBindings();
     this.renderer = this.contextServices?.renderer ?? null;
     const renderEvent = this.boardEvents?.webgl?.render ?? null;
 
@@ -62,16 +69,189 @@ export class WebGLPlotBase extends Plot {
     this.ensureScene();
     this.ensureCamera();
     this.ensureControls();
+    if (this.itemId != null) {
+      const filterId = this.layout.filterId ?? this.fetchData?.filterId ?? this.data?.filterId;
+      this.bindHighlight({ filterId });
+    }
   }
 
   ensureScene() {
-    if (this.scene) return;
+    if (this.scene) {
+      return;
+    }
     this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xe0e0e0);
+    const ambient = new THREE.AmbientLight(0xffffff, 0.35);
+    this.scene.add(ambient);
   }
 
-  // subclasses should override
-  ensureCamera() {}
-  ensureControls() {}
+  highlightItems(ids = this.highlightedItemIds) {
+    const container = d3.select(`#${this.id}`);
+    if (!ids.includes(this.itemId)) {
+      container.style("outline-width", "0px");
+      return;
+    }
+    container
+      .style("outline-style", "solid")
+      .style("outline-color", "red")
+      .style("outline-width", "4px")
+      .style("outline-offset", "0px")
+      .raise();
+  }
+
+  getCameraSpec(type = "perspective") {
+    if (type === "ortho") {
+      return {
+        type: "ortho",
+        near: 0.0001,
+        far: 1e6,
+        position: [0, 0, 10],
+        lookAt: [0, 0, 0],
+        zoom: 1,
+        addLight: false,
+      };
+    }
+    return {
+      type: "perspective",
+      fov: 60,
+      near: 0.01,
+      far: 10000,
+      position: [0, 0, 2],
+      lookAt: [0, 0, 0],
+      zoom: 1,
+      addLight: true,
+    };
+  }
+
+  ensureCamera() {
+    if (this.camera) {
+      return;
+    }
+    const spec = this.getCameraSpec();
+    if (spec.type === "ortho") {
+      this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, spec.near, spec.far);
+    } else {
+      this.camera = new THREE.PerspectiveCamera(spec.fov, 1, spec.near, spec.far);
+    }
+    this.camera.position.fromArray(spec.position);
+    this.camera.lookAt(...spec.lookAt);
+    this.camera.zoom = spec.zoom ?? 1;
+    this.resizeCamera();
+
+    if (spec.addLight) {
+      this.cameraLight = new THREE.DirectionalLight(0xffffff, 1);
+      this.cameraLight.position.set(0, 0, 1);
+      this.camera.add(this.cameraLight);
+      this.scene.add(this.camera);
+    }
+  }
+
+  resizeCamera() {
+    const camera = this.camera;
+    if (!camera) {
+      return;
+    }
+
+    // The projection follows the full plot area in CSS pixels, even when clipped.
+    const width = Math.max(1e-6, this.plotAreaWidth);
+    const height = Math.max(1, this.plotAreaHeight);
+    if (camera.isOrthographicCamera) {
+      camera.left = -width / 2;
+      camera.right = width / 2;
+      camera.top = height / 2;
+      camera.bottom = -height / 2;
+    } else {
+      camera.aspect = width / height;
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  ensureControls() {
+    if (this.controls) {
+      return;
+    }
+    const dom = this.plotAreaSel.node();
+    if (!dom) {
+      return;
+    }
+
+    // Orbit gestures belong to this plot. Keep them from moving the enclosing board.
+    d3.select(dom)
+      .on("pointerdown.orbit wheel.orbit", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }, { passive: false })
+      .on("pointermove.orbit pointerup.orbit pointercancel.orbit contextmenu.orbit", (event) => {
+        event.stopPropagation();
+      });
+
+    const controls = new OrbitControls(this.camera, dom);
+    this.controls = controls;
+    controls.enableDamping = true;
+    controls.target.fromArray(this.getCameraSpec().lookAt);
+    this.configureControls(controls);
+    controls.update();
+
+    this._controlHandlers = {
+      start: () => {
+        this._activeController = true;
+      },
+      end: () => {
+        this._activeController = false;
+      },
+      change: () => {
+        if (this._activeController && this.layout.cameraSync) {
+          this.publishSharedCameraState();
+        }
+        this.onControlsChange();
+        this.requestRender();
+      },
+    };
+    for (const [type, handler] of Object.entries(this._controlHandlers)) {
+      controls.addEventListener(type, handler);
+    }
+  }
+
+  configureControls(controls) {}
+  onControlsChange() {}
+
+  publishSharedCameraState() {
+    // Only PlotGroup initialises sharedCamera. Direct children of a board have no group.
+    const group = this.plotGroupState;
+    if (!this.layout.cameraSync || !group?.sharedCamera) {
+      return;
+    }
+    group.sharedCamera = {
+      position: this.camera.position.clone(),
+      rotation: this.camera.rotation.clone(),
+      up: this.camera.up.clone(),
+      zoom: this.camera.zoom,
+      target: this.controls.target.clone(),
+    };
+    this._lastSharedCamera = group.sharedCamera;
+  }
+
+  applySharedCameraState() {
+    if (!this.layout.cameraSync || this._activeController) {
+      return;
+    }
+    const shared = this.plotGroupState?.sharedCamera;
+    if (!shared?.position || shared === this._lastSharedCamera) {
+      return;
+    }
+
+    // Copy the view once per snapshot. A controls.update() here could apply local
+    // damping again and publish a second change while rendering the first one.
+    this._lastSharedCamera = shared;
+    this.camera.position.copy(shared.position);
+    this.camera.rotation.copy(shared.rotation);
+    this.camera.up.copy(shared.up);
+    this.camera.zoom = shared.zoom;
+    this.controls?.target.copy(shared.target);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    this.onControlsChange();
+  }
 
   requestRender() {
     if (!this.removed) {
@@ -83,6 +263,15 @@ export class WebGLPlotBase extends Plot {
     super.remove();
     this.renderObserverId = null;
     this.clearStencilRects();
+    if (this._controlHandlers) {
+      for (const [type, handler] of Object.entries(this._controlHandlers)) {
+        this.controls.removeEventListener(type, handler);
+      }
+      d3.select(this.controls.domElement).on(".orbit", null);
+      this._controlHandlers = null;
+    }
+    this._lastSharedCamera = null;
+    this._activeController = false;
     this.controls?.dispose();
     this.controls = null;
     this.overlay?.remove();
@@ -95,6 +284,7 @@ export class WebGLPlotBase extends Plot {
 
   renderScene() {
     if (!this.scene || !this.camera || !this.renderer) return;
+    this.applySharedCameraState();
 
     const plotArea = this.plotAreaSel;
     if (plotArea.empty()) return;

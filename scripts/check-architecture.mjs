@@ -193,12 +193,11 @@ function checkPlotLifecycle(relativePath, ast, report) {
     }
 
     const initBindingsMethod = getMethod(node, "initBindings");
-    if (parent === "WebGLPlotBase" && initBindingsMethod &&
-        !hasSuperCall(initBindingsMethod.value.body, "initBindings")) {
+    if (initBindingsMethod && !hasSuperCall(initBindingsMethod.value.body, "initBindings")) {
       report(
         initBindingsMethod.key,
         "require-super-init-bindings",
-        "WebGLPlotBase subclasses that override initBindings() must call super.initBindings().",
+        "Plot subclasses that override initBindings() must call super.initBindings().",
       );
     }
 

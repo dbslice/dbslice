@@ -3,7 +3,6 @@
 // GLTFViewer retains the current model until its replacement is ready.
 
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
@@ -18,68 +17,17 @@ class GLTFViewer extends WebGLPlotBase {
     this.componentType = options.componentType || "GLTFViewer";
     this.loader = new GLTFLoader();
     this.modelRoot = null;
-    this.cameraLight = null;
-    this._activeController = false;
     this._lastUrl = null;
     this._pendingModel = null;
   }
 
-  ensureScene() {
-    if (this.scene) return;
-    super.ensureScene();
-    this.scene.background = new THREE.Color(0xe0e0e0);
-    const ambient = new THREE.AmbientLight(0xffffff, 0.35);
-    this.scene.add(ambient);
-  }
-
-  ensureCamera() {
-    if (this.camera) return;
-    const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-    this.camera = new THREE.PerspectiveCamera(45, aspect, 0.01, 1e7);
-    this.camera.position.set(0, 0, 5);
-    this.camera.lookAt(0, 0, 0);
-    this.cameraLight = new THREE.DirectionalLight(0xffffff, 1.0);
-    this.cameraLight.position.set(0, 0, 1);
-    this.camera.add(this.cameraLight);
-    this.scene.add(this.camera);
-  }
-
-  ensureControls() {
-    if (this.controls) return;
-    const dom = this.plotAreaSel?.node?.();
-    if (!dom) return;
-
-    this.controls = new OrbitControls(this.camera, dom);
-    this.controls.enableDamping = true;
-
-    this.controls.addEventListener("start", () => { this._activeController = true; });
-    this.controls.addEventListener("end",   () => { this._activeController = false; });
-
-    this.controls.addEventListener("change", () => {
-      if (this._activeController && this.layout.cameraSync) {
-        this.publishSharedCameraState();
-      }
-      this.requestRender();
-    });
+  getCameraSpec() {
+    return { ...super.getCameraSpec(), fov: 45, far: 1e7, position: [0, 0, 5] };
   }
 
   async updateContent() {
     if (this.removed) {
       return;
-    }
-
-    // keep aspect updated
-    if (this.camera?.isPerspectiveCamera) {
-      const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
-      if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
-        this.camera.aspect = aspect;
-        this.camera.updateProjectionMatrix();
-      }
-    }
-
-    // consume shared camera unless actively controlling
-    if (this.layout.cameraSync && !this._activeController) {
-      this.applySharedCameraState();
     }
 
     const url = this.data?.url;
@@ -99,12 +47,7 @@ class GLTFViewer extends WebGLPlotBase {
       this._pendingModel = request;
       request.ready = this.loadModel(url, request);
       await request.ready;
-      if (this.removed || this._lastUrl !== url) {
-        return;
-      }
     }
-
-    this.controls?.update();
   }
 
   async loadModel(url, request) {
@@ -153,6 +96,9 @@ class GLTFViewer extends WebGLPlotBase {
 
   frameModel() {
     if (!this.modelRoot || !this.camera?.isPerspectiveCamera) return;
+    if (this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position) {
+      return;
+    }
     const box = new THREE.Box3().setFromObject(this.modelRoot);
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
@@ -165,24 +111,6 @@ class GLTFViewer extends WebGLPlotBase {
     this.camera.lookAt(center);
     this.controls?.target.copy(center);
     this.controls?.update();
-  }
-
-  publishSharedCameraState() {
-    if (!this.plotGroupState) return;
-    this.plotGroupState.sharedCamera = {
-      position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
-      zoom: this.camera.zoom
-    };
-  }
-
-  applySharedCameraState() {
-    const shared = this.plotGroupState?.sharedCamera;
-    if (!shared || !this.camera) return;
-    if (shared.position) this.camera.position.copy(shared.position);
-    if (shared.rotation) this.camera.rotation.copy(shared.rotation);
-    if (shared.zoom) this.camera.zoom = shared.zoom;
-    this.camera.updateProjectionMatrix();
   }
 
   applySimpleShading(root) {

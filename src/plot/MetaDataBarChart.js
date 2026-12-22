@@ -12,20 +12,13 @@ class MetaDataBarChart extends SvgPlotBase {
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
     this.componentType = options.componentType || "MetaDataBarChart";
-    this.filter = null;
-    this.dimId = null;
+    this.groupDimension = null;
     this.group = null;
   }
 
   initBindings() {
-    const filterId = this.data?.filterId;
-    this.filter = this.contextState?.filters?.find((f) => f.id === filterId);
-    if (!this.filter) return;
-
-    this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
-    if (this.layout.highlightItems && this.filter.highlightItemIds) {
-      this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-    }
+    super.initBindings();
+    this.bindFilter({ filterId: this.data?.filterId });
   }
 
   updateContent() {
@@ -36,12 +29,12 @@ class MetaDataBarChart extends SvgPlotBase {
     const height = this.plotAreaHeight;
     const property = this.data?.property;
     const dimId = this.filter?.categoricalProperties.indexOf(property);
-    if (dimId !== this.dimId) {
-      // Crossfilter groups subscribe to future changes. Retain the current
-      // one across resizes and dispose it when the displayed property changes.
+    const dimension = this.filter?.categoricalDims[dimId];
+    if (dimension !== this.groupDimension) {
+      // Two filters can use the same property index but own different Crossfilter groups.
       this.group?.dispose();
-      this.dimId = dimId;
-      this.group = this.filter?.categoricalDims[dimId]?.group();
+      this.groupDimension = dimension;
+      this.group = dimension?.group();
       plotArea.selectAll("*").remove();
     }
     if (!this.group || width <= 0 || height <= 0) {
@@ -159,13 +152,14 @@ class MetaDataBarChart extends SvgPlotBase {
     keyLabels.exit().remove();
   }
 
-  highlightItems() {
-    if (!this.group || !this.data?.property) return;
-    const highlightItemIds = this.filter.highlightItemIds?.state?.itemIds;
+  highlightItems(highlightItemIds = this.highlightedItemIds) {
+    if (!this.group || !this.data?.property) {
+      return;
+    }
     const plotArea = this.plotAreaSel;
     const bars = plotArea.selectAll("rect");
     const property = this.data.property;
-    const dim = this.filter.categoricalDims[this.dimId];
+    const dim = this.groupDimension;
 
     if (!highlightItemIds || highlightItemIds.length === 0) {
       bars.style("stroke-width", "0px");
@@ -182,14 +176,11 @@ class MetaDataBarChart extends SvgPlotBase {
     });
   }
 
-  handleFilterChange() {
-    this.fetchDataNow = true;
-    this.requestUpdate();
-  }
 
   remove() {
     this.group?.dispose();
     this.group = null;
+    this.groupDimension = null;
     super.remove();
   }
 }

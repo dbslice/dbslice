@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { BoxGeometry, Mesh, PerspectiveCamera, Scene } from "three";
-import { Plot, PlotGroup } from "../../build/dbslice.js";
+import { Context, Plot, PlotGroup } from "../../build/dbslice.js";
 
 // Use the public plot registry through a controlled group, without mounting a canvas.
-function createViewer(type) {
-  const layout = { cameraSync: false, tileOptions: { maxConcurrent: 1 } };
+function createViewer(type, options = {}) {
+  const layout = { cameraSync: false, tileOptions: { maxConcurrent: 1 }, ...options };
   const fetchData = { itemIds: ["a"], urlTemplate: "${itemId}" };
   const group = new PlotGroup({ ctrl: { type, layout, fetchData } });
   const update = {};
@@ -85,7 +85,7 @@ for (const type of ["GLTFViewer", "ExtractTilesViewer"]) {
     };
     viewer.updateHeader = () => {};
     viewer.createPlotArea = () => {};
-    viewer.updatePlotAreaSize = () => {};
+    viewer.updatePlotAreaSize = () => viewer.resizeCamera();
     viewer.setLasts = () => {};
     viewer.ensureControls = () => {};
 
@@ -169,6 +169,49 @@ test("failed models can retry and late results are released after removal", asyn
   await retry;
   assert.equal(late.disposed, true);
   assert.equal(viewer.modelRoot, null);
+});
+
+test("each camera dimension change selects tiles and schedules one redraw", async (t) => {
+  const viewer = createViewer("ExtractTilesViewer", {
+    setCameraFromDimensions: { zoom: "scale", fov: "angle", position: { x: "offset" } },
+  });
+  const context = Object.create(Context.prototype);
+  context.sharedState = { state: { dimensions: [] }, services: { renderer: viewer.renderer } };
+  for (const name of ["scale", "angle", "offset"]) {
+    context.createDimension({ name, value: null });
+  }
+
+  // Use real OrbitControls so the test distinguishes projection and pose changes.
+  const area = new EventTarget();
+  area.style = {};
+  area.getRootNode = () => area;
+  Object.defineProperty(viewer, "plotAreaSel", { value: { node: () => area } });
+  viewer.camera.position.z = 2;
+  const markDirty = t.mock.fn();
+  viewer.boardId = "board";
+  viewer.sharedStateByAncestorId = {
+    context: context.sharedState,
+    board: { services: { scheduler: { markDirty } } },
+  };
+  const requestData = t.mock.method(viewer, "requestDataUpdate", () => {});
+  viewer.initBindings();
+  viewer.data = { tiles: [] };
+  await viewer.updateContent();
+  const tick = t.mock.method(viewer.tileManager, "tick");
+  markDirty.mock.resetCalls();
+
+  for (const [name, value] of [["scale", 2], ["angle", 30], ["offset", 3]]) {
+    context.setDimension({ name, dimensionState: { value, brushing: false } });
+    assert.equal(markDirty.mock.callCount(), 1, name);
+    assert.equal(tick.mock.callCount(), 1, name);
+    markDirty.mock.resetCalls();
+    tick.mock.resetCalls();
+  }
+  assert.equal(viewer.camera.zoom, 2);
+  assert.equal(viewer.camera.fov, 30);
+  assert.ok(Math.abs(viewer.camera.position.x - 3) < 1e-10);
+  assert.equal(requestData.mock.callCount(), 0);
+  viewer.remove();
 });
 
 test("old tiles cannot replace a newer manifest or outlive the viewer", async (t) => {
