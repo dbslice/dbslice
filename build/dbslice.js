@@ -104880,94 +104880,121 @@ class TriMesh3D extends WebGLPlotBase {
     return surfaces;
   }
 
+  /** Index every TM3 snapshot before replacing the current mesh.
+   * All offsets are bytes from the start of the file. Field samples stay in the buffer. */
   getOffsets() {
     const buffer = this.data;
-    if (!buffer) return;
-    let ii = 0;
-    const nSteps = new Int32Array(buffer, ii, 1)[0];
-    this.nSteps = nSteps;
-    ii += 4;
-    const nSurfs = new Int32Array(buffer, ii, 1)[0];
-    this.nSurfs = nSurfs;
-    ii += 4;
+    if (!buffer) {
+      return;
+    }
+    let cursor = 0;
+
+    function takeBytes(count, block) {
+      const start = cursor;
+      cursor += count;
+      if (cursor > buffer.byteLength) {
+        throw new RangeError(`TM3 has incomplete ${block} at byte ${start}`);
+      }
+      return start;
+    }
+
+    function readName() {
+      const start = takeBytes(96, "name");
+      const bytes = new Uint8Array(buffer, start, 96);
+      return String.fromCharCode(...bytes).split("\u0000")[0].trim();
+    }
+
+    const header = takeBytes(8, "file header");
+    const [nSteps, nSurfs] = new Int32Array(buffer, header, 2);
+    if (nSteps < 0 || nSurfs < 0) {
+      throw new RangeError("TM3 has a negative step or surface count");
+    }
+
     const offsets = [];
-    for (let iStep = 0; iStep < nSteps; iStep++) {
+    for (let iStep = 0; iStep < nSteps && nSurfs > 0; iStep++) {
       const surfaces = [];
       for (let iSurf = 0; iSurf < nSurfs; iSurf++) {
-        const surfNameBytes = new Int8Array(buffer, ii, 96);
-        ii += 96;
-        const surfName = String.fromCharCode(...surfNameBytes).trim().split("\u0000")[0];
-        const ints = new Int32Array(buffer, ii, 3);
-        ii += 12;
-        let nVerts = ints[0];
-        let nTris = ints[1];
-        const nValues = ints[2];
-        const floats = new Float32Array(buffer, ii, 7);
-        ii += 28;
-        const rMax = floats[0];
-        const xRange = floats.slice(1, 3);
-        const yRange = floats.slice(3, 5);
-        const zRange = floats.slice(5, 7);
+        const name = readName();
+        const counts = takeBytes(12, "surface counts");
+        const [nVerts, storedTriangles, nValues] = new Int32Array(buffer, counts, 3);
+        if (nVerts < 0 || storedTriangles < 0 || nValues < 0) {
+          throw new RangeError(`TM3 has a negative count on surface ${name} at step ${iStep}`);
+        }
+        if (nVerts > 0 && !nValues) {
+          throw new RangeError(`TM3 has no field on surface ${name} at step ${iStep}`);
+        }
+        const bounds = new Float32Array(buffer, takeBytes(28, "surface bounds"), 7);
+
+        // A zero triangle count on a later step reuses this surface's step-zero
+        // geometry. Its field headers and samples still belong to the current step.
         let verticesOffset;
         let indicesOffset;
-        if (nVerts > 0 && nTris === 0 && iStep > 0) {
-          verticesOffset = offsets[0][iSurf].verticesOffset;
-          indicesOffset = offsets[0][iSurf].indicesOffset;
-          nTris = offsets[0][iSurf].nTris;
+        let nTris = storedTriangles;
+        if (nVerts > 0 && storedTriangles === 0) {
+          const initial = offsets[0]?.[iSurf];
+          if (!initial?.nTris) {
+            throw new RangeError(`TM3 is missing geometry for surface ${name} at step 0`);
+          }
+          if (nVerts !== initial.nVerts) {
+            throw new RangeError(`TM3 vertex count changed for fixed surface ${name} at step ${iStep}`);
+          }
+          verticesOffset = initial.verticesOffset;
+          indicesOffset = initial.indicesOffset;
+          nTris = initial.nTris;
         } else {
-          verticesOffset = ii;
-          ii += nVerts * 3 * 4;
-          indicesOffset = ii;
-          ii += nTris * 3 * 4;
+          verticesOffset = takeBytes(nVerts * 3 * 4, "vertices");
+          indicesOffset = takeBytes(nTris * 3 * 4, "triangle indices");
         }
-        const valuesList = [];
+
+        const values = [];
         for (let iValue = 0; iValue < nValues; iValue++) {
-          const valueNameBytes = new Int8Array(buffer, ii, 96);
-          ii += 96;
-          const valueName = String.fromCharCode(...valueNameBytes).trim().split("\u0000")[0];
-          const valueRange = new Float32Array(buffer, ii, 2);
-          ii += 8;
-          const valuesOffset = ii;
-          ii += nVerts * 4;
-          valuesList.push({ name: valueName, range: valueRange, offset: valuesOffset });
+          const field = readName();
+          const range = new Float32Array(buffer, takeBytes(8, "field range"), 2);
+          const offset = takeBytes(nVerts * 4, `values for ${field} at step ${iStep}`);
+          values.push({ name: field, range, offset });
         }
         surfaces.push({
-          name: surfName,
+          name,
           nVerts,
           nTris,
           nValues,
-          rMax,
-          xRange,
-          yRange,
-          zRange,
+          rMax: bounds[0],
+          xRange: bounds.slice(1, 3),
+          yRange: bounds.slice(3, 5),
+          zRange: bounds.slice(5, 7),
           verticesOffset,
           indicesOffset,
-          values: valuesList,
+          values,
         });
       }
       offsets.push(surfaces);
     }
+    this.nSteps = nSteps;
+    this.nSurfs = nSurfs;
     this.offsets = offsets;
   }
 
   getSurface(iStep, iSurf) {
-    const buffer = this.data;
-    const thisSurface = this.offsets?.[iStep]?.[iSurf];
-    if (!thisSurface) return null;
-    const { nVerts, nTris, verticesOffset, indicesOffset, values } = thisSurface;
-    const vScale = this.vScale;
-    const vertices = new Float32Array(buffer, verticesOffset, nVerts * 3);
-    const indices = new Uint32Array(buffer, indicesOffset, nTris * 3);
-    const valuesArr = new Float32Array(buffer, values[0].offset, nVerts);
-    const uvs = new Float32Array(nVerts * 2);
-    const denom = vScale[1] - vScale[0] || 1;
-    for (let i = 0; i < nVerts; i++) {
-      const t = (valuesArr[i] - vScale[0]) / denom;
-      const idx = i * 2;
-      uvs[idx] = t;
-      uvs[idx + 1] = 0.5;
+    const surface = this.offsets?.[iStep]?.[iSurf];
+    if (!surface?.nVerts) {
+      return null;
     }
-    return { vertices, indices, values: valuesArr, uvs, nVerts, nTris };
+    const { nVerts, nTris, verticesOffset, indicesOffset } = surface;
+    const vertices = new Float32Array(this.data, verticesOffset, nVerts * 3);
+    const indices = new Uint32Array(this.data, indicesOffset, nTris * 3);
+
+    // TM3 has no encoding flag. Cuts use the first field exactly as stored.
+    // Only the texture coordinate depends on vScale, in those same units.
+    const field = surface.values[0];
+    const values = new Float32Array(this.data, field.offset, nVerts);
+    const [min, max] = this.vScale;
+    const span = max - min || 1;
+    const uvs = new Float32Array(nVerts * 2);
+    for (let i = 0; i < nVerts; i++) {
+      uvs[2 * i] = (values[i] - min) / span;
+      uvs[2 * i + 1] = 0.5;
+    }
+    return { vertices, indices, values, uvs, nVerts, nTris };
   }
 
   clearSurface() {

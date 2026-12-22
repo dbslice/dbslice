@@ -1,7 +1,14 @@
-import xml.etree.ElementTree as ET
+# Convert VTK multiblock surface data to dbslice TM3 snapshots.
+#
+# vtm_to_tm3 writes one scalar field per surface. normalise preserves its
+# original range separately from the unit-interval samples.
+
 import base64
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
 import numpy as np
-import os
+
 
 def read_vtp_vtu(fname, prop):
 
@@ -124,14 +131,20 @@ def centre_vertices(vertices):
 
     return vertices, np.float32(rmax), np.float32([xmin,xmax]), np.float32([ymin,ymax]), np.float32([zmin,zmax])
 
-def normalise(values):
 
+def normalise(values):
     vmin = np.min(values)
     vmax = np.max(values)
-    v_range = vmax - vmin
-    values = (values - vmin)/v_range
+    limits = np.float32([vmin, vmax])
+    if not np.isfinite(limits).all():
+        raise ValueError("Cannot normalise a field with non-finite limits")
 
-    return values, np.float32([vmin,vmax])
+    # A constant field has no span. Zero represents its sole value at the lower limit.
+    if vmin == vmax:
+        return np.zeros_like(values), limits
+    samples = (values - vmin) / (vmax - vmin)
+    return samples, limits
+
 
 def read_vtm(fname):
 
@@ -148,91 +161,96 @@ def read_vtm(fname):
       
     return file_names
 
+
+def read_surface(surface, step):
+    """Combine the non-empty pieces of one surface in their declared order."""
+    vertex_blocks = []
+    index_blocks = []
+    value_blocks = []
+    vertex_offset = 0
+
+    for source in surface["files"]:
+        directory = Path(source["path"])
+        if step is None:
+            name = source["fname"]
+        else:
+            suffix = format(step, source["fname_fmt"])
+            name = f"{source['fname_root']}{suffix}.vtm"
+            print(name)
+
+        prop = source["props"][0]
+        for piece in read_vtm(directory / name):
+            path = str(directory / piece)
+            nverts, ntris, vertices, indices, values = read_vtp_vtu(path, prop)
+            if not ntris:
+                continue
+            if values.size != nverts:
+                raise ValueError(f"{path} needs one {prop} sample per vertex")
+
+            if vertex_offset:
+                indices += vertex_offset
+            vertex_blocks.append(vertices)
+            index_blocks.append(indices)
+            value_blocks.append(values)
+            vertex_offset += int(nverts)
+
+    if not vertex_blocks:
+        raise ValueError(f"Surface {surface['name']} has no triangles at step {step}")
+
+    if len(vertex_blocks) == 1:
+        return vertex_blocks[0], index_blocks[0], value_blocks[0]
+    vertices = np.concatenate(vertex_blocks)
+    indices = np.concatenate(index_blocks)
+    values = np.concatenate(value_blocks)
+    return vertices, indices, values
+
+
 def vtm_to_tm3(config):
+    """Write all surfaces of each timestep, with geometry reuse relative to step zero."""
+    steps = config["steps"]
+    if steps is None:
+        steps = [None]
+    surfaces = config["surfaces"]
+    initial_geometry = {}
 
-    f = open(config['output_file'],"wb")
+    with open(config["output_file"], "wb") as output:
+        output.write(np.array([len(steps), len(surfaces)], dtype="<i4").tobytes())
 
-    steps = config['steps']
+        for step_index, step in enumerate(steps):
+            for surface_index, surface in enumerate(surfaces):
+                files = surface["files"]
+                vertices, indices, values = read_surface(surface, step)
+                vertices, radius, x_range, y_range, z_range = centre_vertices(vertices)
+                samples, value_range = normalise(values)
+                if not surface.get("store_value_range", True):
+                    value_range = np.float32([0.0, 1.0])
 
-    steady = False
-    if ( steps == None ):
-        steady = True
-
-    if ( steady ):
-        f.write(np.int32(1).tobytes())
-    else:
-        f.write(np.int32(len(steps)).tobytes())
-
-    surfaces = config['surfaces']
-    f.write(np.int32(len(surfaces)).tobytes())
-
-    if ( steps == None ):
-        steps = ["steady"]
-
-    cwd = os.getcwd()
-
-    istep = 0
-    for step in steps:
-
-        for surface in surfaces:
-            f.write(np.array(surface['name'],dtype='S96').tobytes())
-            files = surface['files']
-
-            for indx_vtm, fp in enumerate(files):
-
-                if ( steady ):
-                    vtm_file = fp['fname']
-                else:
-                    template = fp['fname_root']+"{:"+fp['fname_fmt']+"}.vtm"
-                    vtm_file = template.format(step)
-                    print(vtm_file)
-
-                os.chdir(fp['path'])
-                selected_props = fp['props'] # list but current version only uses first entry
-                vtp_file_names = read_vtm(vtm_file)
-        
-                for indx_vtp, file_name in enumerate(vtp_file_names):
-                    if (indx_vtp == 0 and indx_vtm == 0):
-                        nverts, ntris, vertices, indices, values = read_vtp_vtu(file_name, selected_props[0])
+                # Zero triangles tells the reader to use this surface's initial mesh.
+                # A moving piece or a change in connectivity needs a full geometry block.
+                reuse = False
+                fixed = all(source.get("fixed_vertices", False) for source in files)
+                if fixed and len(steps) > 1:
+                    if step_index == 0:
+                        initial_geometry[surface_index] = (vertices, indices)
                     else:
-                        nverts_now, ntris_now, vertices_now, indices_now, values_now = read_vtp_vtu(file_name, selected_props[0])
-                        if (nverts_now == 0):
-                            continue
-                        indices_now += nverts
-                        nverts += nverts_now
-                        ntris += ntris_now
-                        vertices = np.concatenate((vertices, vertices_now))
-                        indices = np.concatenate((indices,indices_now))
-                        values = np.concatenate((values,values_now))
+                        first_vertices, first_indices = initial_geometry[surface_index]
+                        reuse = (
+                            np.array_equal(vertices, first_vertices)
+                            and np.array_equal(indices, first_indices)
+                        )
 
-                os.chdir(cwd)
-       
-            vertices, rmax, x_min_max, y_min_max, z_min_max = centre_vertices(vertices)
-            values, v_min_max = normalise(values)
+                nverts = vertices.size // 3
+                ntris = 0 if reuse else indices.size // 3
+                bounds = [radius, *x_range, *y_range, *z_range]
+                output.write(np.array(surface["name"], dtype="S96").tobytes())
+                output.write(np.array([nverts, ntris, 1], dtype="<i4").tobytes())
+                output.write(np.array(bounds, dtype="<f4").tobytes())
+                if not reuse:
+                    output.write(np.asarray(vertices, dtype="<f4").tobytes())
+                    output.write(np.asarray(indices, dtype="<i4").tobytes())
 
-            if ( 'store_value_range' not in surface ):
-                surface['store_value_range'] = True
-            if (surface['store_value_range'] == False):
-                v_min_max = np.float32([0.0,1.0])
-
-            f.write(nverts.tobytes())
-            if ( istep > 0 and fp['fixed_vertices'] ):
-                f.write(np.int32(0).tobytes()) # write ntris=0 if fixed vertices
-            else:
-                f.write(ntris.tobytes())
-            f.write(np.int32(1).tobytes())  # only one property for now
-            f.write(rmax.tobytes())
-            f.write(x_min_max.tobytes())
-            f.write(y_min_max.tobytes())
-            f.write(z_min_max.tobytes())
-            if ( istep == 0 or not fp['fixed_vertices'] ):
-                f.write(vertices.tobytes())
-                f.write(indices.tobytes())
-            f.write(np.array(files[0]['props'][0],dtype='S96').tobytes())
-            f.write(v_min_max.tobytes())
-            f.write(values.tobytes())
-
-            istep += 1
-
-    f.close()
+                prop = files[0]["props"][0]
+                output.write(np.array(prop, dtype="S96").tobytes())
+                output.write(np.asarray(value_range, dtype="<f4").tobytes())
+                output.write(np.asarray(samples, dtype="<f4").tobytes())
 

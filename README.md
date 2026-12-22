@@ -18,6 +18,10 @@ architecture, builds the ES module, runs unit tests and opens all three board pa
 in isolated browser contexts. Browser requests use repository files and require no
 running server.
 
+With Python 3 and NumPy available, `npm test` also converts temporary VTK files and
+reads the result through `TriMesh3D`. Set `PYTHON` to select a Python executable.
+The converter test reports a skip if the interpreter or NumPy is missing.
+
 Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
 manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
 
@@ -97,6 +101,32 @@ Use `fetchData.derivedDataName: "profile"` and `dataFilterType: "lineSeriesFromD
 on the receiving plot. Use `layout.segmentedLine: true` in `LineSeries` to keep gaps.
 For a single continuous profile, `dataFilterConfig.joinSegments: true` sorts and
 joins the samples for `LineSeriesGL`.
+
+### TM3 values and geometry
+
+`TriMesh3D` uses **the samples as stored** for both colouring and cut profiles.
+`layout.vScale` sets the colour limits in those units and defaults to `[0, 1]`.
+Changing it leaves the profile values unchanged. A TM3 file records a range for
+each field but has no flag identifying how the samples were encoded.
+
+| Source | Stored samples | Field range |
+| --- | --- | --- |
+| [Test data generator](test/data/gendata.py) | Original field values | Original minimum and maximum |
+| [VTK converter](python_utils/vtk_to_tm3.py) | Normalised per surface and timestep | Original minimum and maximum |
+| VTK converter with `store_value_range: false` | Same normalised samples | `[0, 1]` |
+
+For a known normalised field with original limits retained, the physical value is
+`min + sample * (max - min)`. The converter writes zero for a constant field and
+retains `[c, c]` by default. Suppressing the original limits loses the information
+needed to recover physical units. Values between zero and one alone cannot identify
+the encoding. When comparing surfaces or timesteps, check their individual ranges.
+
+Each timestep contains every surface in the same order. Step zero supplies the
+geometry for each surface. Later steps can omit geometry by recording zero triangles
+and keeping the vertex count. The converter does this only when all constituent
+files specify `fixed_vertices` and the vertices and indices match step zero exactly.
+Each step still provides its own field samples. The viewer displays the first field
+of the first step. `getSurface(step, surface)` reads the other steps by zero-based index.
 
 ### Plot data and selection
 
