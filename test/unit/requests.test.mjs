@@ -1,0 +1,146 @@
+// Exercise plot updates without a DOM. Hold back responses to control their arrival order.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Plot, LineSeriesGL } from "../../build/dbslice.js";
+
+function makePlot(PlotClass, fetchData) {
+  const plot = new PlotClass({ fetchData });
+  const traffic = [];
+  const dimensions = [{ name: "time", state: { value: 1 } }];
+  const setTrafficLight = {
+    set state(value) {
+      traffic.push(value);
+    }
+  };
+  plot.boardId = "board";
+  plot.sharedStateByAncestorId = {
+    context: { state: { dimensions } },
+    board: { events: { ui: { setTrafficLight } } }
+  };
+  plot.updateHeader = () => {};
+  plot.updatePlotAreaSize = () => {};
+  plot.setLasts = () => {};
+  const displayed = [];
+  const record = () => displayed.push(plot.data);
+  plot.doUpdate = record;
+  plot.updateSceneFromData = record;
+  return { plot, traffic, displayed, time: dimensions[0].state };
+}
+
+const source = Object.freeze({
+  getUrlFromDimensions: Object.freeze({
+    dimensionNames: ["time"],
+    urlTemplate: "time-${indx0}.json",
+  })
+});
+
+for (const PlotClass of [Plot, LineSeriesGL]) {
+  test(PlotClass.name + " waits for a usable first result across resizes", async (t) => {
+    const { plot, time, displayed } = makePlot(PlotClass, source);
+    let attempts = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+      attempts++;
+      return Response.json(attempts === 1 ? { __noUpdate: true } : { value: 1 });
+    });
+    time.value = null;
+    await plot.update();
+    await plot.update();
+    assert.equal(attempts, 0);
+    time.value = 1;
+    await plot.update();
+    assert.equal(plot.lastData, null);
+    assert.deepEqual(displayed, []);
+    await plot.update();
+    assert.deepEqual(displayed, [{ value: 1 }]);
+  });
+
+  test(PlotClass.name + " accepts only the latest result, including after removal", async (t) => {
+    const pending = [];
+    t.mock.method(globalThis, "fetch", (url, { signal }) => {
+      // Simulate an operation that cannot be cancelled once it has started.
+      return new Promise((resolve) => pending.push({ url, signal, resolve }));
+    });
+
+    const { plot, time, traffic, displayed } = makePlot(PlotClass, source);
+    const slow = plot.update();
+    await plot.update();
+    assert.equal(pending.length, 1);
+
+    time.value = 2;
+    plot.fetchDataNow = true;
+    const latest = plot.update();
+    assert.equal(pending[0].signal.aborted, true);
+    assert.equal(pending[1].url, "time-2.json");
+    pending[1].resolve(Response.json({ value: 2 }));
+    await latest;
+    pending[0].resolve(Response.json({ value: 1 }));
+    await slow;
+    assert.deepEqual(displayed, [{ value: 2 }]);
+    assert.equal(plot.requestState.lastUrl, "time-2.json");
+
+    time.value = 3;
+    plot.fetchDataNow = true;
+    const removed = plot.update();
+    plot.remove();
+    assert.equal(pending[2].signal.aborted, true);
+    pending[2].resolve(Response.json({ value: 3 }));
+    await removed;
+    assert.deepEqual(displayed, [{ value: 2 }]);
+    assert.deepEqual(plot.data, { value: 2 });
+    assert.equal(plot.fetchingData, false);
+    assert.deepEqual(traffic, ["fetching", "fetching", "fetched", "fetched", "fetching", "fetched"]);
+  });
+
+  test(PlotClass.name + " retains valid data on URL reuse and retries a 404", async (t) => {
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+      calls.push(url);
+      if (calls.length === 2) {
+        return new Response(null, { status: 404 });
+      }
+      return Response.json({ url });
+    });
+
+    const { plot, time, displayed, traffic } = makePlot(PlotClass, source);
+    await plot.update();
+    const original = plot.data;
+    time.value = 1.2;
+    plot.fetchDataNow = true;
+    await plot.update();
+    assert.equal(plot.data, original);
+    assert.equal(plot.lastData, original);
+    assert.deepEqual(calls, ["time-1.json"]);
+
+    time.value = 2;
+    plot.fetchDataNow = true;
+    await plot.update();
+    assert.match(plot.fetchError.message, /404/);
+    assert.equal(plot.fetchingData, false);
+    assert.equal(plot.data, original);
+    assert.equal(plot.lastData, original);
+    assert.equal(displayed.length, 2);
+    assert.equal(traffic.at(-1), "fetched");
+
+    await plot.update();
+    assert.equal(plot.fetchError, null);
+    assert.equal(plot.data.url, "time-2.json");
+    assert.deepEqual(calls, ["time-1.json", "time-2.json", "time-2.json"]);
+    assert.deepEqual(traffic, Array(4).fill(["fetching", "fetched"]).flat());
+  });
+}
+
+test("a failed scene can read the same dimension URL again", async (t) => {
+  const { plot } = makePlot(LineSeriesGL, source);
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({}));
+  plot.updateSceneFromData = () => {
+    throw new Error("invalid manifest");
+  };
+  await plot.update();
+  assert.match(plot.fetchError.message, /invalid manifest/);
+  plot.updateSceneFromData = () => {};
+  await plot.update();
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(plot.fetchError, null);
+  assert.equal(plot.requestState.lastUrl, "time-1.json");
+});

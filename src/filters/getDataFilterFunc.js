@@ -1,25 +1,48 @@
-import { threeMeshFromStruct } from './threeMeshFromStruct.js';
-import { lineSeriesFromDerivedData } from './lineSeriesFromDerivedData.js'; 
-import { lineSeriesFromLines } from './lineSeriesFromLines.js';
-import { lineSeriesFromCsv } from './lineSeriesFromCsv.js';
-import { lineSeriesFromTimeSnapshotCsv } from './lineSeriesFromTimeSnapshotCsv.js';
-import { triMeshFromComponents } from './triMeshFromComponents.js';
+// Register transforms for the fetchPlotData context while preserving direct calls.
+//
+// getDataFilterFunc returns a transform by its existing JSON dataFilterType name.
 
-function getDataFilterFunc(dataFilterType) {
+import { threeMeshFromStruct } from "./threeMeshFromStruct.js";
+import { lineSeriesFromDerivedData } from "./lineSeriesFromDerivedData.js";
+import { lineSeriesFromLines } from "./lineSeriesFromLines.js";
+import { lineSeriesFromCsv } from "./lineSeriesFromCsv.js";
+import { lineSeriesFromTimeSnapshotCsv } from "./lineSeriesFromTimeSnapshotCsv.js";
+import { triMeshFromComponents } from "./triMeshFromComponents.js";
 
-    const lookup = {
+function lineTransform(transform) {
+  return (payload, context, config = {}) => {
+    if (Array.isArray(context) || context == null) {
+      return transform(payload, context ?? [], config);
+    }
 
-        'threeMeshFromStruct'           : threeMeshFromStruct,
-        'lineSeriesFromLines'           : lineSeriesFromLines,
-        'lineSeriesFromCsv'             : lineSeriesFromCsv,
-        'lineSeriesFromTimeSnapshotCsv' : lineSeriesFromTimeSnapshotCsv,
-        'lineSeriesFromDerivedData'     : lineSeriesFromDerivedData,
-        'triMeshFromComponents'         : triMeshFromComponents
-        
-    };
-    
-    return lookup[dataFilterType];
-    
+    // A single URL can supply one line or CSV table without the per-item array.
+    const singleTable = Array.isArray(payload) && payload.length > 0
+      && !Array.isArray(payload[0]) && typeof payload[0] === "object";
+    const singleFile = !context.itemsOnPlot && (singleTable || typeof payload === "string");
+    const lines = singleFile ? [payload] : payload;
+    return transform(lines, context.itemsOnPlot ?? [], context.config ?? {});
+  };
 }
 
-export { getDataFilterFunc }
+const transforms = {
+  threeMeshFromStruct,
+  lineSeriesFromLines: lineTransform(lineSeriesFromLines),
+  lineSeriesFromCsv: lineTransform(lineSeriesFromCsv),
+  lineSeriesFromTimeSnapshotCsv: lineTransform(lineSeriesFromTimeSnapshotCsv),
+
+  lineSeriesFromDerivedData(payload, context, config = {}) {
+    return lineSeriesFromDerivedData(payload, null, context?.config ?? config);
+  },
+
+  triMeshFromComponents(payload, context) {
+    return triMeshFromComponents(payload, context?.config ?? context);
+  },
+};
+
+function getDataFilterFunc(dataFilterType) {
+  if (Object.hasOwn(transforms, dataFilterType)) {
+    return transforms[dataFilterType];
+  }
+}
+
+export { getDataFilterFunc };

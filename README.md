@@ -14,11 +14,25 @@ Dbslice v3 is under active development. Please visit <a href="https://www.dbslic
 
 Use Node.js 22 and a local Chrome installation. Set `CHROME_PATH` to a Chromium executable
 to override the browser choice. Run `npm ci`, then `npm test`. The suite checks the
-architecture, builds the ES module and runs all three board pages in isolated browser
-contexts. Browser requests use repository files and require no running server.
+architecture, builds the ES module, runs unit tests and opens all three board pages
+in isolated browser contexts. Browser requests use repository files and require no
+running server.
 
 Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
 manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
+
+### Plot data and selection
+
+A `Filter` selects dataset items. A transform converts a payload into the data a plot
+uses. Board JSON still calls the transform and its settings `dataFilterType` and
+`dataFilterConfig`. Registered transforms receive `(payload, { itemsOnPlot, config })`.
+For an item template, the IDs, labels and colour values share the request's ordering
+and item limit. Single URLs and derived stores pass `null` for `itemsOnPlot`.
+
+The plot keeps the live selection and the last successful dimension URL outside its
+saved fetch settings. An explicit list stops following filter membership. Selecting
+a filter resumes it. A failed request retains the previous result, displays the error
+and retries on the next update.
 
 ### Working with board-box
 

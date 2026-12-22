@@ -1,0 +1,63 @@
+// Check range ownership and population changes through the same observable commands
+// that the metadata plots issue.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Dataset } from "../../build/dbslice.js";
+
+function makeDataset() {
+  const dataset = new Dataset({
+    categoricalProperties: ["model"],
+    continuousProperties: ["x", "y"],
+    data: [
+      { itemId: "a", model: "baseline", x: 0, y: 3 },
+      { itemId: "b", model: "revised", x: 1, y: 2 },
+      { itemId: "c", model: "baseline", x: 2, y: 1 },
+    ],
+  });
+  dataset.applyOptions();
+  return dataset;
+}
+
+test("each filter owns its bounds and snapshots the selected interval", () => {
+  const dataset = makeDataset();
+  const first = dataset.createFilter();
+  const second = dataset.createFilter();
+  const range = [0, 1];
+  first.requestSetContinuousFilterRange.state = { dimId: 0, range, brushing: true };
+
+  assert.equal(first.itemIdsInFilter.state.brushing, true);
+  assert.deepEqual([...first.itemIdsInFilter.state.itemIds].sort(), ["a", "b"]);
+  range[1] = 2;
+  assert.deepEqual(first.continuousFilterSelectedRanges[0], [0, 1]);
+  assert.notEqual(first.continuousExtents.x, dataset.continuousExtents.x);
+  assert.notEqual(first.continuousExtents.x, second.continuousExtents.x);
+  assert.deepEqual(first.continuousExtents.x, [0, 2]);
+  assert.deepEqual(dataset.continuousExtents.x, [0, 2]);
+  assert.deepEqual(second.continuousExtents.x, [0, 2]);
+  assert.deepEqual(second.continuousFilterSelectedRanges, []);
+  assert.deepEqual(second.itemIdsInFilter.state.itemIds, ["a", "b", "c"]);
+});
+
+test("clearing one range preserves other dimensions and categorical selections", () => {
+  const filter = makeDataset().createFilter();
+  const changes = [];
+  filter.itemIdsInFilter.subscribe(({ itemIds, brushing }) => {
+    changes.push({ itemIds: [...itemIds].sort(), brushing });
+  });
+  filter.requestSetCategoricalFilter.state = { dimId: 0, value: "baseline", brushing: false };
+  const select = filter.requestSetContinuousFilterRange;
+  select.state = { dimId: 1, range: [2, 3], brushing: false };
+  select.state = { dimId: 0, range: [1, 2], brushing: true };
+  select.state = { dimId: 0, range: [1, 2], brushing: false };
+  select.state = { dimId: 0, range: [], brushing: false };
+  select.state = { dimId: 1, range: [], brushing: false };
+
+  assert.deepEqual(changes, [
+    { itemIds: ["a", "c"], brushing: false },
+    { itemIds: ["a"], brushing: false },
+    { itemIds: [], brushing: true },
+    { itemIds: [], brushing: false },
+    { itemIds: ["a"], brushing: false },
+    { itemIds: ["a", "c"], brushing: false },
+  ]);
+});

@@ -1,31 +1,46 @@
+// Reassemble a mesh whose geometry is shared across value snapshots.
+//
+// triMeshFromComponents joins vertex, index and value bytes in TM3 order.
 
-async function triMeshFromComponents(rawData, config) {
+const fixedBuffers = new WeakMap();
 
-    if ( config.fixedData ) {
-        for (const d of config.fixedData) {
-            if (!d.data) {
-                //console.log('fetching', d.url);
-                const response = await fetch(d.url);
-                if (d.buffer) {
-                    d.data = await response.arrayBuffer();
-                }
-            }
-        }    
-    }
-    const verticesBuffer = config.fixedData.find(d => d.name == 'vertices').data;
-    const indicesBuffer = config.fixedData.find(d => d.name == 'indices').data;
-    const valuesBuffer = rawData;
+async function readFixedBuffer(part) {
+  if (part.data) {
+    return part.data;
+  }
 
-    // concatenate the buffers
-    const viewVertices = new Uint8Array(verticesBuffer);
-    const viewIndices = new Uint8Array(indicesBuffer);
-    const viewValues = new Uint8Array(valuesBuffer);
-    const concatenatedBuffer = new ArrayBuffer(viewVertices.byteLength + viewIndices.byteLength + viewValues.byteLength);
-    const viewConcatenated = new Uint8Array(concatenatedBuffer);
-    viewConcatenated.set(viewVertices, 0);
-    viewConcatenated.set(viewIndices, viewVertices.byteLength);
-    viewConcatenated.set(viewValues, viewVertices.byteLength + viewIndices.byteLength);
-    return concatenatedBuffer;
+  // Keep downloaded buffers out of the saved board description.
+  const url = part.url;
+  const cached = fixedBuffers.get(part);
+  if (cached && cached.url === url) {
+    return cached.buffer;
+  }
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+  }
+  const buffer = await response.arrayBuffer();
+  fixedBuffers.set(part, { url, buffer });
+  return buffer;
 }
 
-export { triMeshFromComponents }
+async function triMeshFromComponents(rawData, config) {
+  const vertices = config?.fixedData?.find((part) => part.name === "vertices");
+  const indices = config?.fixedData?.find((part) => part.name === "indices");
+  if (!vertices || !indices) {
+    throw new Error("triMeshFromComponents requires vertices and indices in fixedData");
+  }
+
+  const vertexBytes = new Uint8Array(await readFixedBuffer(vertices));
+  const indexBytes = new Uint8Array(await readFixedBuffer(indices));
+  const valueBytes = new Uint8Array(rawData);
+  const valuesOffset = vertexBytes.byteLength + indexBytes.byteLength;
+  const combined = new Uint8Array(valuesOffset + valueBytes.byteLength);
+  combined.set(vertexBytes);
+  combined.set(indexBytes, vertexBytes.byteLength);
+  combined.set(valueBytes, valuesOffset);
+  return combined.buffer;
+}
+
+export { triMeshFromComponents };

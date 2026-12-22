@@ -1,3 +1,7 @@
+// Select a population from a dataset without changing the dataset's bounds.
+//
+// Filter owns the current categorical choices, intervals and highlighted IDs.
+
 import { Observable } from "board-box";
 import crossfilter from 'crossfilter2';
 
@@ -9,7 +13,11 @@ class Filter {
         this.categoricalProperties = options.categoricalProperties || [];
 		this.continuousProperties = options.continuousProperties || [];
 		this.categoricalUniqueValues = options.categoricalUniqueValues || {};
-		this.continuousExtents = options.continuousExtents || {};
+        this.continuousExtents = Object.fromEntries(
+            Object.entries(options.continuousExtents || {}).map(([name, extent]) => [
+                name, extent.slice()
+            ])
+        );
 		this.categoricalFilterSelected = [];
 		this.continuousFilterSelectedRanges = [];
 		this.itemIdsInFilter = new Observable({flag: false, state: {itemIds:options.allItemIds, brushing:false} });
@@ -31,7 +39,8 @@ class Filter {
 
         function crossfilterSetContinuousFilterRange( data ) {
             const dimId = data.dimId;
-            const range = data.range;
+            // Keep the selected interval independent of the caller's array and dataset bounds.
+            const range = Array.isArray(data.range) ? data.range.slice() : [];
             const brushing = data.brushing;
             const continuousFilterSelectedRanges = this.continuousFilterSelectedRanges;
             const continuousDims = this.continuousDims;
@@ -40,8 +49,9 @@ class Filter {
                 const dim = continuousDims?.[ i ];
                 if (!dim) return;
                 dim.filterAll();
-                if ( Array.isArray(selectedRange) && selectedRange.length !== 0 ) {
-                  dim.filter( d => d >= selectedRange[ 0 ] && d <= selectedRange[ 1 ] ? true : false );
+                if (selectedRange.length !== 0) {
+                    const [lower, upper] = selectedRange;
+                    dim.filter((value) => value >= lower && value <= upper);
                 }
             } );
             const currentMetaData = this.allDim?.top ? this.allDim.top(Infinity) : options.data || [];

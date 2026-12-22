@@ -147,10 +147,12 @@ class PlotInteractionController {
     const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
     if (!modal || !modalContent) return;
 
-    const dataset = plot.contextState?.datasets?.[0];
+    const datasets = plot.contextState?.datasets ?? [];
+    const datasetId = plot.itemSelection?.datasetId;
+    const dataset = datasets.find((entry) => entry.id === datasetId) ?? datasets[0];
     const allItemIds = dataset?.data?.map((d) => d.itemId) || [];
     const showFilters = plot.contextState?.showFilters;
-    const currentItemIds = plot.itemIds || [];
+    const currentItemIds = plot.itemSelection?.itemIds ?? plot.itemIds ?? [];
 
     this.clearModal(this.board);
 
@@ -182,6 +184,7 @@ class PlotInteractionController {
       const checkboxDiv = checkboxContainer.append("div").attr("class", "checkbox");
       const checkboxInput = checkboxDiv
         .append("input")
+        .datum(id)
         .attr("type", "checkbox")
         .attr("id", `checkbox-${id}`)
         .attr("value", id);
@@ -207,7 +210,8 @@ class PlotInteractionController {
     if (!modalContent) return;
 
     const checkedBoxes = modalContent.selectAll("input:checked");
-    const itemIds = checkedBoxes.nodes().map((cb) => cb.value);
+    // The DOM value is always a string. Preserve numeric IDs from CSV datasets.
+    const itemIds = checkedBoxes.data();
     plot.itemIds = itemIds;
 
     const fetchByItems = plot.boxEvents?.data?.fetchByItemIds;

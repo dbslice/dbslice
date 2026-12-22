@@ -1,3 +1,8 @@
+// Draw a set of line series on the shared WebGL canvas.
+//
+// LineSeriesGL responds to item, dimension and derived-data changes.
+
+import { initLineSelection } from "./ItemSelection.js";
 import * as THREE from "three";
 import * as d3 from "d3v7";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
@@ -23,20 +28,7 @@ class LineSeriesGL extends WebGLPlotBase {
 
   initBindings() {
     super.initBindings();
-
-    const filterId = this.layout.filterId || this.fetchData?.filterId;
-    if (filterId && this.contextState?.filters) {
-      this.filter = this.contextState.filters.find((f) => f.id === filterId);
-      if (this.filter && this.layout.highlightItems && this.filter.highlightItemIds) {
-        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-      }
-      if (this.filter?.itemIdsInFilter && this.fetchData?.urlTemplate) {
-        this.subscribe(this.filter.itemIdsInFilter, this.handleFilterChange);
-        if (this.fetchData.getItemIdsFromFilter) {
-          this.fetchData.itemIds = this.filter.itemIdsInFilter.state.itemIds;
-        }
-      }
-    }
+    initLineSelection(this);
 
     if (this.fetchData?.derivedDataName) {
       const stores = this.contextState?.derivedData || [];
@@ -308,28 +300,6 @@ class LineSeriesGL extends WebGLPlotBase {
       obj.material.needsUpdate = true;
     });
     this.boardServices.scheduler?.markDirty?.();
-  }
-
-  handleFilterChange(data) {
-    if (data.brushing) return;
-    if (this.fetchData?.getItemIdsFromFilter && !data.noFilter) {
-      this.fetchData.itemIds = data.itemIds;
-    }
-    if (!this.fetchData?.getItemIdsFromFilter && data.noFilter) {
-      this.fetchData.itemIds = data.itemIds;
-    }
-    if (this.fetchData?.dataFilterConfig) {
-      const config = this.fetchData.dataFilterConfig;
-      const dataset = this.contextState?.datasets?.find(d => d.id == this.fetchData.datasetId);
-      if (dataset) {
-        config.itemLabels = this.fetchData.itemIds.map(id => dataset.data.find(i => i.itemId == id)?.label);
-        if (config.cProperty) {
-          config.cPropertyValues = this.fetchData.itemIds.map(id => dataset.data.find(i => i.itemId == id)?.[config.cProperty]);
-        }
-      }
-    }
-    this.fetchDataNow = true;
-    this.requestUpdate();
   }
 
   handleDerivedDataChange() {

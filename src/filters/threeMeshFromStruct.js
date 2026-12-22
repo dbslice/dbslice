@@ -1,4 +1,4 @@
-import * as d3 from 'd3';
+import * as d3 from 'd3v7';
 import * as THREE from 'three124';
 
 

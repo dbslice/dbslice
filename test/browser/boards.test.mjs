@@ -214,3 +214,173 @@ test("a second board pans nested boxes once and tears down a complete subtree", 
   });
   assert.deepEqual(result, { boardId: "board-1", movement: 50, remaining: 0, released: 1 });
 });
+
+test("histogram brushing, empty results and clearing preserve dataset bounds", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  const brush = page.locator(".gbrush");
+  const bounds = await brush.locator(".overlay").boundingBox();
+  const x = (fraction) => bounds.x + bounds.width * fraction;
+  const y = bounds.y + bounds.height / 2;
+
+  async function drag(from, to) {
+    await page.mouse.move(x(from), y);
+    await page.mouse.down();
+    await page.mouse.move(x(to), y, { steps: 5 });
+    await page.mouse.up();
+  }
+
+  async function checkSelection(expectedIds) {
+    await waitForModels(page, expectedIds.length);
+    await page.waitForFunction((count) => {
+      return document.querySelectorAll(".point").length === count &&
+        document.querySelectorAll(".plot-series").length === count;
+    }, expectedIds.length);
+    const state = await page.evaluate(() => {
+      const { datasets, filters } = window.testContext.sharedState.state;
+      const filter = filters[0];
+      const { itemIds, brushing } = filter.itemIdsInFilter.state;
+      return {
+        itemIds: [...itemIds].sort(),
+        brushing,
+        bounds: datasets[0].continuousExtents["Average f"],
+        filterBounds: filter.continuousExtents["Average f"],
+      };
+    });
+    assert.deepEqual(state, {
+      itemIds: expectedIds,
+      brushing: false,
+      bounds: [0.71, 1.07],
+      filterBounds: [0.71, 1.07],
+    });
+  }
+
+  const all = ["item_00", "item_01", "item_02", "item_03"];
+  await drag(0.02, 0.5);
+  await checkSelection(["item_00", "item_01"]);
+  await page.mouse.click(x(0.85), y);
+  await checkSelection(all);
+  await brush.locator(".selection").waitFor({ state: "hidden" });
+
+  // The middle fifth of the axis falls between the observations at 0.83 and 0.95.
+  await drag(0.4, 0.6);
+  await checkSelection([]);
+  const bars = page.locator(".gbars .bar");
+  assert.ok(await bars.count() > 0);
+  assert.ok(await bars.evaluateAll((nodes) => nodes.every((node) => node.height.baseVal.value === 0)));
+  await page.mouse.click(x(0.85), y);
+  await checkSelection(all);
+});
+
+test("lines and viewers follow the selected IDs when a filter changes mid-request", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  await page.locator(".plot-series").nth(3).waitFor();
+  const plots = await page.evaluateHandle(() => {
+    const plots = window.testBoard.boxes.map((box) => box.component);
+    const lines = plots.find((plot) => plot.componentType === "LineSeries");
+    const viewers = plots.find((plot) => plot.ctrl);
+    const context = window.testContext;
+    const { filters, datasets } = context.sharedState.state;
+    context.addFilter(datasets[0].createFilter());
+    const [first, second] = filters;
+    Object.freeze(lines.fetchData.dataFilterConfig);
+    Object.freeze(lines.fetchData);
+    Object.freeze(viewers.ctrl.fetchData);
+    return { lines, viewers, first, second };
+  });
+
+  const readSeries = () => plots.evaluate(({ lines }) => {
+    return lines.data.series.map(({ itemId, label, cKey }) => [itemId, label, cKey]);
+  });
+  const baseline = ["item_00", "Laminar baseline", "Laminar"];
+  const improved = ["item_03", "Turbulent improved", "Turbulent"];
+  assert.deepEqual((await readSeries())[0], baseline);
+
+  await plots.evaluate(({ lines }) => {
+    // Hold one real response beyond cancellation to exercise the completion guard.
+    const fetch = window.fetch;
+    window.fetch = async (url, options) => {
+      if (url.endsWith("/item_01/line.json")) {
+        const response = await fetch(url);
+        return new Promise((resolve) => {
+          window.releaseLine = () => resolve(response);
+        });
+      }
+      return fetch(url, options);
+    };
+    lines.boxEvents.data.fetchByItemIds.state = { itemIds: ["item_01"] };
+  });
+  await page.waitForFunction(() => window.releaseLine !== undefined);
+  await plots.evaluate(({ lines, viewers, second }) => {
+    second.itemIdsInFilter.state = { itemIds: ["item_03", "item_00"], brushing: false };
+    for (const plot of [lines, viewers]) {
+      plot.boxEvents.data.fetchByFilter.state = { filterId: second.id };
+    }
+  });
+  await page.waitForFunction(() => document.querySelectorAll(".plot-series").length === 2);
+  await waitForModels(page, 2);
+  await plots.evaluate(({ first }) => {
+    window.releaseLine();
+    first.itemIdsInFilter.state = { itemIds: [], brushing: false };
+  });
+  await page.waitForFunction(() => window.testBoard.fetchCount === 0);
+  assert.deepEqual(await readSeries(), [improved, baseline]);
+  assert.deepEqual(await page.locator(".plot-series").evaluateAll((marks) => {
+    return marks.map((mark) => mark.getAttribute("series-name"));
+  }), [improved[1], baseline[1]]);
+  const ids = await plots.evaluate(({ viewers }) => viewers.boxState.boxes.map((box) => box.itemId));
+  assert.deepEqual(ids.sort(), ["item_00", "item_03"]);
+
+  await plots.evaluate(({ second }) => {
+    second.itemIdsInFilter.state = { itemIds: ["item_00"], brushing: false };
+  });
+  await page.waitForFunction(() => document.querySelectorAll(".plot-series").length === 1);
+  await waitForModels(page, 1);
+  assert.deepEqual(await readSeries(), [baseline]);
+  await page.locator("path.line").dispatchEvent("mouseover");
+  const highlight = await plots.evaluate(({ second }) => second.highlightItemIds.state.itemIds);
+  assert.deepEqual(highlight, ["item_00"]);
+
+  const remaining = await plots.evaluate(({ lines, viewers, second }) => {
+    for (const plot of [lines, viewers]) {
+      plot.boxEvents.data.fetchByItemIds.state = { itemIds: [] };
+    }
+    const membership = second.itemIdsInFilter.observers.length;
+    second.itemIdsInFilter.state = { itemIds: ["item_02"], brushing: false };
+    return membership;
+  });
+  assert.equal(remaining, 0);
+  await waitForModels(page, 0);
+  await page.locator(".plot-series").waitFor({ state: "detached" });
+  assert.deepEqual(await readSeries(), []);
+});
+
+test("the item selector keeps numeric IDs and labels from the chosen dataset", async (t) => {
+  const page = await openBoard(t);
+  await page.locator(".plot-series").nth(3).waitFor();
+  await page.route("**/smoke/1/line.json", (route) => {
+    return route.fulfill({ path: "test/data/smoke/item_00/line.json" });
+  });
+  const plot = await page.evaluateHandle(async () => {
+    const { Dataset } = await import("/build/dbslice.js");
+    const dataset = new Dataset({
+      data: [{ itemId: 1, label: "Numeric ID", "Simulation type": "Laminar" }],
+      categoricalProperties: ["Simulation type"],
+    });
+    dataset.applyOptions();
+    window.testContext.addDataset(dataset);
+    const filter = dataset.createFilter();
+    window.testContext.addFilter(filter);
+    const lines = window.testBoard.boxes.find((box) => box.component.componentType === "LineSeries");
+    lines.component.boxEvents.data.fetchByFilter.state = { filterId: filter.id };
+    lines.component.selectItemIds();
+    return lines.component;
+  });
+  const checkbox = page.getByRole("checkbox", { name: "1" });
+  assert.equal(await checkbox.isChecked(), true);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await page.locator('.plot-series[series-name="Numeric ID"]').waitFor();
+  const ids = await plot.evaluate((lines) => [lines.itemSelection.itemIds[0], lines.data.series[0].itemId]);
+  assert.deepEqual(ids, [1, 1]);
+});

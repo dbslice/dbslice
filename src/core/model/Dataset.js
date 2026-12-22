@@ -144,6 +144,7 @@ class Dataset {
 		options.continuousExtents = this.continuousExtents;
 		options.allItemIds = this.data.map( d => d.itemId );
 		const filter = new Filter(options);
+		filter.datasetId = this.id;
 
 		return filter;
 	}

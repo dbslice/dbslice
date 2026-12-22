@@ -1,9 +1,12 @@
+// Display one glTF model in the shared WebGL canvas.
+//
+// GLTFViewer retains the current model until its replacement is ready.
+
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
-// GLTF viewer migrated to the v3.1 WebGL base.
 class GLTFViewer extends WebGLPlotBase {
   constructor(options = {}) {
     options.layout ??= {};
@@ -18,6 +21,7 @@ class GLTFViewer extends WebGLPlotBase {
     this.cameraLight = null;
     this._activeController = false;
     this._lastUrl = null;
+    this._pendingModel = null;
   }
 
   ensureScene() {
@@ -60,6 +64,10 @@ class GLTFViewer extends WebGLPlotBase {
   }
 
   async updateSceneFromData() {
+    if (this.removed) {
+      return;
+    }
+
     // keep aspect updated
     if (this.camera?.isPerspectiveCamera) {
       const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
@@ -75,6 +83,9 @@ class GLTFViewer extends WebGLPlotBase {
     }
 
     const url = this.data?.url;
+    if (this._pendingModel?.url !== url) {
+      this._pendingModel = null;
+    }
     if (!url) {
       this.clearModel();
       this.boardServices.scheduler?.markDirty?.();
@@ -82,31 +93,50 @@ class GLTFViewer extends WebGLPlotBase {
     }
 
     if (url !== this._lastUrl) {
-      await this.loadModel(url);
-      if (this.removed) {
+      if (this._pendingModel) {
+        return this._pendingModel.ready;
+      }
+      const request = { url };
+      this._pendingModel = request;
+      request.ready = this.loadModel(url, request);
+      await request.ready;
+      if (this.removed || this._lastUrl !== url) {
         return;
       }
-      this.frameModel();
-      this._lastUrl = url;
     }
 
     this.controls?.update();
     this.boardServices.scheduler?.markDirty?.();
   }
 
-  async loadModel(url) {
-    this.clearModel();
-    const gltf = await this.loader.loadAsync(url);
-    if (this.removed) {
-      this.disposeModel(gltf.scene);
-      return;
+  async loadModel(url, request) {
+    // A URL can be selected again while an older request for it is still in flight.
+    const isCurrent = () => this._pendingModel === request && this.data?.url === url;
+    try {
+      const gltf = await this.loader.loadAsync(url);
+      if (!isCurrent()) {
+        this.disposeModel(gltf.scene);
+        return;
+      }
+      this.clearModel();
+      this.modelRoot = gltf.scene;
+      this.applySimpleShading(this.modelRoot);
+      this.scene.add(this.modelRoot);
+      this.frameModel();
+      this._lastUrl = url;
+    } catch (error) {
+      if (isCurrent()) {
+        throw error;
+      }
+    } finally {
+      if (this._pendingModel === request) {
+        this._pendingModel = null;
+      }
     }
-    this.modelRoot = gltf.scene;
-    this.applySimpleShading(this.modelRoot);
-    this.scene.add(this.modelRoot);
   }
 
   clearModel() {
+    this._lastUrl = null;
     if (!this.modelRoot) return;
     this.scene.remove(this.modelRoot);
     this.disposeModel(this.modelRoot);
@@ -186,6 +216,7 @@ class GLTFViewer extends WebGLPlotBase {
   }
 
   remove() {
+    this._pendingModel = null;
     this.clearModel();
     this.controls?.dispose?.();
     this.controls = null;

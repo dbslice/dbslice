@@ -1,6 +1,7 @@
 // Display item profiles and group statistics on shared SVG axes.
 //
 // LineSeries links hovering to other plots and supports zooming either axis independently.
+import { initLineSelection } from "./ItemSelection.js";
 import * as d3 from 'd3v7';
 import { SvgPlotBase } from './SvgPlotBase.js';
 
@@ -28,33 +29,7 @@ class LineSeries extends SvgPlotBase {
   }
 
   initBindings() {
-    if (this.layout.highlightItems) {
-      const filterId = this.layout.filterId;
-      this.filter = this.contextState?.filters?.find(f => f.id === filterId);
-      if (this.filter?.highlightItemIds) {
-        this.subscribe(this.filter.highlightItemIds, this.highlightItems);
-      }
-    }
-
-    if (this.fetchData?.urlTemplate && this.fetchData.filterId) {
-      const filter = this.contextState?.filters?.find(fl => fl.id === this.fetchData.filterId);
-      if (filter?.itemIdsInFilter) {
-        this.subscribe(filter.itemIdsInFilter, this.handleFilterChange);
-        if (this.fetchData.getItemIdsFromFilter) {
-          this.fetchData.itemIds = filter.itemIdsInFilter.state.itemIds;
-        }
-        if (this.fetchData.dataFilterConfig) {
-          const config = this.fetchData.dataFilterConfig;
-          const dataset = this.contextState?.datasets?.find(d => d.id == this.fetchData.datasetId);
-          if (dataset) {
-            config.itemLabels = this.fetchData.itemIds.map(id => dataset.data.find(i => i.itemId == id)?.label);
-            if (config.cProperty) {
-              config.cPropertyValues = this.fetchData.itemIds.map(id => dataset.data.find(i => i.itemId == id)?.[config.cProperty]);
-            }
-          }
-        }
-      }
-    }
+    initLineSelection(this);
 
     if (this.fetchData?.derivedDataName) {
       const stores = this.contextState?.derivedData || [];
@@ -190,6 +165,7 @@ class LineSeries extends SvgPlotBase {
         .attr("clip-path", `url(#${clipId})`);
 
       entered.merge(allSeries)
+        .order()
         .attr("series-name", d => d.label)
         .select("path.line")
         .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
@@ -484,28 +460,6 @@ class LineSeries extends SvgPlotBase {
           });
       });
     }
-  }
-
-  handleFilterChange(data) {
-    if (data.brushing) return;
-    if (this.fetchData?.getItemIdsFromFilter && !data.noFilter) {
-      this.fetchData.itemIds = data.itemIds;
-    }
-    if (!this.fetchData?.getItemIdsFromFilter && data.noFilter) {
-      this.fetchData.itemIds = data.itemIds;
-    }
-    this.fetchDataNow = true;
-    if (this.fetchData?.dataFilterConfig) {
-      const config = this.fetchData.dataFilterConfig;
-      const dataset = this.contextState?.datasets?.find(d => d.id == this.fetchData.datasetId);
-      if (dataset) {
-        config.itemLabels = this.fetchData.itemIds.map(id => dataset.data.find(i => i.itemId == id)?.label);
-        if (config.cProperty) {
-          config.cPropertyValues = this.fetchData.itemIds.map(id => dataset.data.find(i => i.itemId == id)?.[config.cProperty]);
-        }
-      }
-    }
-    this.requestUpdate();
   }
 
   handleDerivedDataChange() {

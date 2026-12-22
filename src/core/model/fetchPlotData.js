@@ -1,297 +1,133 @@
-import { getDataFilterFunc } from '../../filters/getDataFilterFunc.js';
-import * as d3 from 'd3';
+// Resolve declarative plot data sources and apply the selected transform.
+//
+// fetchPlotData reads a snapshot of the selection. The caller owns requestState
+// and retains it only for a result that the plot accepts.
 
-function selectTransform(fetchData) {
-    if (fetchData.formatDataFunc) return fetchData.formatDataFunc;
-    if (fetchData.dataFilterFunc) return fetchData.dataFilterFunc;
-    if (fetchData.dataFilterType) return getDataFilterFunc(fetchData.dataFilterType);
-    return null;
+import { getDataFilterFunc } from "../../filters/getDataFilterFunc.js";
+import * as d3 from "d3v7";
+
+async function readData(url, { csv, text, buffer, signal }) {
+  const response = await fetch(url, { signal });
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+  }
+
+  if (csv) {
+    const contents = await response.text();
+    return d3.csvParse(contents);
+  }
+  if (text) {
+    return response.text();
+  }
+  if (buffer) {
+    return response.arrayBuffer();
+  }
+  return response.json();
 }
 
-function applyTransform(transform, payload, context) {
-    if (!transform) return payload;
-    return transform(payload, context);
+function resolveDimensionUrl(settings, dimensions) {
+  let url = settings.urlTemplate;
+  for (const [i, name] of settings.dimensionNames.entries()) {
+    const dimension = dimensions?.find((entry) => entry.name === name);
+    const value = dimension?.state.value;
+    if (value == null) {
+      return undefined;
+    }
+
+    const offset = settings.offsets?.[i] ?? 0;
+    const multiplier = settings.multipliers?.[i] ?? 1;
+    const step = settings.steps?.[i] ?? 1;
+    const min = settings.min?.[i];
+    const max = settings.max?.[i];
+
+    let index = (value + offset) * multiplier;
+    if (settings.snaps?.[i] && step) {
+      index = Math.round(index / step) * step;
+    }
+    if (min != null) {
+      index = Math.max(index, min);
+    }
+    if (max != null) {
+      index = Math.min(index, max);
+    }
+    url = url.replace(`\${indx${i}}`, parseInt(index));
+  }
+  return url;
 }
 
-function resolveUrlAsData(fetchData, payload, context) {
-    const transform = selectTransform(fetchData);
-    return Promise.resolve(applyTransform(transform, payload, context));
+async function fetchPlotData(fetchData, derivedData, dimensions, requestState = {}) {
+  const callback = fetchData.formatDataFunc || fetchData.dataFilterFunc;
+  const transform = callback || getDataFilterFunc(fetchData.dataFilterType);
+  const urlOnly = fetchData.dataMode === "url";
+  let config = fetchData.dataFilterConfig;
+  let itemsOnPlot = null;
+  let dimensionUrl;
+  let payload;
+
+  if (fetchData.url !== undefined) {
+    const url = fetchData.url;
+    payload = urlOnly ? { url } : await readData(url, fetchData);
+  } else if (fetchData.urlTemplate !== undefined) {
+    if (!fetchData.itemIds) {
+      return null;
+    }
+
+    // Selection and label arrays can change together while the requests are pending.
+    const limit = Math.max(0, fetchData.maxItems ?? fetchData.itemIds.length);
+    itemsOnPlot = fetchData.itemIds.slice(0, limit);
+    if (config) {
+      config = { ...config };
+      if (config.itemLabels) {
+        config.itemLabels = config.itemLabels.slice(0, limit);
+      }
+      if (config.cPropertyValues) {
+        config.cPropertyValues = config.cPropertyValues.slice(0, limit);
+      }
+    }
+
+    const urls = itemsOnPlot.map((id) => fetchData.urlTemplate.replace("${itemId}", id));
+    if (urlOnly) {
+      payload = urls.length === 1
+        ? { url: urls[0], itemId: itemsOnPlot[0] }
+        : { urls, itemIds: itemsOnPlot.slice() };
+    } else {
+      payload = await Promise.all(urls.map((url) => readData(url, fetchData)));
+    }
+  } else if (fetchData.derivedDataName !== undefined) {
+    const store = derivedData?.find((entry) => entry.name === fetchData.derivedDataName);
+    if (!store) {
+      return null;
+    }
+    payload = store.data;
+  } else if (fetchData.getUrlFromDimensions !== undefined) {
+    dimensionUrl = resolveDimensionUrl(fetchData.getUrlFromDimensions, dimensions);
+    if (dimensionUrl === undefined) {
+      return undefined;
+    }
+    if (dimensionUrl === requestState.lastUrl) {
+      return { __noUpdate: true };
+    }
+    payload = urlOnly ? { url: dimensionUrl } : await readData(dimensionUrl, fetchData);
+  } else {
+    return undefined;
+  }
+
+  if (payload?.__noUpdate) {
+    return payload;
+  }
+
+  let result = payload;
+  if (callback && callback.length >= 3) {
+    // Older custom callbacks explicitly take the item list and options separately.
+    result = await callback(payload, itemsOnPlot, config);
+  } else if (transform) {
+    result = await transform(payload, { itemsOnPlot, config });
+  }
+
+  if (dimensionUrl !== undefined && result != null && !result.__noUpdate) {
+    requestState.lastUrl = dimensionUrl;
+  }
+  return result;
 }
 
-function fetchPlotData( fetchData, derivedData, dimensions ) {
-
-    if ( fetchData.url !== undefined ) {
-
-        if ( fetchData.dataMode === "url" ) {
-            return resolveUrlAsData(
-                fetchData,
-                { url: fetchData.url },
-                { itemsOnPlot: null, config: fetchData.dataFilterConfig }
-            );
-        }
-
-        let itemPromise = fetch(fetchData.url)
-
-        .then(function( response ) {
-            if (!response.ok) {
-                throw new Error(`Failed to fetch ${fetchData.url}: ${response.status} ${response.statusText}`);
-            }
-
-            if ( fetchData.csv === undefined && fetchData.text === undefined && fetchData.buffer === undefined ) {
-    
-                return response.json();
-    
-            }
-    
-            if ( fetchData.csv === true || fetchData.text === true ) {
-
-                return response.text() ;
-
-            }
-
-            if ( fetchData.buffer === true ) {
-
-                return response.arrayBuffer() ;
-
-            }
-    
-        });
-
-        return itemPromise.then(function( responseJson ) {
-
-            if (responseJson && responseJson.__noUpdate) {
-                return { __noUpdate: true };
-            }
-
-            if ( fetchData.csv === true ) {
-
-                responseJson = d3.csvParse( responseJson );
-
-            }
-            
-            const transform = selectTransform(fetchData);
-            const data = applyTransform(transform, responseJson, { itemsOnPlot: null, config: fetchData.dataFilterConfig });
-    
-            return data;
-    
-        } );
-
-    }
-
-    if ( fetchData.urlTemplate !== undefined ) {
-
-        const itemsOnPlot = [];
-
-        //if ( fetchData.tasksByFilter ) {
-        //
-        //    fetchData.taskIds = dbsliceData.filteredTaskIds;
-        //    fetchData.taskLabels = dbsliceData.filteredTaskLabels;
-        //    
-        //}
-
-        if ( fetchData.itemIds === undefined ) {
-            return null;
-        }
-
-	    let nItems = fetchData.itemIds.length;
-
-	    if ( fetchData.maxItems !== undefined ) nItems = Math.min( nItems, fetchData.maxItems );
-
-        if ( fetchData.dataMode === "url" ) {
-
-            const urls = [];
-
-	        for ( let index = 0; index < nItems; ++index ) {
-
-                const itemId = fetchData.itemIds[ index ];
-                itemsOnPlot.push( itemId );
-                urls.push( fetchData.urlTemplate.replace( "${itemId}", itemId ) );
-
-            }
-
-            const payload = urls.length === 1
-                ? { url: urls[0], itemId: itemsOnPlot[0] }
-                : { urls, itemIds: itemsOnPlot.slice() };
-
-            return resolveUrlAsData(
-                fetchData,
-                payload,
-                { itemsOnPlot, config: fetchData.dataFilterConfig }
-            );
-
-        }
-
-        const allItemPromises = [];
-
-	    for ( let index = 0; index < nItems; ++index ) {
-
-            itemsOnPlot.push( fetchData.itemIds[index] );
-
-    		let url = fetchData.urlTemplate.replace( "${itemId}", fetchData.itemIds[ index ] );
-
-			let itemPromise = fetch(url).then( function( response ) {
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
-                }
-
-				if ( fetchData.csv === undefined && fetchData.text === undefined && fetchData.buffer === undefined ) {
-
-                    return response.json();
-
-                }
-
-                if ( fetchData.csv === true || fetchData.text === true ) {
-
-                    return response.text() ;
-
-                }
-
-                if ( fetchData.buffer === true ) {
-    
-                    return response.arrayBuffer() ;
-        
-                }
-
-			});
-
-		    allItemPromises.push( itemPromise );
-
-	    }
-
-        return Promise.all( allItemPromises ).then( function ( responseJson ) {
-
-        if ( fetchData.csv === true ) {
-
-            const responseCsv = [];
-
-            responseJson.forEach( function(d) {
-
-                responseCsv.push( d3.csvParse(d) );
-
-            });
-
-                responseJson = responseCsv;
-
-        }
-
-        const transform = selectTransform(fetchData);
-        const data = applyTransform(transform, responseJson, { itemsOnPlot, config: fetchData.dataFilterConfig });
-
-        return data;
-
-    });
-
-    }
-
-    if ( fetchData.derivedDataName !== undefined ) {
-
-        let derivedDataStore = derivedData.find( d => d.name == fetchData.derivedDataName );
-
-        if ( derivedDataStore === undefined ) {
-
-            console.log("Derived data store not found");
-
-            return null;
-
-        }
-
-        const transform = selectTransform(fetchData);
-        const data = applyTransform(transform, derivedDataStore.data, { itemsOnPlot: null, config: fetchData.dataFilterConfig });
-
-        return Promise.resolve( data );
-
-    }
-
-    if ( fetchData.getUrlFromDimensions !== undefined ) {
-
-        const getUrlFromDimensions = fetchData.getUrlFromDimensions;
-        let dimsNotSet = false;
-        const indx = getUrlFromDimensions.dimensionNames.map( (dimName, i) => {
-            const offset = (getUrlFromDimensions.offsets && getUrlFromDimensions.offsets[i] !== undefined) ? getUrlFromDimensions.offsets[i] : 0;
-            const multiplier = (getUrlFromDimensions.multipliers && getUrlFromDimensions.multipliers[i] !== undefined) ? getUrlFromDimensions.multipliers[i] : 1;
-            const snap = !!(getUrlFromDimensions.snaps && getUrlFromDimensions.snaps[i]);
-            const step = (getUrlFromDimensions.steps && getUrlFromDimensions.steps[i] !== undefined) ? getUrlFromDimensions.steps[i] : 1;
-            const minVal = (getUrlFromDimensions.min && getUrlFromDimensions.min[i] !== undefined) ? getUrlFromDimensions.min[i] : null;
-            const maxVal = (getUrlFromDimensions.max && getUrlFromDimensions.max[i] !== undefined) ? getUrlFromDimensions.max[i] : null;
-            const dim = dimensions.find( d => d.name === dimName );
-            const value = dim.state.value;
-            if ( value === null || value === undefined ) {
-                dimsNotSet = true;
-            }
-            let indexVal = (value + offset) * multiplier;
-            if (snap && step) {
-                indexVal = Math.round(indexVal / step) * step;
-            }
-            if (minVal !== null && minVal !== undefined) {
-                indexVal = Math.max(indexVal, minVal);
-            }
-            if (maxVal !== null && maxVal !== undefined) {
-                indexVal = Math.min(indexVal, maxVal);
-            }
-            const index = parseInt(indexVal);
-            return index;
-        });
-        if (dimsNotSet) {
-            return Promise.resolve( undefined ); // return empty data
-        }
-        let url = getUrlFromDimensions.urlTemplate;
-        indx.forEach( (i, j) => {
-            url = url.replace(`\${indx${j}}`, i);
-        });
-        if (getUrlFromDimensions.lastUrl === url) {
-            // No change in resolved URL; skip fetch and signal no update
-            return Promise.resolve({ __noUpdate: true });
-        }
-        getUrlFromDimensions.lastUrl = url;
-        if ( fetchData.dataMode === "url" ) {
-            return resolveUrlAsData(
-                fetchData,
-                { url },
-                { itemsOnPlot: null, config: fetchData.dataFilterConfig }
-            );
-        }
-        let itemPromise = fetch(url).then(function( response ) {
-            if (!response.ok) {
-                throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
-            }
-
-            if ( fetchData.csv === undefined && fetchData.text === undefined && fetchData.buffer === undefined ) {
-    
-                return response.json();
-    
-            }
-    
-            if ( fetchData.csv == true || fetchData.text == true ) {
-    
-                return response.text() ;
-    
-            }
-    
-        if ( fetchData.buffer === true ) {
-    
-                return response.arrayBuffer() ;
-    
-            }
-
-        });
-
-        return itemPromise.then(function( responseJson ) {
-
-            if ( fetchData.csv === true ) {
-    
-                responseJson = d3.csvParse( responseJson );
-    
-            }
-            
-            const transform = selectTransform(fetchData);
-            const data = applyTransform(transform, responseJson, { itemsOnPlot: null, config: fetchData.dataFilterConfig });
-    
-            return data;
-    
-        } );
-
-    }
-
-}
-
-export {fetchPlotData};
+export { fetchPlotData };

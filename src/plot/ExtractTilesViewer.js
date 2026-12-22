@@ -1,3 +1,8 @@
+// Display a tiled glTF dataset in the shared WebGL canvas.
+//
+// ExtractTilesViewer owns camera and manifest changes. TileManager selects
+// visible tiles and discards outstanding loads when their manifest changes.
+
 import * as d3 from "d3v7";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -105,6 +110,10 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   async updateSceneFromData() {
+    if (this.removed) {
+      return;
+    }
+
     if (this.camera?.isPerspectiveCamera) {
       const aspect = Math.max(1e-6, this.plotAreaWidth / Math.max(1, this.plotAreaHeight));
       if (Math.abs(this.camera.aspect - aspect) > 1e-6) {
@@ -135,21 +144,17 @@ class ExtractTilesViewer extends WebGLPlotBase {
 
     this.tileManager.setOptions(this.layout.tileOptions || {});
 
-    if (this.data && this.data.series?.length) {
-      // optional pattern match; primarily manifest-based usage
-    }
-
     if (this.newData && this.data) {
       const manifest = this.data?.manifest || this.data;
       const version = ++this.manifestVersion;
-      const manifestUrl = this.fetchData?.url || this.fetchData?.getUrlFromDimensions?.lastUrl || null;
-      await this.tileManager.loadManifest(manifest, version, manifestUrl);
+      const manifestUrl = this.fetchData?.url || this.requestState?.lastUrl || null;
+      this.tileManager.loadManifest(manifest, version, manifestUrl);
       this.recenterCamera(manifest);
-      this.tileManager.tick();
       this.highlightItems();
       this.newData = false;
     }
 
+    this.tileManager.tick();
     this.controls?.update();
     this.boardServices.scheduler?.markDirty?.();
   }
@@ -173,9 +178,9 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   handleDimensionChange() {
-        this.fetchDataNow = true;
-        this.requestUpdate();
-    }
+    this.fetchDataNow = true;
+    this.requestUpdate();
+  }
 
   initCameraDimensionBindings() {
     if (!this.cameraDimConfig) return;
@@ -355,7 +360,8 @@ class ExtractTilesViewer extends WebGLPlotBase {
   remove() {
     super.remove();
     this.controls?.dispose?.();
-    this.tileManager?.dispose?.();
+    this.tileManager?.dispose();
+    this.controls = null;
     if (this._controlsDom && this._domHandlers) {
       this._controlsDom.removeEventListener("pointerdown", this._domHandlers.pointerDown, { passive: false });
       ["pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(type => {
@@ -464,19 +470,25 @@ class TileManager {
     }
   }
 
-  async loadManifest(manifest, version, manifestUrl) {
+  dispose() {
+    this.version++;
+    this._resetTiles();
+    this.manifest = null;
+    this.scene = null;
+    this.camera = null;
+    this.renderer = null;
+    this.onSceneChanged = null;
+  }
+
+  loadManifest(manifest, version, manifestUrl) {
+    if (!Array.isArray(manifest?.tiles)) {
+      throw new Error("TileManager: manifest missing tiles array");
+    }
     this.version = version;
     this._resetTiles();
     this.manifest = manifest;
     this.manifestUrl = manifestUrl;
     this.tileBaseUrl = deduceTileBaseUrl(manifestUrl, manifest);
-    this.byId.clear();
-    this.rootTileIds.clear();
-    this.levelGeMedian.clear();
-    if (!manifest || !Array.isArray(manifest.tiles)) {
-      console.warn("TileManager: manifest missing tiles array");
-      return;
-    }
     manifest.tiles.forEach(tile => {
       this.byId.set(tile.tileId, tile);
       if (tile.parent == null || tile.z === 0) {
@@ -502,15 +514,20 @@ class TileManager {
   }
 
   async _runTickLoop() {
+    const version = this.version;
     try {
       do {
         this._tickPending = false;
         await this._tickOnce();
-      } while (this._tickPending);
+      } while (version === this.version && this._tickPending);
     } catch (err) {
-      console.error("TileManager tick error", err);
+      if (version === this.version) {
+        console.error("TileManager tick error", err);
+      }
     } finally {
-      this._tickLock = false;
+      if (version === this.version) {
+        this._tickLock = false;
+      }
     }
   }
 
@@ -572,6 +589,7 @@ class TileManager {
   }
 
   _syncTiles(wantSet) {
+    this.queue = this.queue.filter((entry) => wantSet.has(entry.id));
     const toRemove = [];
     this.tiles.forEach((value, tileId) => {
       if (!wantSet.has(tileId)) {
@@ -587,23 +605,22 @@ class TileManager {
   }
 
   async _processQueue() {
-    if (!this.queue.length) return;
-    const loads = [];
-    while (this.queue.length && this.inflight < this.options.maxConcurrent) {
-      if ((this.tiles.size + this.inflight) >= this.options.maxActiveTiles) {
-        break;
-      }
-      const next = this.queue.shift();
-      loads.push(this._loadTile(next.id));
-    }
-    if (loads.length) {
-      await Promise.all(loads);
-      if (this.queue.length && !this._tickPending) {
-        this._tickPending = true;
-        if (!this._tickLock) {
-          this.tick();
+    // Drain this selection once. Retry failed tiles on the next camera or plot
+    // update, not immediately ahead of other tiles in the same queue.
+    const version = this.version;
+    while (version === this.version && this.queue.length && !this._tickPending) {
+      const loads = [];
+      while (this.queue.length && this.inflight < this.options.maxConcurrent) {
+        if (this.tiles.size + this.inflight >= this.options.maxActiveTiles) {
+          break;
         }
+        const next = this.queue.shift();
+        loads.push(this._loadTile(next.id));
       }
+      if (!loads.length) {
+        return;
+      }
+      await Promise.all(loads);
     }
   }
 
@@ -648,16 +665,20 @@ class TileManager {
         }
       });
       obj.userData.tileId = tileId;
+      this._applySimpleShading(obj);
       this.scene.add(obj);
       this.tiles.set(tileId, { object3d: obj, meta });
-      this._applySimpleShading(obj);
       if (this.onSceneChanged) {
         this.onSceneChanged();
       }
     } catch (err) {
-      console.error(`Failed to load tile ${tileId}`, err);
+      if (versionAtStart === this.version) {
+        console.error(`Failed to load tile ${tileId}`, err);
+      }
     } finally {
-      this.inflight--;
+      if (versionAtStart === this.version) {
+        this.inflight--;
+      }
     }
   }
 
@@ -787,6 +808,8 @@ class TileManager {
   }
 
   _resetTiles() {
+    this._tickLock = false;
+    this._tickPending = false;
     const toUnload = Array.from(this.tiles.keys());
     toUnload.forEach(tileId => this._unloadTile(tileId, false));
     this.tiles.clear();

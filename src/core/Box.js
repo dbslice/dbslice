@@ -1,3 +1,7 @@
+// Route plot commands to the components owned by this box.
+//
+// Box exposes the current board-box children and dispatches item selections.
+
 import { Box as bbBox, Observable } from 'board-box';
 import { createFilterPlotBox } from './composition/filterPlotRegistry.js';
 import * as d3 from 'd3v7';
@@ -52,52 +56,28 @@ class Box extends bbBox {
             event.stopPropagation();})
     }
 
-    fetchDataByItemIds(data) {
-        //console.log("fetchDataByItemIds");
-        const itemIds = data.itemIds;
-        //console.log(itemIds);
-        this.boxes.forEach( box => {
-            const plot = box.component;
-            //console.log(plot);
-            if (plot.ctrl) {
-                const fetchData = plot.ctrl.fetchData;
-                fetchData.itemIds = itemIds;
-                fetchData.getItemIdsFromFilter = false;
-                fetchData.fetchDataNow = true;
-                plot.refreshItemIds({itemIds:itemIds, brushing:false});
-            } else if (plot.fetchData) {
-                if (plot.fetchData.urlTemplate) {
-                    plot.fetchData.getItemIdsFromFilter = false;
-                    plot.handleFilterChange({itemIds:itemIds, brushing:false, noFilter:true});
-                }
-            }
-        });
-        //this.updateDescendants();
+    fetchDataByItemIds({ itemIds }) {
+        this.selectItems({ itemIds });
     }
 
-    fetchDataByFilter(data) {
-        //console.log("fetchDataByFilter");
-        const filterId = data.filterId;
-        const contextState = this.sharedStateByAncestorId?.context?.state;
-        const filter = contextState?.filters?.find( f => f.id === filterId );
-        if (!filter) return;
-        const itemIds = filter.itemIdsInFilter.state.itemIds;
-        this.boxes.forEach( box => {
-            const plot = box.component;
-            //console.log(plot);
-            if (plot.ctrl) {
-                const fetchData = plot.ctrl.fetchData;
-                fetchData.itemIds = itemIds;
-                fetchData.getItemIdsFromFilter = true;
-                fetchData.fetchDataNow = true;
-                plot.refreshItemIds({itemIds:itemIds, brushing:false});
-            } else if (plot.fetchData) {
-                if (plot.fetchData.urlTemplate) {
-                    plot.fetchData.getItemIdsFromFilter = true;
-                    plot.handleFilterChange({itemIds:itemIds, brushing:false});
-                }
-            }
-        });
+    fetchDataByFilter({ filterId }) {
+        const filters = this.sharedStateByAncestorId?.context?.state?.filters ?? [];
+        const filter = filters.find((entry) => entry.id === filterId);
+        if (filter) {
+            this.selectItems({ filter });
+        }
+    }
+
+    selectItems(selection) {
+        // A controlled group owns its generated viewers. A static group
+        // passes the selection to the plots placed inside it.
+        if (this.component?.itemSelection) {
+            this.component.itemSelection.select(selection);
+            return;
+        }
+        for (const box of this.boxes) {
+            box.component?.itemSelection?.select(selection);
+        }
     }
 
     addFilterPlot(data) {

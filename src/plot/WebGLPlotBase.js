@@ -1,8 +1,11 @@
+// Manage the scene, overlay and shared-canvas render pass for a WebGL plot.
+//
+// WebGLPlotBase accepts new data before asking the viewer to update its scene.
+
 import * as d3 from "d3v7";
 import * as THREE from "three";
 import { Plot } from "./Plot";
 
-// Shared WebGL shell for v3.1 plots. Not wired into existing plots yet.
 export class WebGLPlotBase extends Plot {
   constructor(options = {}) {
     super(options);
@@ -78,17 +81,34 @@ export class WebGLPlotBase extends Plot {
   ensureControls() {}
 
   async update() {
-    if (this.removed || this.fetchingData) return;
-    if (this.fetchData && this.fetchDataNow) {
-      await this.getData();
+    if (this.removed || (this.fetchingData && !this.fetchDataNow)) {
+      return;
     }
-    if (this.removed || (this.fetchData && !this.data)) return;
+    if (this.fetchData && this.fetchDataNow) {
+      const ready = await this.getData();
+      if (!ready) {
+        return;
+      }
+    }
+    if (this.removed || (this.fetchData && this.lastData === null)) {
+      return;
+    }
 
     this.updateHeader();
     this.updatePlotAreaSize();
     this.updateOverlaySizeAndPos();
-    await this.updateSceneFromData();
-    if (!this.removed) {
+    const requestState = this.requestState;
+    try {
+      await this.updateSceneFromData();
+    } catch (error) {
+      if (!this.removed && requestState === this.requestState && !this.fetchingData) {
+        // A decoded manifest or model URL can still fail to produce a scene.
+        delete requestState.lastUrl;
+        this.setFetchError(error);
+      }
+      return;
+    }
+    if (!this.removed && requestState === this.requestState) {
       this.setLasts();
     }
   }

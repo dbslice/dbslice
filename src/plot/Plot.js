@@ -1,8 +1,13 @@
+// Coordinate the plot lifecycle, data requests and subscriptions within a box.
+//
+// Plot owns the current request. Concrete plots supply their area, bindings and content.
+
 import { Component } from "board-box";
 import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
 import { faXmark, faFilter, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { fetchPlotData } from "../core/model/fetchPlotData.js";
+
 class Plot extends Component {
   constructor(options = {}) {
     super(options);
@@ -20,6 +25,9 @@ class Plot extends Component {
     this.newData = true;
     this.fetchDataNow = true;
     this.fetchingData = false;
+    this.fetchError = null;
+    this.requestState = {};
+    this._request = null;
     this.lastData = null;
 
     this.componentType = null;
@@ -151,13 +159,18 @@ class Plot extends Component {
   }
 
   async update() {
-    if (this.removed || this.fetchingData) return;
-
-    if (this.fetchData && this.fetchDataNow) {
-      await this.getData();
+    if (this.removed || (this.fetchingData && !this.fetchDataNow)) {
+      return;
     }
-
-    if (this.removed || (this.fetchData && !this.data)) return;
+    if (this.fetchData && this.fetchDataNow) {
+      const ready = await this.getData();
+      if (!ready) {
+        return;
+      }
+    }
+    if (this.removed || (this.fetchData && this.lastData === null)) {
+      return;
+    }
 
     this.updateHeader();
     this.updatePlotAreaSize();
@@ -276,21 +289,83 @@ class Plot extends Component {
 
   // ---- Data fetching ----
   async getData() {
-    if (!this.fetchData || !this.fetchDataNow) return;
-    const trafficLight = this.boardEvents?.ui?.setTrafficLight;
+    if (this.removed || !this.fetchData || !this.fetchDataNow) {
+      return false;
+    }
 
-    this.fetchingData = true;
-    if (trafficLight) trafficLight.state = "fetching";
-
-    const derivedData = this.contextState?.derivedData;
-    const dimensions = this.contextState?.dimensions;
-    this.data = await fetchPlotData(this.fetchData, derivedData, dimensions);
-
-    this.fetchingData = false;
+    this._request?.abort();
+    const request = new AbortController();
+    this._request = request;
     this.fetchDataNow = false;
-    this.newData = true;
-    this.lastData = this.data;
-    if (trafficLight) trafficLight.state = "fetched";
+    this.fetchingData = true;
+    const trafficLight = this.boardEvents?.ui?.setTrafficLight;
+    if (trafficLight) {
+      trafficLight.state = "fetching";
+    }
+
+    // A selection can change before its scheduled update starts. Custom
+    // transforms can also finish long after the original fetch was aborted.
+    const isCurrent = () => !request.signal.aborted && !this.fetchDataNow && !this.removed;
+    try {
+      const { derivedData, dimensions } = this.contextState ?? {};
+      const selection = this.itemSelection;
+      const source = selection?.source === this.fetchData ? selection.snapshot() : this.fetchData;
+      const options = { ...source, signal: request.signal };
+      const requestState = { ...this.requestState };
+      const result = await fetchPlotData(options, derivedData, dimensions, requestState);
+      if (!isCurrent()) {
+        return false;
+      }
+      if (result == null || (result.__noUpdate && this.lastData === null)) {
+        // A dimension or derived store may not be ready at mount time.
+        this.fetchDataNow = true;
+        return false;
+      }
+      this.setFetchError(null);
+      if (result.__noUpdate) {
+        return true;
+      }
+
+      this.requestState = requestState;
+      this.data = result;
+      this.lastData = result;
+      this.newData = true;
+      return true;
+    } catch (error) {
+      if (isCurrent()) {
+        this.setFetchError(error);
+        request.abort();
+      }
+      return false;
+    } finally {
+      if (this._request === request) {
+        this._request = null;
+        this.fetchingData = false;
+      }
+      if (trafficLight) {
+        trafficLight.state = "fetched";
+      }
+    }
+  }
+
+  setFetchError(error) {
+    this.fetchError = error;
+    if (error) {
+      this.fetchDataNow = true;
+    }
+    const element = globalThis.document?.getElementById(this.id);
+    if (element) {
+      d3.select(element)
+        .selectAll(":scope > .plot-fetch-error")
+        .data(error ? [error] : [])
+        .join("div")
+        .attr("class", "plot-fetch-error")
+        .attr("role", "status")
+        .style("position", "absolute")
+        .style("z-index", 2)
+        .style("background", "white")
+        .text((failure) => failure.message ?? String(failure));
+    }
   }
 
   // ---- DOM helpers ----
@@ -355,6 +430,13 @@ class Plot extends Component {
     return id;
   }
 
+  unsubscribe(observable, id) {
+    observable.unsubscribeById(id);
+    this.subscriptions = this.subscriptions.filter(
+      (sub) => sub.observable !== observable || sub.id !== id
+    );
+  }
+
   removeSubscriptions() {
     this.subscriptions.forEach((sub) => {
       sub.observable.unsubscribeById(sub.id);
@@ -364,6 +446,7 @@ class Plot extends Component {
 
   remove() {
     this.removed = true;
+    this._request?.abort();
     if (this._pendingFrame !== null) {
       cancelAnimationFrame(this._pendingFrame);
       this._pendingFrame = null;
