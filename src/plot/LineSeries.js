@@ -1,3 +1,6 @@
+// Display item profiles and group statistics on shared SVG axes.
+//
+// LineSeries links hovering to other plots and supports zooming either axis independently.
 import * as d3 from 'd3v7';
 import { SvgPlotBase } from './SvgPlotBase.js';
 
@@ -11,11 +14,15 @@ class LineSeries extends SvgPlotBase {
     this.filter = null;
     this.cutDefaultColor = this.layout.cutLineColor || "#d0d5db";
     this.cuts = [];
-    this.zoomSet = false;
+    // A wheel gesture may span several updates. Keep its dispatcher and refresh
+    // its listeners when the scales or plot geometry change.
+    this.zoom = {
+      both: d3.zoom().scaleExtent([0.5, Infinity]),
+      x: d3.zoom(),
+      y: d3.zoom(),
+    };
     this.xScale = null;
     this.yScale = null;
-    this.xScale0 = null;
-    this.yScale0 = null;
     this.xRange = null;
     this.yRange = null;
   }
@@ -78,13 +85,17 @@ class LineSeries extends SvgPlotBase {
   }
 
   async doUpdate() {
-    if (!this.data || !this.data.series?.length) return;
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
+    if (width <= 0 || height <= 0 || !this.data?.series?.length) {
+      plotArea.on(".zoom", null);
       plotArea.selectAll("*").remove();
+      d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0);
+      this.cuts.forEach((cut) => {
+        cut.lineAdded = false;
+      });
       return;
     }
 
@@ -109,15 +120,12 @@ class LineSeries extends SvgPlotBase {
       }
     }
 
-    const nSeries = this.data.series.length;
     const clipId = `${this.id}-clip`;
 
     this.setRanges();
     this.setScales();
     const xScale = this.xScale;
     const yScale = this.yScale;
-    const xScale0 = this.xScale0;
-    const yScale0 = this.yScale0;
 
     this.initCuts();
 
@@ -160,15 +168,6 @@ class LineSeries extends SvgPlotBase {
         .style("top", `${this.plotAreaTop}px`);
     }
 
-    if (!this.zoomSet) {
-      const zoom = d3.zoom()
-        .scaleExtent([0.5, Infinity])
-        .on("zoom", (event) => zoomed(event));
-      plotArea.call(zoom.transform, d3.zoomIdentity);
-      plotArea.call(zoom);
-      this.zoomSet = true;
-    }
-
     let focus = plotArea.select(".focus");
     if (focus.empty()) {
       plotArea.append("circle")
@@ -183,20 +182,18 @@ class LineSeries extends SvgPlotBase {
       const entered = allSeries.enter()
         .append("g")
         .attr("class", "plot-series")
-        .attr("series-name", d => d.label)
         .attr("clip-path", `url(#${clipId})`);
 
       entered.append("path")
         .attr("class", "line")
-        .attr("d", d => line(d.data))
-        .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
         .style("fill", "none")
-        .style("stroke-width", `${lineWidth}px`)
-        .attr("clip-path", `url(#${clipId})`)
-        .on("mouseover", enableTips ? tipOn : null)
-        .on("mouseout", enableTips ? tipOff : null);
+        .attr("clip-path", `url(#${clipId})`);
 
-      allSeries.select("path.line")
+      entered.merge(allSeries)
+        .attr("series-name", d => d.label)
+        .select("path.line")
+        .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
+        .style("stroke-width", `${lineWidth}px`)
         .attr("d", d => line(d.data));
 
       allSeries.exit().remove();
@@ -277,9 +274,7 @@ class LineSeries extends SvgPlotBase {
         .style("stroke-width", `${lineWidth}px`)
         .style("fill", "none")
         .attr("clip-path", `url(#${clipId})`)
-        .attr("d", d => line(d.data))
-        .on("mouseover", enableTips ? tipOnMeanLine : null)
-        .on("mouseout", enableTips ? tipOffMeanLine : null);
+        .attr("d", d => line(d.data));
 
       meanLines
         .attr("d", d => line(d.data))
@@ -305,16 +300,6 @@ class LineSeries extends SvgPlotBase {
         .attr("class", "axis-x")
         .style("pointer-events", "bounding-box")
         .call(xAxis);
-      if (panZoomEnabled) {
-        gX.call(d3.zoom().on("zoom", (event) => {
-          xScale.domain(event.transform.rescaleX(xScale0).domain());
-          gX.call(xAxis);
-          plotArea.selectAll(".line").attr("d", d => line(d.data));
-          plotArea.selectAll(".area").attr("d", d => area ? area(d.data) : null);
-          plotArea.selectAll(".mean-line").attr("d", d => line(d.data));
-          this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
-        }));
-      }
       gX.append("text")
         .attr("class", "x-axis-text")
         .attr("fill", "#000")
@@ -326,9 +311,6 @@ class LineSeries extends SvgPlotBase {
       gX.attr("transform", `translate(0,${height})`);
       gX.call(xAxis);
       gX.select(".x-axis-text").attr("x", width);
-      if (!panZoomEnabled) {
-        gX.on(".zoom", null);
-      }
     }
 
     let gY = plotArea.select(".axis-y");
@@ -337,16 +319,6 @@ class LineSeries extends SvgPlotBase {
         .attr("class", "axis-y")
         .style("pointer-events", "bounding-box")
         .call(yAxis);
-      if (panZoomEnabled) {
-        gY.call(d3.zoom().on("zoom", (event) => {
-          yScale.domain(event.transform.rescaleY(yscale0).domain());
-          gY.call(yAxis);
-          plotArea.selectAll(".line").attr("d", d => line(d.data));
-          plotArea.selectAll(".area").attr("d", d => area ? area(d.data) : null);
-          plotArea.selectAll(".mean-line").attr("d", d => line(d.data));
-          this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
-        }));
-      }
 
       gY.append("text")
         .attr("fill", "#000")
@@ -357,23 +329,50 @@ class LineSeries extends SvgPlotBase {
         .text(layout.yAxisLabel);
     } else {
       gY.call(yAxis);
-      if (!panZoomEnabled) {
-        gY.on(".zoom", null);
-      }
     }
 
-    const zoomed = (event) => {
-      if (!panZoomEnabled) return;
-      const t = event.transform;
-      xScale.domain(t.rescaleX(xScale0).domain());
-      yScale.domain(t.rescaleY(yScale0).domain());
-      gX.call(xAxis);
-      gY.call(yAxis);
-      plotArea.selectAll(".line").attr("d", d => line(d.data));
-      plotArea.selectAll(".area").attr("d", d => area ? area(d.data) : null);
-      plotArea.selectAll(".mean-line").attr("d", d => line(d.data));
-      this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
+    const bindZoom = (target, axis) => {
+      if (!panZoomEnabled) {
+        target.on(".zoom", null);
+        return;
+      }
+
+      // The plot and its two axes each keep a separate D3 transform. Apply just the
+      // change since the latest gesture start or redraw to the current domains.
+      const zoom = this.zoom[axis];
+      let start = d3.zoomTransform(target.node());
+      let xStart = xScale.copy();
+      let yStart = yScale.copy();
+      zoom.on("start", ({ transform }) => {
+        start = transform;
+        xStart = xScale.copy();
+        yStart = yScale.copy();
+      });
+      zoom.on("zoom", ({ transform }) => {
+        const k = transform.k / start.k;
+        const dx = transform.x - k * start.x;
+        const dy = transform.y - k * start.y;
+        const change = d3.zoomIdentity.translate(dx, dy).scale(k);
+        if (axis !== "y") {
+          xScale.domain(change.rescaleX(xStart).domain());
+          gX.call(xAxis);
+        }
+        if (axis !== "x") {
+          yScale.domain(change.rescaleY(yStart).domain());
+          gY.call(yAxis);
+        }
+        plotArea.selectAll(".line, .mean-line").attr("d", d => line(d.data));
+        if (area) {
+          plotArea.selectAll(".area").attr("d", d => area(d.data));
+        }
+        this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
+      });
+      target.call(zoom);
     };
+
+    bindZoom(plotArea, "both");
+    bindZoom(gX, "x");
+    bindZoom(gY, "y");
 
     const tipOn = (event, d) => {
       const lines = plotArea.selectAll(".line");
@@ -444,6 +443,13 @@ class LineSeries extends SvgPlotBase {
 
       d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
     };
+
+    plotArea.selectAll(".line")
+      .on("mouseover", enableTips ? tipOn : null)
+      .on("mouseout", enableTips ? tipOff : null);
+    plotArea.selectAll(".mean-line")
+      .on("mouseover", enableTips ? tipOnMeanLine : null)
+      .on("mouseout", enableTips ? tipOffMeanLine : null);
   }
 
   highlightItems() {
@@ -660,23 +666,17 @@ class LineSeries extends SvgPlotBase {
     if (!this.xScale || !this.layout.xRange) {
       if (this.layout.xscale == "time") {
         this.xScale = d3.scaleTime();
-        this.xScale0 = d3.scaleTime();
       } else {
         this.xScale = d3.scaleLinear();
-        this.xScale0 = d3.scaleLinear();
       }
       this.xScale.domain(this.xRange);
-      this.xScale0.domain(this.xRange);
     }
     this.xScale.range([0, this.plotAreaWidth]);
-    this.xScale0.range([0, this.plotAreaWidth]);
 
     if (!this.yScale || !this.layout.yRange) {
       this.yScale = d3.scaleLinear().domain(this.yRange);
-      this.yScale0 = d3.scaleLinear().domain(this.yRange);
     }
     this.yScale.range([this.plotAreaHeight, 0]);
-    this.yScale0.range([this.plotAreaHeight, 0]);
   }
 
   handleDimensionChange() {

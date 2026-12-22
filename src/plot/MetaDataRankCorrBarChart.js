@@ -34,6 +34,11 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
 
     const dim = this.filter.continuousDims[this.dimId];
     const pointData = dim.top(Infinity);
+    // A sample rank correlation requires at least two observations.
+    if (pointData.length < 2) {
+      plotArea.selectAll("*").remove();
+      return;
+    }
     const inputProperties = this.data.inputProperties || [];
     const outputPropertyName = this.data.outputProperty;
     const outputValues = pointData.map((d) => d[outputPropertyName]);

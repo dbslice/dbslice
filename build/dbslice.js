@@ -60693,7 +60693,12 @@ Transform$1.prototype = {
 
 var identity$2 = new Transform$1(1, 0, 0);
 
-Transform$1.prototype;
+transform.prototype = Transform$1.prototype;
+
+function transform(node) {
+  while (!node.__zoom) if (!(node = node.parentNode)) return identity$2;
+  return node.__zoom;
+}
 
 function nopropagation$2(event) {
   event.stopImmediatePropagation();
@@ -65727,7 +65732,7 @@ class Box$1 {
         box.untransformed = {x:box.x, y:box.y, width:box.width, height:box.height};
         box.sharedStateByAncestorId = {...this.sharedStateByAncestorId};
         box.sharedStateByAncestorId[this.id] = this.sharedState;
-        box.ancestorIds = [...(this.ancestorIds || [])];
+        box.ancestorIds = [...this.ancestorIds];
         box.ancestorIds.push(this.boxId);
         const component = box.component;
         if (component !== undefined) {
@@ -66402,24 +66407,6 @@ class Box$1 {
         });   
     }
 
-    toJson() {
-        const position = {
-            x: this.x, 
-            y: this.y, 
-            width: this.width, 
-            height: this.height, 
-            widthPerCent: this.widthPerCent,
-            heightPerCent: this.heightPerCent };
-        const options = {
-            fixed: this.fixed,
-            autoLayout: this.autoLayout,
-            autoNoOverlap: this.autoNoOverlap
-        };
-        const component = this.component.toJson();
-        const json = {position, options, component};
-        return json;
-    }
-
 }
 
 const boxMakeForD3Each = function( d, i ) {
@@ -66485,11 +66472,7 @@ class Board$1 {
             this.width = this.widthPerCent/100 * parentNode.clientWidth;
         }
         if ( this.heightPerCent !== undefined ) {
-            let parentHeight = parentNode.clientHeight;
-            if (parentHeight === 0) {
-                parentHeight = document.documentElement.clientHeight;
-            }
-            this.height = this.heightPerCent/100 * parentHeight;
+            this.height = this.heightPerCent/100 * parentNode.clientHeight;
         }
     }
 
@@ -66592,42 +66575,6 @@ class Board$1 {
         //this.setAutoLayoutAndUpdate();
         this.update();
         this.customOnUpdateEnd?.();
-    }
-
-    toJson() {
-        const getBoxesJson = (boxes) => {
-            const boxesJson = boxes.map( (box,i) => {
-                const boxJson = box.toJson();
-                if (box.boxes.length > 0) {
-                    boxJson.boxes = getBoxesJson(box.boxes);
-                } else {
-                    boxJson.boxes = [];
-                }
-                return boxJson;
-            });
-            return boxesJson;
-        };
-
-        const position = {widthPerCent:this.widthPerCent, heightPerCent:this.heightPerCent, width: this.width, height: this.height};
-        const boxesJson = getBoxesJson(this.boxes);
-        const json = {
-            position,
-            boxes: boxesJson
-        };
-        return json;
-    }
-
-    downloadJson() {
-        const json = this.toJson();
-        const jsonString = JSON.stringify(json, null, 2);
-        const blob = new Blob([jsonString], {type: 'application/json'});
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'board.json';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
     }
 
 }
@@ -117059,6 +117006,8 @@ class SvgPlotBase extends Plot {
   }
 }
 
+// Display item profiles and group statistics on shared SVG axes.
+
 class LineSeries extends SvgPlotBase {
   constructor(options = {}) {
     options.layout = options.layout || {};
@@ -117069,11 +117018,15 @@ class LineSeries extends SvgPlotBase {
     this.filter = null;
     this.cutDefaultColor = this.layout.cutLineColor || "#d0d5db";
     this.cuts = [];
-    this.zoomSet = false;
+    // A wheel gesture may span several updates. Keep its dispatcher and refresh
+    // its listeners when the scales or plot geometry change.
+    this.zoom = {
+      both: zoom$1().scaleExtent([0.5, Infinity]),
+      x: zoom$1(),
+      y: zoom$1(),
+    };
     this.xScale = null;
     this.yScale = null;
-    this.xScale0 = null;
-    this.yScale0 = null;
     this.xRange = null;
     this.yRange = null;
   }
@@ -117136,13 +117089,17 @@ class LineSeries extends SvgPlotBase {
   }
 
   async doUpdate() {
-    if (!this.data || !this.data.series?.length) return;
     const plotArea = this.plotAreaSel;
     const layout = this.layout;
     const width = this.plotAreaWidth;
     const height = this.plotAreaHeight;
-    if (width <= 0 || height <= 0) {
+    if (width <= 0 || height <= 0 || !this.data?.series?.length) {
+      plotArea.on(".zoom", null);
       plotArea.selectAll("*").remove();
+      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
+      this.cuts.forEach((cut) => {
+        cut.lineAdded = false;
+      });
       return;
     }
 
@@ -117167,15 +117124,12 @@ class LineSeries extends SvgPlotBase {
       }
     }
 
-    this.data.series.length;
     const clipId = `${this.id}-clip`;
 
     this.setRanges();
     this.setScales();
     const xScale = this.xScale;
     const yScale = this.yScale;
-    const xScale0 = this.xScale0;
-    const yScale0 = this.yScale0;
 
     this.initCuts();
 
@@ -117218,15 +117172,6 @@ class LineSeries extends SvgPlotBase {
         .style("top", `${this.plotAreaTop}px`);
     }
 
-    if (!this.zoomSet) {
-      const zoom = zoom$1()
-        .scaleExtent([0.5, Infinity])
-        .on("zoom", (event) => zoomed(event));
-      plotArea.call(zoom.transform, identity$2);
-      plotArea.call(zoom);
-      this.zoomSet = true;
-    }
-
     let focus = plotArea.select(".focus");
     if (focus.empty()) {
       plotArea.append("circle")
@@ -117241,20 +117186,18 @@ class LineSeries extends SvgPlotBase {
       const entered = allSeries.enter()
         .append("g")
         .attr("class", "plot-series")
-        .attr("series-name", d => d.label)
         .attr("clip-path", `url(#${clipId})`);
 
       entered.append("path")
         .attr("class", "line")
-        .attr("d", d => line$1(d.data))
-        .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
         .style("fill", "none")
-        .style("stroke-width", `${lineWidth}px`)
-        .attr("clip-path", `url(#${clipId})`)
-        .on("mouseover", enableTips ? tipOn : null)
-        .on("mouseout", enableTips ? tipOff : null);
+        .attr("clip-path", `url(#${clipId})`);
 
-      allSeries.select("path.line")
+      entered.merge(allSeries)
+        .attr("series-name", d => d.label)
+        .select("path.line")
+        .style("stroke", d => (d.cKey !== undefined) ? colour(d.cKey) : 'cornflowerblue')
+        .style("stroke-width", `${lineWidth}px`)
         .attr("d", d => line$1(d.data));
 
       allSeries.exit().remove();
@@ -117335,9 +117278,7 @@ class LineSeries extends SvgPlotBase {
         .style("stroke-width", `${lineWidth}px`)
         .style("fill", "none")
         .attr("clip-path", `url(#${clipId})`)
-        .attr("d", d => line$1(d.data))
-        .on("mouseover", enableTips ? tipOnMeanLine : null)
-        .on("mouseout", enableTips ? tipOffMeanLine : null);
+        .attr("d", d => line$1(d.data));
 
       meanLines
         .attr("d", d => line$1(d.data))
@@ -117363,16 +117304,6 @@ class LineSeries extends SvgPlotBase {
         .attr("class", "axis-x")
         .style("pointer-events", "bounding-box")
         .call(xAxis);
-      if (panZoomEnabled) {
-        gX.call(zoom$1().on("zoom", (event) => {
-          xScale.domain(event.transform.rescaleX(xScale0).domain());
-          gX.call(xAxis);
-          plotArea.selectAll(".line").attr("d", d => line$1(d.data));
-          plotArea.selectAll(".area").attr("d", d => area$1 ? area$1(d.data) : null);
-          plotArea.selectAll(".mean-line").attr("d", d => line$1(d.data));
-          this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
-        }));
-      }
       gX.append("text")
         .attr("class", "x-axis-text")
         .attr("fill", "#000")
@@ -117384,9 +117315,6 @@ class LineSeries extends SvgPlotBase {
       gX.attr("transform", `translate(0,${height})`);
       gX.call(xAxis);
       gX.select(".x-axis-text").attr("x", width);
-      if (!panZoomEnabled) {
-        gX.on(".zoom", null);
-      }
     }
 
     let gY = plotArea.select(".axis-y");
@@ -117395,16 +117323,6 @@ class LineSeries extends SvgPlotBase {
         .attr("class", "axis-y")
         .style("pointer-events", "bounding-box")
         .call(yAxis);
-      if (panZoomEnabled) {
-        gY.call(zoom$1().on("zoom", (event) => {
-          yScale.domain(event.transform.rescaleY(yscale0).domain());
-          gY.call(yAxis);
-          plotArea.selectAll(".line").attr("d", d => line$1(d.data));
-          plotArea.selectAll(".area").attr("d", d => area$1 ? area$1(d.data) : null);
-          plotArea.selectAll(".mean-line").attr("d", d => line$1(d.data));
-          this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
-        }));
-      }
 
       gY.append("text")
         .attr("fill", "#000")
@@ -117415,23 +117333,50 @@ class LineSeries extends SvgPlotBase {
         .text(layout.yAxisLabel);
     } else {
       gY.call(yAxis);
-      if (!panZoomEnabled) {
-        gY.on(".zoom", null);
-      }
     }
 
-    const zoomed = (event) => {
-      if (!panZoomEnabled) return;
-      const t = event.transform;
-      xScale.domain(t.rescaleX(xScale0).domain());
-      yScale.domain(t.rescaleY(yScale0).domain());
-      gX.call(xAxis);
-      gY.call(yAxis);
-      plotArea.selectAll(".line").attr("d", d => line$1(d.data));
-      plotArea.selectAll(".area").attr("d", d => area$1 ? area$1(d.data) : null);
-      plotArea.selectAll(".mean-line").attr("d", d => line$1(d.data));
-      this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
+    const bindZoom = (target, axis) => {
+      if (!panZoomEnabled) {
+        target.on(".zoom", null);
+        return;
+      }
+
+      // The plot and its two axes each keep a separate D3 transform. Apply just the
+      // change since the latest gesture start or redraw to the current domains.
+      const zoom = this.zoom[axis];
+      let start = transform(target.node());
+      let xStart = xScale.copy();
+      let yStart = yScale.copy();
+      zoom.on("start", ({ transform }) => {
+        start = transform;
+        xStart = xScale.copy();
+        yStart = yScale.copy();
+      });
+      zoom.on("zoom", ({ transform }) => {
+        const k = transform.k / start.k;
+        const dx = transform.x - k * start.x;
+        const dy = transform.y - k * start.y;
+        const change = identity$2.translate(dx, dy).scale(k);
+        if (axis !== "y") {
+          xScale.domain(change.rescaleX(xStart).domain());
+          gX.call(xAxis);
+        }
+        if (axis !== "x") {
+          yScale.domain(change.rescaleY(yStart).domain());
+          gY.call(yAxis);
+        }
+        plotArea.selectAll(".line, .mean-line").attr("d", d => line$1(d.data));
+        if (area$1) {
+          plotArea.selectAll(".area").attr("d", d => area$1(d.data));
+        }
+        this.cuts.forEach(cut => this.setCutLinePosition(cut.dimensionName));
+      });
+      target.call(zoom);
     };
+
+    bindZoom(plotArea, "both");
+    bindZoom(gX, "x");
+    bindZoom(gY, "y");
 
     const tipOn = (event, d) => {
       const lines = plotArea.selectAll(".line");
@@ -117502,6 +117447,13 @@ class LineSeries extends SvgPlotBase {
 
       select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
     };
+
+    plotArea.selectAll(".line")
+      .on("mouseover", enableTips ? tipOn : null)
+      .on("mouseout", enableTips ? tipOff : null);
+    plotArea.selectAll(".mean-line")
+      .on("mouseover", enableTips ? tipOnMeanLine : null)
+      .on("mouseout", enableTips ? tipOffMeanLine : null);
   }
 
   highlightItems() {
@@ -117718,23 +117670,17 @@ class LineSeries extends SvgPlotBase {
     if (!this.xScale || !this.layout.xRange) {
       if (this.layout.xscale == "time") {
         this.xScale = time();
-        this.xScale0 = time();
       } else {
         this.xScale = linear$1();
-        this.xScale0 = linear$1();
       }
       this.xScale.domain(this.xRange);
-      this.xScale0.domain(this.xRange);
     }
     this.xScale.range([0, this.plotAreaWidth]);
-    this.xScale0.range([0, this.plotAreaWidth]);
 
     if (!this.yScale || !this.layout.yRange) {
       this.yScale = linear$1().domain(this.yRange);
-      this.yScale0 = linear$1().domain(this.yRange);
     }
     this.yScale.range([this.plotAreaHeight, 0]);
-    this.yScale0.range([this.plotAreaHeight, 0]);
   }
 
   handleDimensionChange() {
@@ -118178,13 +118124,6 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 }
 
-const escapeId = (value) => {
-    if (typeof CSS !== "undefined" && CSS.escape) {
-        return CSS.escape(value);
-    }
-    return String(value).replace(/[^a-zA-Z0-9_-]/g, "_");
-};
-
 class DimensionSliders extends Plot {
 
     constructor(options) {
@@ -118227,13 +118166,13 @@ class DimensionSliders extends Plot {
         const requestCreateDimension = this.contextEvents?.dimensions?.create;
         const dimensions = this.contextState?.dimensions;
         this.data.sliders.forEach( slider => {
-            if (this.sliders.map( d => d.dimensionName ).includes(slider.dimensionName)) {
+            const dimensionName = slider.dimensionName || "dim1";
+            if (this.sliders.some((s) => s.dimensionName === dimensionName)) {
                 return;
             }
             const sliderToAdd = {
                 name : slider.name || "slider",
-                dimensionName : slider.dimensionName || "dim1",
-                dimensionObserverId : undefined,
+                dimensionName,
                 min: slider.min ?? 0,
                 max: slider.max ?? 1,
                 step: slider.step ?? 0.01,
@@ -118242,11 +118181,11 @@ class DimensionSliders extends Plot {
                 value : undefined
             };
             const initValue = slider.value ?? 0;
-            const dimensionName = slider.dimensionName;
-            if (requestCreateDimension) {
+            let dimension = dimensions?.find((d) => d.name === dimensionName);
+            if (requestCreateDimension && dimension?.state?.value == null) {
                 requestCreateDimension.state = {name:dimensionName, value:initValue};
+                dimension = dimensions?.find((d) => d.name === dimensionName);
             }
-            const dimension = dimensions?.find( d => d.name === dimensionName );
             const dimValue = dimension?.state?.value ?? initValue;
             sliderToAdd.value = dimValue;
             if (dimension) {
@@ -118295,11 +118234,9 @@ class DimensionSliders extends Plot {
 
         const plotArea = this.plotAreaSel;
         const slidersContainer = plotArea.select(".sliders-container");
-        this.sliders.forEach( slider => {
+        this.sliders.forEach((slider, index) => {
             if ( slider.sliderAdded ) return;
             const dimensionName = slider.dimensionName;
-            const sliderId = `${dimensionName}-slider`;
-            const safeSliderId = escapeId(sliderId);
             const sliderContainer = slidersContainer.append("div")
                 .attr("class", "dim-slider-container")
                 .style("width","100%")
@@ -118310,39 +118247,34 @@ class DimensionSliders extends Plot {
                 .text(dimensionName)
                 .style("flex","1")
                 .style("margin-right","5px");
-            sliderContainer.append("input")
+            slider.input = sliderContainer.append("input")
                 .attr("class", "dim-slider")
                 .attr("type","range")
-                .attr("id", safeSliderId)
+                .attr("id", `${this.id}-slider-${index}`)
+                .attr("aria-label", dimensionName)
                 .attr("min", slider.min)
                 .attr("max", slider.max)
-                .attr("value", slider.value)
                 .attr("step", slider.step)
+                .property("value", slider.value)
                 .style("flex","2")
                 .style("user-select","auto")
                 .on("pointerdown mousedown", (event) => sliderDragStart(event, dimensionName))
                 .on("input", (event) => sliderDragged(event, dimensionName))
                 .on("pointerup pointercancel", (event) => sliderDragEnd(event, dimensionName));
-            sliderContainer.append("span")
+            slider.valueLabel = sliderContainer.append("span")
                 .attr("class", "dim-slider-value")
                 .text(slider.value)
                 .style("margin-left","5px")
                 .style("min-width","50px") ;
 
             slider.sliderAdded = true;
-            slider.sliderId = safeSliderId;
         } );
     }
 
     setSliderPosition(dimensionName) {
         const slider = this.sliders.find( d => d.dimensionName === dimensionName );
-        const sliderId = slider?.sliderId || escapeId(`${dimensionName}-slider`);
-        const sliderElement = select$1(`#${this.id}`).select(`#${sliderId}`);
-        if (!sliderElement.empty() && slider) {
-            sliderElement.node().value = slider.value;
-            const parent = sliderElement.node().parentNode;
-            select$1(parent).select(".dim-slider-value").text(slider.value);
-        }
+        slider?.input?.property("value", slider.value);
+        slider?.valueLabel?.text(slider.value);
     }
 }
 
@@ -118832,6 +118764,11 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
 
     const dim = this.filter.continuousDims[this.dimId];
     const pointData = dim.top(Infinity);
+    // A sample rank correlation requires at least two observations.
+    if (pointData.length < 2) {
+      plotArea.selectAll("*").remove();
+      return;
+    }
     const inputProperties = this.data.inputProperties || [];
     const outputPropertyName = this.data.outputProperty;
     const outputValues = pointData.map((d) => d[outputPropertyName]);
@@ -118929,6 +118866,8 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
   }
 }
 
+// Compare two continuous properties for the items in the current filter.
+
 class MetaDataScatter extends SvgPlotBase {
   constructor(options = {}) {
     options.layout = options.layout || {};
@@ -118938,6 +118877,7 @@ class MetaDataScatter extends SvgPlotBase {
     options.layout.yTickNumber = options.layout.yTickNumber || 5;
     super(options);
     this.componentType = options.componentType || "MetaDataScatter";
+    this.zoom = zoom$1().scaleExtent([0.01, Infinity]);
     this.filter = null;
     this.dimId = null;
   }
@@ -118975,6 +118915,12 @@ class MetaDataScatter extends SvgPlotBase {
     const dimId = this.dimId;
     const dim = this.filter.continuousDims[dimId];
     const pointData = dim.top(Infinity);
+    if (!pointData.length) {
+      plotArea.on(".zoom", null);
+      plotArea.selectAll("*").remove();
+      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
+      return;
+    }
 
     let xRange, yRange;
     if (!layout.xRange) {
@@ -119025,7 +118971,7 @@ class MetaDataScatter extends SvgPlotBase {
     const yscale0 = linear$1().range([height, 0]).domain(yRange);
 
     const colour = layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(layout.colourMap);
-    colour.domain(this.filter.categoricalUniqueValues[cProperty]);
+    colour.domain(this.filter.categoricalUniqueValues[cProperty] ?? []);
     const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
 
     const clipId = `${this.id}-clip`;
@@ -119041,13 +118987,6 @@ class MetaDataScatter extends SvgPlotBase {
       clipRect.attr("width", width).attr("height", height);
     }
 
-    const zoom = zoom$1()
-      .scaleExtent([0.01, Infinity])
-      .on("zoom", zoomed);
-
-    plotArea.call(zoom.transform, identity$2);
-    plotArea.call(zoom);
-
     let focus = plotArea.select(".focus");
     if (focus.empty()) {
       plotArea.append("circle")
@@ -119058,24 +118997,16 @@ class MetaDataScatter extends SvgPlotBase {
 
     const points = plotArea.selectAll(".point").data(pointData);
 
-    points.enter()
+    const markers = points.enter()
       .append("circle")
       .attr("class", "point")
+      .attr("clip-path", `url(#${clipId})`)
+      .merge(points)
       .attr("r", 5)
       .attr("cx", d => xscale(d[xProperty]))
       .attr("cy", d => yscale(d[yProperty]))
       .style("fill", d => colour(d[cProperty]))
       .style("opacity", opacity)
-      .attr("clip-path", `url(#${clipId})`)
-      .attr("item-id", d => d.itemId)
-      .on("mouseover", tipOn)
-      .on("mouseout", tipOff);
-
-    points
-      .attr("r", 5)
-      .attr("cx", d => xscale(d[xProperty]))
-      .attr("cy", d => yscale(d[yProperty]))
-      .style("fill", d => colour(d[cProperty]))
       .attr("item-id", d => d.itemId);
 
     points.exit().remove();
@@ -119202,6 +119133,12 @@ class MetaDataScatter extends SvgPlotBase {
       }
     };
 
+    markers.on("mouseover", tipOn).on("mouseout", tipOff);
+
+    // D3 dispatches the initial zoom synchronously, so both axes must already exist.
+    this.zoom.on("zoom", zoomed);
+    plotArea.call(this.zoom).call(this.zoom.transform, identity$2);
+
     function getLines(map) {
       let lines = [];
       map.forEach(d => {
@@ -119225,7 +119162,7 @@ class MetaDataScatter extends SvgPlotBase {
     const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
     const cProperty = this.data.cProperty;
     const colour = layout.colourMap === undefined ? ordinal(Tableau10) : ordinal(layout.colourMap);
-    colour.domain(this.filter.categoricalUniqueValues[cProperty]);
+    colour.domain(this.filter.categoricalUniqueValues[cProperty] ?? []);
     const points = plotArea.selectAll(".point");
 
     if (!highlightItemIds || highlightItemIds.length === 0) {
@@ -120952,22 +120889,22 @@ class PlotInteractionController {
       .append("option")
       .text((d) => d);
 
-    dataNeededArrays.forEach((item) => {
-      const checkboxContainer = dropdowns.append("div");
-      checkboxContainer.append("p").html(item.name);
-      (propertyOptions[item.type] || []).forEach((option) => {
-        const checkboxDiv = checkboxContainer.append("div").attr("class", "checkbox");
-        checkboxDiv
-          .append("input")
-          .attr("type", "checkbox")
-          .attr("id", `checkbox-${item.name}-${option}`)
-          .attr("value", option);
-        checkboxDiv
-          .append("label")
-          .attr("for", `checkbox-${item.name}-${option}`)
-          .text(` ${option}`);
-      });
-    });
+    // Property names can contain spaces and punctuation. Keep the controls scoped
+    // to their field and use the original names only as values and visible text.
+    const checkboxGroups = dropdownContainer.selectAll(".checkbox-group")
+      .data(dataNeededArrays)
+      .join("div")
+      .attr("class", "checkbox-group");
+    checkboxGroups.append("p").text((item) => item.name);
+    const labels = checkboxGroups.selectAll(".checkbox")
+      .data((item) => propertyOptions[item.type] || [])
+      .join("div")
+      .attr("class", "checkbox")
+      .append("label");
+    labels.append("input")
+      .attr("type", "checkbox")
+      .attr("value", (option) => option);
+    labels.append("span").text((option) => ` ${option}`);
 
     dropdownContainer
       .append("button")
@@ -120981,15 +120918,9 @@ class PlotInteractionController {
           dropdownValues[dataNeededProps[i].name] = selectedValue;
         });
 
-        dataNeededArrays.forEach((item) => {
-          const selectedValues = [];
-          (propertyOptions[item.type] || []).forEach((option) => {
-            const checkbox = select$1(`#checkbox-${item.name}-${option}`);
-            if (checkbox.property("checked")) {
-              selectedValues.push(option);
-            }
-          });
-          dropdownValues[item.name] = selectedValues;
+        checkboxGroups.each(function (item) {
+          const checked = select$1(this).selectAll("input:checked");
+          dropdownValues[item.name] = checked.nodes().map((input) => input.value);
         });
 
         requestAddFilterPlot.state = { plotType, filterId, dataProperties: dropdownValues };

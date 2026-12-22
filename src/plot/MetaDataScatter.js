@@ -1,3 +1,6 @@
+// Compare two continuous properties for the items in the current filter.
+//
+// MetaDataScatter keeps the SVG points and optional joining lines aligned during zoom.
 import * as d3 from 'd3v7';
 import { SvgPlotBase } from './SvgPlotBase.js';
 
@@ -10,6 +13,7 @@ class MetaDataScatter extends SvgPlotBase {
     options.layout.yTickNumber = options.layout.yTickNumber || 5;
     super(options);
     this.componentType = options.componentType || "MetaDataScatter";
+    this.zoom = d3.zoom().scaleExtent([0.01, Infinity]);
     this.filter = null;
     this.dimId = null;
   }
@@ -47,6 +51,12 @@ class MetaDataScatter extends SvgPlotBase {
     const dimId = this.dimId;
     const dim = this.filter.continuousDims[dimId];
     const pointData = dim.top(Infinity);
+    if (!pointData.length) {
+      plotArea.on(".zoom", null);
+      plotArea.selectAll("*").remove();
+      d3.select(`#${this.id}`).select(".tool-tip").style("opacity", 0);
+      return;
+    }
 
     let xRange, yRange;
     if (!layout.xRange) {
@@ -97,7 +107,7 @@ class MetaDataScatter extends SvgPlotBase {
     const yscale0 = d3.scaleLinear().range([height, 0]).domain(yRange);
 
     const colour = layout.colourMap === undefined ? d3.scaleOrdinal(d3.schemeTableau10) : d3.scaleOrdinal(layout.colourMap);
-    colour.domain(this.filter.categoricalUniqueValues[cProperty]);
+    colour.domain(this.filter.categoricalUniqueValues[cProperty] ?? []);
     const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
 
     const clipId = `${this.id}-clip`;
@@ -113,13 +123,6 @@ class MetaDataScatter extends SvgPlotBase {
       clipRect.attr("width", width).attr("height", height);
     }
 
-    const zoom = d3.zoom()
-      .scaleExtent([0.01, Infinity])
-      .on("zoom", zoomed);
-
-    plotArea.call(zoom.transform, d3.zoomIdentity);
-    plotArea.call(zoom);
-
     let focus = plotArea.select(".focus");
     if (focus.empty()) {
       plotArea.append("circle")
@@ -130,24 +133,16 @@ class MetaDataScatter extends SvgPlotBase {
 
     const points = plotArea.selectAll(".point").data(pointData);
 
-    points.enter()
+    const markers = points.enter()
       .append("circle")
       .attr("class", "point")
+      .attr("clip-path", `url(#${clipId})`)
+      .merge(points)
       .attr("r", 5)
       .attr("cx", d => xscale(d[xProperty]))
       .attr("cy", d => yscale(d[yProperty]))
       .style("fill", d => colour(d[cProperty]))
       .style("opacity", opacity)
-      .attr("clip-path", `url(#${clipId})`)
-      .attr("item-id", d => d.itemId)
-      .on("mouseover", tipOn)
-      .on("mouseout", tipOff);
-
-    points
-      .attr("r", 5)
-      .attr("cx", d => xscale(d[xProperty]))
-      .attr("cy", d => yscale(d[yProperty]))
-      .style("fill", d => colour(d[cProperty]))
       .attr("item-id", d => d.itemId);
 
     points.exit().remove();
@@ -274,6 +269,12 @@ class MetaDataScatter extends SvgPlotBase {
       }
     };
 
+    markers.on("mouseover", tipOn).on("mouseout", tipOff);
+
+    // D3 dispatches the initial zoom synchronously, so both axes must already exist.
+    this.zoom.on("zoom", zoomed);
+    plotArea.call(this.zoom).call(this.zoom.transform, d3.zoomIdentity);
+
     function getLines(map) {
       let lines = [];
       map.forEach(d => {
@@ -297,7 +298,7 @@ class MetaDataScatter extends SvgPlotBase {
     const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
     const cProperty = this.data.cProperty;
     const colour = layout.colourMap === undefined ? d3.scaleOrdinal(d3.schemeTableau10) : d3.scaleOrdinal(layout.colourMap);
-    colour.domain(this.filter.categoricalUniqueValues[cProperty]);
+    colour.domain(this.filter.categoricalUniqueValues[cProperty] ?? []);
     const points = plotArea.selectAll(".point");
 
     if (!highlightItemIds || highlightItemIds.length === 0) {

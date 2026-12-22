@@ -313,22 +313,22 @@ class PlotInteractionController {
       .append("option")
       .text((d) => d);
 
-    dataNeededArrays.forEach((item) => {
-      const checkboxContainer = dropdowns.append("div");
-      checkboxContainer.append("p").html(item.name);
-      (propertyOptions[item.type] || []).forEach((option) => {
-        const checkboxDiv = checkboxContainer.append("div").attr("class", "checkbox");
-        checkboxDiv
-          .append("input")
-          .attr("type", "checkbox")
-          .attr("id", `checkbox-${item.name}-${option}`)
-          .attr("value", option);
-        checkboxDiv
-          .append("label")
-          .attr("for", `checkbox-${item.name}-${option}`)
-          .text(` ${option}`);
-      });
-    });
+    // Property names can contain spaces and punctuation. Keep the controls scoped
+    // to their field and use the original names only as values and visible text.
+    const checkboxGroups = dropdownContainer.selectAll(".checkbox-group")
+      .data(dataNeededArrays)
+      .join("div")
+      .attr("class", "checkbox-group");
+    checkboxGroups.append("p").text((item) => item.name);
+    const labels = checkboxGroups.selectAll(".checkbox")
+      .data((item) => propertyOptions[item.type] || [])
+      .join("div")
+      .attr("class", "checkbox")
+      .append("label");
+    labels.append("input")
+      .attr("type", "checkbox")
+      .attr("value", (option) => option);
+    labels.append("span").text((option) => ` ${option}`);
 
     dropdownContainer
       .append("button")
@@ -342,15 +342,9 @@ class PlotInteractionController {
           dropdownValues[dataNeededProps[i].name] = selectedValue;
         });
 
-        dataNeededArrays.forEach((item) => {
-          const selectedValues = [];
-          (propertyOptions[item.type] || []).forEach((option) => {
-            const checkbox = d3.select(`#checkbox-${item.name}-${option}`);
-            if (checkbox.property("checked")) {
-              selectedValues.push(option);
-            }
-          });
-          dropdownValues[item.name] = selectedValues;
+        checkboxGroups.each(function (item) {
+          const checked = d3.select(this).selectAll("input:checked");
+          dropdownValues[item.name] = checked.nodes().map((input) => input.value);
         });
 
         requestAddFilterPlot.state = { plotType, filterId, dataProperties: dropdownValues };

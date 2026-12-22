@@ -1,13 +1,6 @@
 import * as d3 from 'd3v7';
 import { Plot } from './Plot.js';
 
-const escapeId = (value) => {
-    if (typeof CSS !== "undefined" && CSS.escape) {
-        return CSS.escape(value);
-    }
-    return String(value).replace(/[^a-zA-Z0-9_-]/g, "_");
-};
-
 class DimensionSliders extends Plot {
 
     constructor(options) {
@@ -50,13 +43,13 @@ class DimensionSliders extends Plot {
         const requestCreateDimension = this.contextEvents?.dimensions?.create;
         const dimensions = this.contextState?.dimensions;
         this.data.sliders.forEach( slider => {
-            if (this.sliders.map( d => d.dimensionName ).includes(slider.dimensionName)) {
+            const dimensionName = slider.dimensionName || "dim1";
+            if (this.sliders.some((s) => s.dimensionName === dimensionName)) {
                 return;
             }
             const sliderToAdd = {
                 name : slider.name || "slider",
-                dimensionName : slider.dimensionName || "dim1",
-                dimensionObserverId : undefined,
+                dimensionName,
                 min: slider.min ?? 0,
                 max: slider.max ?? 1,
                 step: slider.step ?? 0.01,
@@ -65,11 +58,11 @@ class DimensionSliders extends Plot {
                 value : undefined
             };
             const initValue = slider.value ?? 0;
-            const dimensionName = slider.dimensionName;
-            if (requestCreateDimension) {
+            let dimension = dimensions?.find((d) => d.name === dimensionName);
+            if (requestCreateDimension && dimension?.state?.value == null) {
                 requestCreateDimension.state = {name:dimensionName, value:initValue};
+                dimension = dimensions?.find((d) => d.name === dimensionName);
             }
-            const dimension = dimensions?.find( d => d.name === dimensionName );
             const dimValue = dimension?.state?.value ?? initValue;
             sliderToAdd.value = dimValue;
             if (dimension) {
@@ -118,11 +111,9 @@ class DimensionSliders extends Plot {
 
         const plotArea = this.plotAreaSel;
         const slidersContainer = plotArea.select(".sliders-container");
-        this.sliders.forEach( slider => {
+        this.sliders.forEach((slider, index) => {
             if ( slider.sliderAdded ) return;
             const dimensionName = slider.dimensionName;
-            const sliderId = `${dimensionName}-slider`;
-            const safeSliderId = escapeId(sliderId);
             const sliderContainer = slidersContainer.append("div")
                 .attr("class", "dim-slider-container")
                 .style("width","100%")
@@ -133,39 +124,34 @@ class DimensionSliders extends Plot {
                 .text(dimensionName)
                 .style("flex","1")
                 .style("margin-right","5px");
-            sliderContainer.append("input")
+            slider.input = sliderContainer.append("input")
                 .attr("class", "dim-slider")
                 .attr("type","range")
-                .attr("id", safeSliderId)
+                .attr("id", `${this.id}-slider-${index}`)
+                .attr("aria-label", dimensionName)
                 .attr("min", slider.min)
                 .attr("max", slider.max)
-                .attr("value", slider.value)
                 .attr("step", slider.step)
+                .property("value", slider.value)
                 .style("flex","2")
                 .style("user-select","auto")
                 .on("pointerdown mousedown", (event) => sliderDragStart(event, dimensionName))
                 .on("input", (event) => sliderDragged(event, dimensionName))
                 .on("pointerup pointercancel", (event) => sliderDragEnd(event, dimensionName));
-            sliderContainer.append("span")
+            slider.valueLabel = sliderContainer.append("span")
                 .attr("class", "dim-slider-value")
                 .text(slider.value)
                 .style("margin-left","5px")
                 .style("min-width","50px") ;
 
             slider.sliderAdded = true;
-            slider.sliderId = safeSliderId;
         } );
     }
 
     setSliderPosition(dimensionName) {
         const slider = this.sliders.find( d => d.dimensionName === dimensionName );
-        const sliderId = slider?.sliderId || escapeId(`${dimensionName}-slider`);
-        const sliderElement = d3.select(`#${this.id}`).select(`#${sliderId}`);
-        if (!sliderElement.empty() && slider) {
-            sliderElement.node().value = slider.value;
-            const parent = sliderElement.node().parentNode;
-            d3.select(parent).select(".dim-slider-value").text(slider.value);
-        }
+        slider?.input?.property("value", slider.value);
+        slider?.valueLabel?.text(slider.value);
     }
 }
 

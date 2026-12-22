@@ -12,12 +12,14 @@
     "@rollup/plugin-replace": "^4.0.0",
     "@rollup/plugin-terser": "^0.4.4",
     "acorn": "^8.11.3",
+    "playwright-core": "1.63.0",
     "rollup": "^2.68.0",
     "rollup-plugin-polyfill-node": "^0.13.0",
     "rollup-plugin-postcss": "^4.0.2"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "npm run check:architecture && npm run build && npm run test:browser",
+    "test:browser": "node --test test/browser/*.test.mjs",
     "build": "rollup -c",
     "dev": "rollup -c -w",
     "check:architecture": "node scripts/check-architecture.mjs"

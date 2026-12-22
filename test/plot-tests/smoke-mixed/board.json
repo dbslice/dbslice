@@ -90,6 +90,19 @@
         }
       },
       "boxes": []
+    },
+    {
+      "position": { "x": 0, "y": 560, "width": 620, "height": 100 },
+      "component": {
+        "type": "DimensionSliders",
+        "layout": { "title": "Shared dimension" },
+        "data": {
+          "sliders": [
+            { "dimensionName": "Cut position", "min": 0, "max": 1, "step": 0.1, "value": 0.5 }
+          ]
+        }
+      },
+      "boxes": []
     }
   ]
 }

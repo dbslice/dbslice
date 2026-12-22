@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>dbslice Test Board</title>
+  <link rel="stylesheet" href="/src/style/dbslice.css">
   <style>
     body { margin: 0; font-family: sans-serif; }
-    #board-root { position: relative; width: 1400px; height: 900px; margin: 16px auto; border: 1px solid #ccc; }
+    #board-root, .board { position: relative; width: 1400px; height: 900px; margin: 16px auto; border: 1px solid #ccc; }
     .notes { width: 1400px; margin: 16px auto 0; font-size: 14px; color: #444; }
   </style>
 </head>
@@ -31,8 +32,9 @@
       ctx.addFilter(dataset.createFilter());
 
       const board = ctx.addBoardFromJson(boardJson);
-      board.id = "board-root";
+      board.targetId = "board-root";
       board.make();
+      window.testBoard = board;
     }
 
     main().catch((err) => console.error(err));

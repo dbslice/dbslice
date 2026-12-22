@@ -10,4 +10,14 @@ New features include:
 
 Dbslice v3 is under active development. Please visit <a href="https://www.dbslice.org">dbslice.org</a> and sign up to the mailing list to receive news direct to your inbox!
 
+## Development checks
+
+Use Node.js 22 and a local Chrome installation. Set `CHROME_PATH` to a Chromium executable
+to override the browser choice. Run `npm ci`, then `npm test`. The suite checks the
+architecture, builds the ES module and runs all three board pages in isolated browser
+contexts. Browser requests use repository files and require no running server.
+
+Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
+manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
+
 

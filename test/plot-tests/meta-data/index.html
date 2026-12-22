@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MetaData Plot Tests</title>
+  <link rel="stylesheet" href="/src/style/dbslice.css">
   <style>
     body { margin: 0; font-family: sans-serif; }
-    #board-root { position: relative; width: 1200px; height: 900px; margin: 16px auto; border: 1px solid #ccc; }
+    #board-root, .board { position: relative; width: 1200px; height: 900px; margin: 16px auto; border: 1px solid #ccc; }
   </style>
 </head>
 <body>
@@ -27,8 +28,9 @@
       ctx.addFilter(dataset.createFilter()); // id becomes "filter-0"
 
       const board = ctx.addBoardFromJson(boardJson);
-      board.id = "board-root";
+      board.targetId = "board-root";
       board.make();
+      window.testBoard = board;
     }
 
     main().catch((err) => console.error(err));
