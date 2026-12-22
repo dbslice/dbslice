@@ -5,6 +5,8 @@ import * as d3 from 'd3v7';
 import { SvgPlotBase } from './SvgPlotBase.js';
 
 class MetaDataScatter extends SvgPlotBase {
+  static componentType = "MetaDataScatter";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
@@ -12,14 +14,13 @@ class MetaDataScatter extends SvgPlotBase {
     options.layout.xTickNumber = options.layout.xTickNumber || 5;
     options.layout.yTickNumber = options.layout.yTickNumber || 5;
     super(options);
-    this.componentType = options.componentType || "MetaDataScatter";
     this.zoom = d3.zoom().scaleExtent([0.01, Infinity]);
     this.dimId = null;
   }
 
   initBindings() {
     super.initBindings();
-    this.bindFilter({ filterId: this.data?.filterId });
+    this.bindFilterFromData();
   }
 
   updateContent() {

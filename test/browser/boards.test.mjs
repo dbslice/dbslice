@@ -4,6 +4,65 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openBoard, waitForModels } from "./fixtures.mjs";
 
+test("inline plots draw once at mount, including a child added to an automatic layout", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  const widths = await page.evaluate(async () => {
+    const { Box, LineSeries } = await import("/build/dbslice.js");
+    const host = document.createElement("div");
+    host.id = "inline-plots";
+    document.body.append(host);
+    const series = [{ itemId: "a", data: [{ x: 0, y: 1 }, { x: 1, y: 2 }] }];
+    const board = window.testContext.addBoardFromJson({
+      position: { targetId: host.id, width: 1000, height: 300 },
+      boxes: [
+        {
+          position: { width: 300, height: 230 },
+          component: { type: "LineSeries", data: { series } },
+        },
+        {
+          position: { x: 310, width: 300, height: 230 },
+          component: { type: "LineSeriesGL", data: { series } },
+        },
+        {
+          position: { x: 620, width: 360, height: 280 },
+          options: { autoLayout: true },
+          component: { type: "PlotGroup" },
+        },
+      ],
+    });
+    const [svg, webgl, group] = board.boxes;
+    const child = new Box({
+      width: 300,
+      height: 230,
+      component: new LineSeries({ data: { series } }),
+    });
+    const plots = [svg, webgl, child];
+    const draws = plots.map(({ component }) => {
+      const widths = [];
+      const draw = component.updateContent.bind(component);
+      component.updateContent = () => {
+        widths.push(component.width);
+        return draw();
+      };
+      return widths;
+    });
+
+    board.make();
+    group.updateBoxes({ boxesToAdd: [child] });
+    await new Promise(requestAnimationFrame);
+    for (const box of plots) {
+      box.width += 20;
+      box.update();
+    }
+    await new Promise(requestAnimationFrame);
+    window.testContext.removeBoard(board);
+    return draws;
+  });
+  // The box reserves ten pixels on either side of the component.
+  assert.deepEqual(widths, [[280, 300], [280, 300], [280, 300]]);
+});
+
 test("the reference and metadata pages mount their plots", async (t) => {
   const reference = await openBoard(t, "/test/index.html");
   await waitForModels(reference, 4);

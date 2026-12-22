@@ -8,13 +8,14 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 class ExtractTilesViewer extends WebGLPlotBase {
+  static componentType = "ExtractTilesViewer";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 5, bottom: 5, left: 5 };
     options.layout.highlightItems ??= true;
     options.layout.cameraSync = options.layout.cameraSync ?? false;
     super(options);
-    this.componentType = "ExtractTilesViewer";
     this.tileManager = null;
     this.manifestVersion = 0;
     this.cameraDimConfig = this.layout.setCameraFromDimensions || null;

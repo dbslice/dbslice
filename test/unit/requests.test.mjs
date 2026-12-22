@@ -27,6 +27,29 @@ function makePlot(PlotClass, fetchData) {
   return { plot, traffic, displayed, time: dimensions[0].state };
 }
 
+test("standalone make waits for one first update using the final inputs", async () => {
+  const { plot, displayed } = makePlot(Plot);
+  const first = plot.make();
+  plot.data = { value: 2 };
+  plot.requestUpdate();
+  await Promise.all([first, plot.make(), plot.update()]);
+  assert.deepEqual(displayed, [{ value: 2 }]);
+
+  plot.data = { value: 3 };
+  await plot.update();
+  assert.deepEqual(displayed, [{ value: 2 }, { value: 3 }]);
+});
+
+test("removal during mount cancels the first update before it starts a request", async (t) => {
+  const { plot, displayed } = makePlot(Plot, { url: "/lines" });
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ value: 1 }));
+  const first = plot.make();
+  plot.remove();
+  await first;
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual(displayed, []);
+});
+
 const source = Object.freeze({
   getUrlFromDimensions: Object.freeze({
     dimensionNames: ["time"],

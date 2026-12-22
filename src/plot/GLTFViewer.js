@@ -7,6 +7,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 class GLTFViewer extends WebGLPlotBase {
+  static componentType = "GLTFViewer";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 40 };
@@ -14,7 +16,6 @@ class GLTFViewer extends WebGLPlotBase {
     options.layout.highlightItems ??= false;
     super(options);
 
-    this.componentType = options.componentType || "GLTFViewer";
     this.loader = new GLTFLoader();
     this.modelRoot = null;
     this._lastUrl = null;

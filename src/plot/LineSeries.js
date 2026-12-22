@@ -7,12 +7,13 @@ import * as d3 from 'd3v7';
 import { SvgPlotBase } from './SvgPlotBase.js';
 
 class LineSeries extends SvgPlotBase {
+  static componentType = "LineSeries";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
-    this.componentType = options.componentType || "LineSeries";
     this.cutDefaultColor = this.layout.cutLineColor || "#d0d5db";
     this.cuts = [];
     // A wheel gesture may span several updates. Keep its dispatcher and refresh

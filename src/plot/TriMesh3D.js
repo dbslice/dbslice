@@ -13,6 +13,8 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 
 class TriMesh3D extends WebGLPlotBase {
+  static componentType = "TriMesh3D";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 2, right: 0, bottom: 0, left: 0 };
@@ -33,7 +35,6 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.layout.showColorBar) {
       this.marginAdd.right += 50;
     }
-    this.componentType = options.componentType || "TriMesh3D";
     this.meshUuids = [];
     this.surfaceData = null;
     this.bounds = null;

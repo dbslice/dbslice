@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openBoard, waitForModels } from "./fixtures.mjs";
 
-test("histogram resize updates both axes without another fetch or subscription", async (t) => {
+test("a histogram binds its first fetched filter and resizes without fetching again", async (t) => {
   const page = await openBoard(t);
   await waitForModels(page, 4);
   let requests = 0;
@@ -13,8 +13,34 @@ test("histogram resize updates both axes without another fetch or subscription",
     return route.fulfill({ json: { filterId: "filter-0", property: "Average f" } });
   });
 
-  const result = await page.evaluate(async () => {
-    const box = window.testBoard.boxes.find((b) => b.component.componentType === "MetaDataHistogram");
+  const histogram = await page.evaluateHandle(() => {
+    const host = document.createElement("div");
+    host.id = "fetched-board";
+    document.body.append(host);
+    const board = window.testContext.addBoardFromJson({
+      position: { targetId: host.id, width: 450, height: 300 },
+      boxes: [{
+        position: { x: 0, y: 0, width: 300, height: 220 },
+        component: { type: "MetaDataHistogram", fetchData: { url: "/histogram-input.json" } },
+      }],
+    });
+    board.make();
+    return board.boxes[0];
+  });
+  const areaId = await histogram.evaluate((box) => box.component.plotAreaId);
+  const brush = page.locator(`#${areaId} .gbrush`);
+  await brush.waitFor({ state: "attached" });
+  const bins = await histogram.evaluate(({ component }) => {
+    const inline = window.testBoard.boxes.find((box) => {
+      return box.component.componentType === "MetaDataHistogram";
+    });
+    const counts = (plot) => plot.plotAreaSel.selectAll(".bar").data().map((bin) => bin.length);
+    return { fetched: counts(component), inline: counts(inline.component) };
+  });
+  assert.ok(bins.inline.length > 0);
+  assert.deepEqual(bins.fetched, bins.inline);
+
+  const result = await histogram.evaluate(async (box) => {
     const plot = box.component;
     const { itemIdsInFilter, highlightItemIds } = plot.filter;
     const counts = () => [itemIdsInFilter.observers.length, highlightItemIds.observers.length];
@@ -26,10 +52,6 @@ test("histogram resize updates both axes without another fetch or subscription",
       ];
     };
 
-    // Give the fixture's inline configuration a real fetch so retries are observable.
-    plot.fetchData = { url: "/histogram-input.json" };
-    plot.fetchDataNow = true;
-    await plot.update();
     const before = counts();
     const [width, height] = axes();
     box.width += 60;
@@ -46,7 +68,7 @@ test("histogram resize updates both axes without another fetch or subscription",
   assert.deepEqual(result.growth, [60, 40]);
   assert.deepEqual(result.resized, result.before);
   assert.deepEqual(result.after, result.before.map((count) => count - 1));
-  assert.equal(await page.locator(".gbrush").count(), 0);
+  assert.equal(await brush.count(), 0);
 });
 
 test("slider replacement preserves live values and releases obsolete bindings", async (t) => {

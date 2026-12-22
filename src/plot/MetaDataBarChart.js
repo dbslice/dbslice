@@ -6,19 +6,20 @@ import * as d3 from "d3v7";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 class MetaDataBarChart extends SvgPlotBase {
+  static componentType = "MetaDataBarChart";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
-    this.componentType = options.componentType || "MetaDataBarChart";
     this.groupDimension = null;
     this.group = null;
   }
 
   initBindings() {
     super.initBindings();
-    this.bindFilter({ filterId: this.data?.filterId });
+    this.bindFilterFromData();
   }
 
   updateContent() {

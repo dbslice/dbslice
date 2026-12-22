@@ -62461,14 +62461,17 @@ class Plot extends Component {
     this._request = null;
     this.lastData = null;
 
-    this.componentType = null;
+    this.componentType = options.componentType || this.constructor.componentType || options.type;
     this.icons = [];
     this.filter = null;
+    // Only plots that call bindFilterFromData() follow a declared filter ID.
+    this._dataFilterId = undefined;
     this.highlightFilter = null;
     this._onHighlight = null;
     this.derivedDataStore = null;
     this.subscriptions = [];
     this._pendingFrame = null;
+    this._initialUpdate = null;
     this._mounted = false;
     this._updateId = 0;
     this.removed = false;
@@ -62579,6 +62582,9 @@ class Plot extends Component {
   }
 
   toJson() {
+    if (typeof this.componentType !== "string" || !this.componentType.trim()) {
+      throw new TypeError("Cannot save a plot without a componentType.");
+    }
     const description = {
       type: this.componentType,
       layout: this.layout,
@@ -62611,8 +62617,11 @@ class Plot extends Component {
 
   // ---- Lifecycle ----
   make() {
-    if (this._mounted || this.removed) {
+    if (this.removed) {
       return;
+    }
+    if (this._mounted) {
+      return this._initialUpdate;
     }
     this._mounted = true;
     this.updateHeader();
@@ -62620,10 +62629,20 @@ class Plot extends Component {
     this.setLasts();
     this.captureBoxSharedState();
     this.initBindings();
-    return this.update();
+
+    // Board-box calls update() after make() and may lay out a new child again.
+    // Use the final geometry from this turn, even when mounted without a box.
+    this._initialUpdate = Promise.resolve().then(() => {
+      this._initialUpdate = null;
+      return this.update();
+    });
+    return this._initialUpdate;
   }
 
   async update() {
+    if (this._initialUpdate) {
+      return this._initialUpdate;
+    }
     if (this.removed || (this.fetchingData && !this.fetchDataNow)) {
       return;
     }
@@ -62641,6 +62660,9 @@ class Plot extends Component {
     this.updateHeader();
     this.updatePlotAreaSize();
     try {
+      if (this._dataFilterId !== undefined) {
+        this.bindFilterFromData();
+      }
       await this.updateContent();
     } catch (error) {
       if (!this.removed && updateId === this._updateId) {
@@ -62667,7 +62689,7 @@ class Plot extends Component {
   }
 
   requestUpdate() {
-    if (this.removed || this._pendingFrame !== null) {
+    if (this.removed || this._initialUpdate || this._pendingFrame !== null) {
       return;
     }
     this._pendingFrame = requestAnimationFrame(async () => {
@@ -62702,7 +62724,23 @@ class Plot extends Component {
     return this.contextState?.filters?.find((entry) => entry.id === filterId) ?? null;
   }
 
-  bindFilter({ filterId, onChange = this.requestUpdate, highlightFilterId = filterId }) {
+  /** Follow the input filter from mount. Manual selections last until the declared ID changes. */
+  bindFilterFromData() {
+    // An omitted ID keeps the inline default. An explicit null clears the filter.
+    const defaultId = this.declaredData?.filterId ?? null;
+    const { filterId = defaultId } = this.data ?? {};
+    if (filterId !== this._dataFilterId) {
+      this.bindFilter({ filterId, scheduleUpdate: false });
+      this._dataFilterId = filterId;
+    }
+  }
+
+  bindFilter({
+    filterId,
+    onChange = this.requestUpdate,
+    highlightFilterId = filterId,
+    scheduleUpdate = true,
+  }) {
     if (this.removed) {
       return null;
     }
@@ -62711,7 +62749,7 @@ class Plot extends Component {
     this.filter = this.getFilterById(filterId);
     this.subscribe(this.filter?.itemIdsInFilter, onChange, "filter");
     this.bindHighlight({ filterId: highlightFilterId });
-    if (previous !== this.filter && this._updateId > 0) {
+    if (scheduleUpdate && previous !== this.filter && this._updateId > 0) {
       this.requestUpdate();
     }
     return this.filter;
@@ -104740,6 +104778,8 @@ function bindMeshCutDrag(plot) {
 // Display a TM3 surface and its cuts on the shared WebGL canvas.
 
 class TriMesh3D extends WebGLPlotBase {
+  static componentType = "TriMesh3D";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 2, right: 0, bottom: 0, left: 0 };
@@ -104760,7 +104800,6 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.layout.showColorBar) {
       this.marginAdd.right += 50;
     }
-    this.componentType = options.componentType || "TriMesh3D";
     this.meshUuids = [];
     this.surfaceData = null;
     this.bounds = null;
@@ -110206,6 +110245,8 @@ function addPrimitiveAttributes( geometry, primitiveDef, parser ) {
 // Display one glTF model in the shared WebGL canvas.
 
 class GLTFViewer extends WebGLPlotBase {
+  static componentType = "GLTFViewer";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 40 };
@@ -110213,7 +110254,6 @@ class GLTFViewer extends WebGLPlotBase {
     options.layout.highlightItems ??= false;
     super(options);
 
-    this.componentType = options.componentType || "GLTFViewer";
     this.loader = new GLTFLoader();
     this.modelRoot = null;
     this._lastUrl = null;
@@ -110398,12 +110438,13 @@ class SvgPlotBase extends Plot {
 // Display item profiles and group statistics on shared SVG axes.
 
 class LineSeries extends SvgPlotBase {
+  static componentType = "LineSeries";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
-    this.componentType = options.componentType || "LineSeries";
     this.cutDefaultColor = this.layout.cutLineColor || "#d0d5db";
     this.cuts = [];
     // A wheel gesture may span several updates. Keep its dispatcher and refresh
@@ -110996,13 +111037,14 @@ function lineRange(configured, min, max) {
 }
 
 class LineSeriesGL extends WebGLPlotBase {
+  static componentType = "LineSeriesGL";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 53 };
     options.layout.highlightItems ??= true;
     options.layout.lineWidth ??= 2.5;
     super(options);
-    this.componentType = options.componentType || "LineSeriesGL";
     this.lineUuids = [];
     this.cuts = [];
     this.cutLineMeshes = new Map();
@@ -111371,11 +111413,12 @@ class LineSeriesGL extends WebGLPlotBase {
 // Display one range input for each configured shared dimension.
 
 class DimensionSliders extends Plot {
+  static componentType = "DimensionSliders";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 5, right: 5, bottom: 5, left: 5 };
     super(options);
-    this.componentType = "DimensionSliders";
     this.sliders = [];
   }
 
@@ -111518,19 +111561,20 @@ class DimensionSliders extends Plot {
 // Show category counts and publish selections to the dataset filter.
 
 class MetaDataBarChart extends SvgPlotBase {
+  static componentType = "MetaDataBarChart";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
     options.layout.highlightItems = options.layout.highlightItems ?? true;
     super(options);
-    this.componentType = options.componentType || "MetaDataBarChart";
     this.groupDimension = null;
     this.group = null;
   }
 
   initBindings() {
     super.initBindings();
-    this.bindFilter({ filterId: this.data?.filterId });
+    this.bindFilterFromData();
   }
 
   updateContent() {
@@ -111975,17 +112019,18 @@ function sampleRankCorrelation(x, y) {
 }
 
 class MetaDataRankCorrBarChart extends SvgPlotBase {
+  static componentType = "MetaDataRankCorrBarChart";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
     super(options);
-    this.componentType = options.componentType || "MetaDataRankCorrBarChart";
     this.dimId = null;
   }
 
   initBindings() {
     super.initBindings();
-    this.bindFilter({ filterId: this.data?.filterId });
+    this.bindFilterFromData();
   }
 
   updateContent() {
@@ -112102,6 +112147,8 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
 // Compare two continuous properties for the items in the current filter.
 
 class MetaDataScatter extends SvgPlotBase {
+  static componentType = "MetaDataScatter";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
@@ -112109,14 +112156,13 @@ class MetaDataScatter extends SvgPlotBase {
     options.layout.xTickNumber = options.layout.xTickNumber || 5;
     options.layout.yTickNumber = options.layout.yTickNumber || 5;
     super(options);
-    this.componentType = options.componentType || "MetaDataScatter";
     this.zoom = zoom$1().scaleExtent([0.01, Infinity]);
     this.dimId = null;
   }
 
   initBindings() {
     super.initBindings();
-    this.bindFilter({ filterId: this.data?.filterId });
+    this.bindFilterFromData();
   }
 
   updateContent() {
@@ -112413,13 +112459,14 @@ class MetaDataScatter extends SvgPlotBase {
 // Bin the current filter population and let the user select a continuous range.
 
 class MetaDataHistogram extends SvgPlotBase {
+  static componentType = "MetaDataHistogram";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 53 };
     options.layout.highlightItems ??= true;
     options.layout.xTickNumber ??= 5;
     super(options);
-    this.componentType = options.componentType || "MetaDataHistogram";
     this.dimId = null;
     this.dimension = null;
     this.brushing = false;
@@ -112428,7 +112475,7 @@ class MetaDataHistogram extends SvgPlotBase {
 
   initBindings() {
     super.initBindings();
-    this.bindFilter({ filterId: this.data?.filterId });
+    this.bindFilterFromData();
   }
 
   updateContent() {
@@ -112585,13 +112632,14 @@ class MetaDataHistogram extends SvgPlotBase {
 // Display a tiled glTF dataset in the shared WebGL canvas.
 
 class ExtractTilesViewer extends WebGLPlotBase {
+  static componentType = "ExtractTilesViewer";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 5, bottom: 5, left: 5 };
     options.layout.highlightItems ??= true;
     options.layout.cameraSync = options.layout.cameraSync ?? false;
     super(options);
-    this.componentType = "ExtractTilesViewer";
     this.tileManager = null;
     this.manifestVersion = 0;
     this.cameraDimConfig = this.layout.setCameraFromDimensions || null;
@@ -113253,39 +113301,46 @@ class TileManager {
   }
 }
 
-function getComponentFromType(type) {
+// Look up plot classes by the stable type each class declares for saved boards.
 
-    const lookup = {
-        'PlotGroup'                : PlotGroup ,
-        'TriMesh3D'                : TriMesh3D ,
-        'GLTFViewer'               : GLTFViewer ,
-        'LineSeries'               : LineSeries ,
-        'LineSeriesGL'             : LineSeriesGL ,
-        'DimensionSliders'         : DimensionSliders ,
-        'MetaDataBarChart'         : MetaDataBarChart ,
-        'MetaDataRankCorrBarChart' : MetaDataRankCorrBarChart ,
-        'MetaDataScatter'          : MetaDataScatter ,
-        'MetaDataHistogram'        : MetaDataHistogram ,
-        'ExtractTilesViewer'       : ExtractTilesViewer 
-    };
-
-    return Object.hasOwn(lookup, type) ? lookup[type] : undefined;
-
+function getPlotClasses() {
+  return [
+    PlotGroup,
+    TriMesh3D,
+    GLTFViewer,
+    LineSeries,
+    LineSeriesGL,
+    DimensionSliders,
+    MetaDataBarChart,
+    MetaDataRankCorrBarChart,
+    MetaDataScatter,
+    MetaDataHistogram,
+    ExtractTilesViewer,
+  ];
 }
+
+function getComponentFromType(type) {
+  if (!type) {
+    return;
+  }
+  return getPlotClasses().find((PlotClass) => PlotClass.componentType === type);
+}
+
+// Describe the metadata plots available from the filter menu.
 
 const filterPlotDefinitions = {
   Histogram: {
-    componentType: "MetaDataHistogram",
+    componentType: MetaDataHistogram.componentType,
     dataNeeded: [{ name: "property", type: "continuous" }],
     getTitle: ({ property }) => property,
   },
   "Bar chart": {
-    componentType: "MetaDataBarChart",
+    componentType: MetaDataBarChart.componentType,
     dataNeeded: [{ name: "property", type: "categorical" }],
     getTitle: ({ property }) => property,
   },
   "Scatter plot": {
-    componentType: "MetaDataScatter",
+    componentType: MetaDataScatter.componentType,
     dataNeeded: [
       { name: "xProperty", type: "continuous" },
       { name: "yProperty", type: "continuous" },
@@ -113294,7 +113349,7 @@ const filterPlotDefinitions = {
     getTitle: ({ yProperty }) => yProperty,
   },
   "Rank correlation": {
-    componentType: "MetaDataRankCorrBarChart",
+    componentType: MetaDataRankCorrBarChart.componentType,
     dataNeeded: [
       { name: "outputProperty", type: "continuous" },
       { name: "inputProperties", type: "continuous", array: true },
@@ -113303,8 +113358,15 @@ const filterPlotDefinitions = {
   },
 };
 
+Object.entries(filterPlotDefinitions).map(([name, definition]) => ({
+  name,
+  dataNeeded: definition.dataNeeded,
+}));
+
+// Create a box from the plot and fields chosen in the filter menu.
+
 function getFilterPlotDefinition(plotType) {
-  return filterPlotDefinitions[plotType] || null;
+  return Object.hasOwn(filterPlotDefinitions, plotType) ? filterPlotDefinitions[plotType] : null;
 }
 
 function getFilterPlotTypes() {
@@ -113313,11 +113375,13 @@ function getFilterPlotTypes() {
 
 function createFilterPlotBox({ BoxClass, plotType, filterId, dataProperties }) {
   const definition = getFilterPlotDefinition(plotType);
-  if (!definition) return null;
+  if (!definition) {
+    return null;
+  }
 
-  const componentClass = getComponentFromType(definition.componentType);
+  const PlotClass = getComponentFromType(definition.componentType);
   const title = definition.getTitle(dataProperties);
-  const component = new componentClass({
+  const component = new PlotClass({
     data: { filterId, ...dataProperties },
     layout: { title, icons: ["remove"] },
   });
@@ -113480,11 +113544,11 @@ function createItemBox(ctrl, itemId, highlightFilterId) {
 // Coordinate the child plots and shared camera inside a scrollable box.
 
 class PlotGroup extends Plot {
+  static componentType = "PlotGroup";
 
   constructor(options = {}) {
     super(options);
     this.ctrl = options.ctrl || null;
-    this.componentType = options.componentType || "PlotGroup";
   }
 
   createPlotArea() {
@@ -113550,9 +113614,45 @@ class PlotGroup extends Plot {
 }
 
 // Coalesce redraws and deferred work on the board's animation frame.
-//
-// Scheduler runs the latest job for each key. Plots cancel individual jobs.
-// Removing the board stops the loop and discards all outstanding work.
+
+function runFrameTask(description, callback) {
+  const report = (error) => console.error(description, error);
+  try {
+    // Dispatch stays synchronous even when a callback starts asynchronous work.
+    const result = callback();
+    if (result?.then) {
+      Promise.resolve(result).catch(report);
+    }
+  } catch (error) {
+    report(error);
+  }
+}
+
+class WebGLRenderEvent extends Observable {
+  get state() {
+    return super.state;
+  }
+
+  set state(value) {
+    this._state = value;
+    const pulse = this.flag && value;
+    const args = pulse ? [] : [value];
+
+    // The board's first listener sorts this array in place for the current draw.
+    // Unsubscribing during a draw replaces the array and can remove a later plot.
+    const observers = this.observers;
+    observers.forEach((entry) => {
+      if (observers !== this.observers && !this.observers.includes(entry)) {
+        return;
+      }
+      const source = entry.data?.boxId ?? `observer ${entry.id}`;
+      runFrameTask(`WebGL render failed for ${source}`, () => entry.observer(...args));
+    });
+    if (pulse) {
+      this._state = false;
+    }
+  }
+}
 
 class Scheduler {
   constructor(renderEvent) {
@@ -113597,22 +113697,30 @@ class Scheduler {
     if (this.stopped) {
       return;
     }
-    if (this.dirty && this.renderEvent) {
-      this.dirty = false;
-      this.renderEvent.state = { redraw: true };
-    }
 
-    // A job can remove a plot or the entire board during this frame.
-    if (this.jobs.size) {
-      for (const [key, job] of [...this.jobs]) {
-        if (this.jobs.get(key) === job) {
-          this.jobs.delete(key);
-          job();
-        }
+    try {
+      if (this.dirty && this.renderEvent) {
+        this.dirty = false;
+        runFrameTask("Board render failed", () => {
+          this.renderEvent.state = { redraw: true };
+        });
       }
-    }
-    if (!this.stopped) {
-      this._frame = requestAnimationFrame(this._loop);
+
+      if (!this.jobs.size) {
+        return;
+      }
+      // A job can remove a plot or the entire board during this frame.
+      for (const [key, job] of [...this.jobs]) {
+        if (this.jobs.get(key) !== job) {
+          continue;
+        }
+        this.jobs.delete(key);
+        runFrameTask(`Scheduled job failed for ${String(key)}`, job);
+      }
+    } finally {
+      if (!this.stopped) {
+        this._frame = requestAnimationFrame(this._loop);
+      }
     }
   }
 }
@@ -114011,7 +114119,7 @@ class PlotInteractionController {
 class Board extends Board$1 {
     constructor(options) {
         if (!options) { options={}; }        super(options);
-        const requestWebGLRender = new Observable({flag:true, state:false});
+        const requestWebGLRender = new WebGLRenderEvent({ flag: true, state: false });
         requestWebGLRender.subscribe(this.webGLRenderOrderUpdate.bind(this));
         const requestSetTrafficLightColor = new Observable({flag:false, state:"green"});
         requestSetTrafficLightColor.subscribe( this.setTrafficLightColor.bind(this) );
@@ -114183,11 +114291,25 @@ class Board extends Board$1 {
     }
 
     webGLRenderOrderUpdate() {
-        const board = select$1(`#${this.id}`);
-        const allBoxIdsInDOMOrder = board.selectAll(".board-box").nodes().map( node => node.id );
-        let observers = this.sharedState.events.webgl.render.observers.slice(1);
-        if (observers.length == 0) {return;}        const sortedObservers = allBoxIdsInDOMOrder.map( id => observers.find( observer => observer.data.boxId == id ) ).filter(Boolean);
-        this.sharedState.events.webgl.render.observers.splice(1, sortedObservers.length, ...sortedObservers);
+        const board = globalThis.document?.getElementById(this.id);
+        if (!board) {
+            return;
+        }
+        const order = new Map();
+        board.querySelectorAll(".board-box").forEach((box, index) => order.set(box.id, index));
+
+        // Sort only mounted plots. Other listeners keep their original slots,
+        // and multiple observers for one box keep their subscription order.
+        const { observers } = this.sharedState.events.webgl.render;
+        const mounted = (entry) => order.has(entry.data?.boxId);
+        const plots = observers.filter(mounted);
+        plots.sort((a, b) => order.get(a.data.boxId) - order.get(b.data.boxId));
+        let next = 0;
+        observers.forEach((entry, index) => {
+            if (mounted(entry)) {
+                observers[index] = plots[next++];
+            }
+        });
     }
 
     customOnUpdateEnd() {

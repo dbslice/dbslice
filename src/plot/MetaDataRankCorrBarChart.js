@@ -3,17 +3,18 @@ import * as ss from "simple-statistics";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 class MetaDataRankCorrBarChart extends SvgPlotBase {
+  static componentType = "MetaDataRankCorrBarChart";
+
   constructor(options = {}) {
     options.layout = options.layout || {};
     options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
     super(options);
-    this.componentType = options.componentType || "MetaDataRankCorrBarChart";
     this.dimId = null;
   }
 
   initBindings() {
     super.initBindings();
-    this.bindFilter({ filterId: this.data?.filterId });
+    this.bindFilterFromData();
   }
 
   updateContent() {

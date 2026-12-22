@@ -56,10 +56,19 @@ the new host element's ID before calling `addBoardFromJson`.
 ### Plot lifecycle
 
 All plot families inherit `make()` and `update()` from `Plot`. Mounting creates the
-plot area and runs `initBindings()` once. Each update resolves any requested data,
-sizes the plot area and awaits `updateContent()`. A concrete plot implements that
+plot area and runs `initBindings()` synchronously. The first update runs once after
+the box finishes layout. A standalone caller can use `await plot.make()` to wait
+for it.
+
+Each update resolves any requested data, sizes the plot area and awaits
+`updateContent()`. A concrete plot implements that
 hook for its normal, resized and empty states. Existing custom plots should rename
 `doUpdate()` or `updateSceneFromData()` to `updateContent()`.
+
+For a new plot, declare a stable name such as `static componentType = "ProfilePlot"`
+on the class and add the class to `getPlotClasses()` in
+[`getComponentFromType.js`](src/plot/getComponentFromType.js). Saving and
+reopening use that name. A plot without a type raises an error on export.
 
 Use `requestUpdate()` to coalesce changes into one animation frame. Use
 `requestDataUpdate()` when the next update needs fresh data. Call
@@ -73,6 +82,7 @@ current source and replaces its previous listeners. Removing a plot releases the
 
 | Helper | Behaviour |
 | --- | --- |
+| `bindFilterFromData()` | Call in `initBindings()` to follow `data.filterId`. The plot keeps a manual selection until the input ID changes. |
 | `bindFilter({ filterId })` | Returns the filter and schedules updates when membership changes. Also binds its highlights by default. |
 | `bindHighlight({ filterId })` | Returns the highlighted IDs. Calls `highlightItems(ids)` when enabled. A plot can follow a separate filter for highlights. |
 | `bindDimensions({ names, role, initialValues, onChange })` | Returns a map of current values. The optional defaults map fills missing values. The callback receives the name and dimension state. A role such as `"cuts"` keeps these subscriptions separate from the URL. |
@@ -86,7 +96,10 @@ dataset, labels and colour values together as membership changes.
 
 Update the scene in `updateContent()`. `WebGLPlotBase` schedules a redraw on success
 and draws in `renderScene()` during the board's render pass. Call `requestRender()`
-for late tile arrivals. The default camera is perspective. A planar plot can return
+for late tile arrivals. If a render observer or scheduled job fails, the board
+reports the error in the console and continues with the remaining callbacks.
+
+The default camera is perspective. A planar plot can return
 `super.getCameraSpec("ortho")` from `getCameraSpec()`. Use `configureControls(controls)`
 to customise OrbitControls and `onControlsChange()` to update axes or select tiles.
 

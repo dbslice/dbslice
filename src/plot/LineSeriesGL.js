@@ -25,13 +25,14 @@ function lineRange(configured, min, max) {
 }
 
 class LineSeriesGL extends WebGLPlotBase {
+  static componentType = "LineSeriesGL";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 53 };
     options.layout.highlightItems ??= true;
     options.layout.lineWidth ??= 2.5;
     super(options);
-    this.componentType = options.componentType || "LineSeriesGL";
     this.lineUuids = [];
     this.cuts = [];
     this.cutLineMeshes = new Map();

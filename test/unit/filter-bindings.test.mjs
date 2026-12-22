@@ -1,0 +1,89 @@
+// Exercise metadata bindings through the plot lifecycle without drawing SVG.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Filter } from "../../src/core/model/Filter.js";
+import { filterPlotDefinitions } from "../../src/plot/filterPlots.js";
+import { getComponentFromType } from "../../src/plot/getComponentFromType.js";
+
+function makeFilter(id) {
+  const filter = new Filter({ data: [] });
+  filter.id = id;
+  return filter;
+}
+
+function makePlot(type, filters, inputs) {
+  const PlotClass = getComponentFromType(type);
+  const plot = new PlotClass(inputs);
+  plot.sharedStateByAncestorId = { context: { state: { filters } } };
+  plot.createPlotArea = () => {};
+  plot.updateHeader = () => {};
+  plot.updatePlotAreaSize = () => {};
+  plot.setLasts = () => {};
+  plot.updateContent = () => {};
+  return plot;
+}
+
+test("each metadata plot follows replaced and cleared inline input IDs", async () => {
+  const filters = [makeFilter("first"), makeFilter("second")];
+  for (const { componentType: type } of Object.values(filterPlotDefinitions)) {
+    const plot = makePlot(type, filters, { data: { filterId: "first" } });
+    const ready = plot.make();
+    assert.equal(plot.filter, filters[0], type);
+    await ready;
+    plot.data = { filterId: "second" };
+    await plot.update();
+    assert.equal(plot.filter, filters[1], type);
+    assert.equal(plot.fetchError, null, type);
+    plot.data = {};
+    await plot.update();
+    assert.equal(plot.filter, null, type);
+    assert.equal(plot.subscriptions.length, 0, type);
+    plot.remove();
+  }
+});
+
+test("only a changed input filter replaces a manual selection during an update", async (t) => {
+  const filters = ["first", "manual", "next"].map(makeFilter);
+  const [first, manual, next] = filters;
+  const plot = makePlot("MetaDataHistogram", filters, {
+    data: { filterId: first.id },
+    fetchData: { url: "/metadata.json" },
+  });
+  const redraw = t.mock.method(plot, "requestUpdate", () => {});
+  const listeners = (filter) => [
+    filter.itemIdsInFilter.observers.length,
+    filter.highlightItemIds.observers.length,
+  ];
+
+  // A response can supply just the property and keep the inline filter.
+  let input = { property: "x" };
+  t.mock.method(globalThis, "fetch", async () => Response.json(input));
+  await plot.make();
+  assert.equal(plot.filter, first);
+  assert.equal(redraw.mock.callCount(), 0);
+
+  plot.bindFilter({ filterId: manual.id });
+  assert.equal(redraw.mock.callCount(), 1);
+  input = { property: "y", filterId: first.id };
+  plot.fetchDataNow = true;
+  await plot.update();
+  await plot.update();
+  assert.equal(plot.filter, manual);
+  assert.deepEqual(listeners(first), [0, 0]);
+  assert.deepEqual(listeners(manual), [1, 1]);
+
+  input.filterId = next.id;
+  plot.fetchDataNow = true;
+  await plot.update();
+  assert.equal(plot.filter, next);
+  assert.deepEqual(listeners(manual), [0, 0]);
+  assert.deepEqual(listeners(next), [1, 1]);
+
+  input.filterId = null;
+  plot.fetchDataNow = true;
+  await plot.update();
+  assert.equal(plot.filter, null);
+  assert.deepEqual(listeners(next), [0, 0]);
+  assert.equal(redraw.mock.callCount(), 1);
+  plot.remove();
+});

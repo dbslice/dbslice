@@ -6,13 +6,14 @@ import * as d3 from "d3v7";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 class MetaDataHistogram extends SvgPlotBase {
+  static componentType = "MetaDataHistogram";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 53 };
     options.layout.highlightItems ??= true;
     options.layout.xTickNumber ??= 5;
     super(options);
-    this.componentType = options.componentType || "MetaDataHistogram";
     this.dimId = null;
     this.dimension = null;
     this.brushing = false;
@@ -21,7 +22,7 @@ class MetaDataHistogram extends SvgPlotBase {
 
   initBindings() {
     super.initBindings();
-    this.bindFilter({ filterId: this.data?.filterId });
+    this.bindFilterFromData();
   }
 
   updateContent() {

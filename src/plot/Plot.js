@@ -35,14 +35,17 @@ class Plot extends Component {
     this._request = null;
     this.lastData = null;
 
-    this.componentType = null;
+    this.componentType = options.componentType || this.constructor.componentType || options.type;
     this.icons = [];
     this.filter = null;
+    // Only plots that call bindFilterFromData() follow a declared filter ID.
+    this._dataFilterId = undefined;
     this.highlightFilter = null;
     this._onHighlight = null;
     this.derivedDataStore = null;
     this.subscriptions = [];
     this._pendingFrame = null;
+    this._initialUpdate = null;
     this._mounted = false;
     this._updateId = 0;
     this.removed = false;
@@ -153,6 +156,9 @@ class Plot extends Component {
   }
 
   toJson() {
+    if (typeof this.componentType !== "string" || !this.componentType.trim()) {
+      throw new TypeError("Cannot save a plot without a componentType.");
+    }
     const description = {
       type: this.componentType,
       layout: this.layout,
@@ -185,8 +191,11 @@ class Plot extends Component {
 
   // ---- Lifecycle ----
   make() {
-    if (this._mounted || this.removed) {
+    if (this.removed) {
       return;
+    }
+    if (this._mounted) {
+      return this._initialUpdate;
     }
     this._mounted = true;
     this.updateHeader();
@@ -194,10 +203,20 @@ class Plot extends Component {
     this.setLasts();
     this.captureBoxSharedState();
     this.initBindings();
-    return this.update();
+
+    // Board-box calls update() after make() and may lay out a new child again.
+    // Use the final geometry from this turn, even when mounted without a box.
+    this._initialUpdate = Promise.resolve().then(() => {
+      this._initialUpdate = null;
+      return this.update();
+    });
+    return this._initialUpdate;
   }
 
   async update() {
+    if (this._initialUpdate) {
+      return this._initialUpdate;
+    }
     if (this.removed || (this.fetchingData && !this.fetchDataNow)) {
       return;
     }
@@ -215,6 +234,9 @@ class Plot extends Component {
     this.updateHeader();
     this.updatePlotAreaSize();
     try {
+      if (this._dataFilterId !== undefined) {
+        this.bindFilterFromData();
+      }
       await this.updateContent();
     } catch (error) {
       if (!this.removed && updateId === this._updateId) {
@@ -241,7 +263,7 @@ class Plot extends Component {
   }
 
   requestUpdate() {
-    if (this.removed || this._pendingFrame !== null) {
+    if (this.removed || this._initialUpdate || this._pendingFrame !== null) {
       return;
     }
     this._pendingFrame = requestAnimationFrame(async () => {
@@ -276,7 +298,23 @@ class Plot extends Component {
     return this.contextState?.filters?.find((entry) => entry.id === filterId) ?? null;
   }
 
-  bindFilter({ filterId, onChange = this.requestUpdate, highlightFilterId = filterId }) {
+  /** Follow the input filter from mount. Manual selections last until the declared ID changes. */
+  bindFilterFromData() {
+    // An omitted ID keeps the inline default. An explicit null clears the filter.
+    const defaultId = this.declaredData?.filterId ?? null;
+    const { filterId = defaultId } = this.data ?? {};
+    if (filterId !== this._dataFilterId) {
+      this.bindFilter({ filterId, scheduleUpdate: false });
+      this._dataFilterId = filterId;
+    }
+  }
+
+  bindFilter({
+    filterId,
+    onChange = this.requestUpdate,
+    highlightFilterId = filterId,
+    scheduleUpdate = true,
+  }) {
     if (this.removed) {
       return null;
     }
@@ -285,7 +323,7 @@ class Plot extends Component {
     this.filter = this.getFilterById(filterId);
     this.subscribe(this.filter?.itemIdsInFilter, onChange, "filter");
     this.bindHighlight({ filterId: highlightFilterId });
-    if (previous !== this.filter && this._updateId > 0) {
+    if (scheduleUpdate && previous !== this.filter && this._updateId > 0) {
       this.requestUpdate();
     }
     return this.filter;

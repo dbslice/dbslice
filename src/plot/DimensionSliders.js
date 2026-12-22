@@ -6,11 +6,12 @@
 import { Plot } from "./Plot.js";
 
 class DimensionSliders extends Plot {
+  static componentType = "DimensionSliders";
+
   constructor(options = {}) {
     options.layout ??= {};
     options.layout.margin ??= { top: 5, right: 5, bottom: 5, left: 5 };
     super(options);
-    this.componentType = "DimensionSliders";
     this.sliders = [];
   }
 

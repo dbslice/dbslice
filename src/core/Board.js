@@ -6,14 +6,14 @@ import { Board as bbBoard, Observable } from 'board-box';
 import * as d3 from 'd3v7';
 import { icon } from '@fortawesome/fontawesome-svg-core';
 import { faDownload  } from '@fortawesome/free-solid-svg-icons';
-import { Scheduler } from './services/Scheduler.js';
+import { Scheduler, WebGLRenderEvent } from './services/Scheduler.js';
 import { PlotInteractionController } from './ui/PlotInteractionController.js';
 
 class Board extends bbBoard {
     constructor(options) {
         if (!options) { options={} };
         super(options);
-        const requestWebGLRender = new Observable({flag:true, state:false});
+        const requestWebGLRender = new WebGLRenderEvent({ flag: true, state: false });
         requestWebGLRender.subscribe(this.webGLRenderOrderUpdate.bind(this));
         const requestSetTrafficLightColor = new Observable({flag:false, state:"green"});
         requestSetTrafficLightColor.subscribe( this.setTrafficLightColor.bind(this) );
@@ -185,12 +185,25 @@ class Board extends bbBoard {
     }
 
     webGLRenderOrderUpdate() {
-        const board = d3.select(`#${this.id}`);
-        const allBoxIdsInDOMOrder = board.selectAll(".board-box").nodes().map( node => node.id );
-        let observers = this.sharedState.events.webgl.render.observers.slice(1);
-        if (observers.length == 0) {return;};
-        const sortedObservers = allBoxIdsInDOMOrder.map( id => observers.find( observer => observer.data.boxId == id ) ).filter(Boolean);
-        this.sharedState.events.webgl.render.observers.splice(1, sortedObservers.length, ...sortedObservers);
+        const board = globalThis.document?.getElementById(this.id);
+        if (!board) {
+            return;
+        }
+        const order = new Map();
+        board.querySelectorAll(".board-box").forEach((box, index) => order.set(box.id, index));
+
+        // Sort only mounted plots. Other listeners keep their original slots,
+        // and multiple observers for one box keep their subscription order.
+        const { observers } = this.sharedState.events.webgl.render;
+        const mounted = (entry) => order.has(entry.data?.boxId);
+        const plots = observers.filter(mounted);
+        plots.sort((a, b) => order.get(a.data.boxId) - order.get(b.data.boxId));
+        let next = 0;
+        observers.forEach((entry, index) => {
+            if (mounted(entry)) {
+                observers[index] = plots[next++];
+            }
+        });
     }
 
     customOnUpdateEnd() {

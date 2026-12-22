@@ -7,11 +7,11 @@ import { Plot } from './Plot.js';
 import { createItemBox } from "../core/composition/createItemBox.js";
 
 class PlotGroup extends Plot {
+  static componentType = "PlotGroup";
 
   constructor(options = {}) {
     super(options);
     this.ctrl = options.ctrl || null;
-    this.componentType = options.componentType || "PlotGroup";
   }
 
   createPlotArea() {

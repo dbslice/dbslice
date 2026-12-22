@@ -7,20 +7,51 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createBoxFromJson } from "../../src/core/composition/createBoxFromJson.js";
+import {
+  createFilterPlotBox,
+  getFilterPlotTypes,
+} from "../../src/core/composition/filterPlotRegistry.js";
+import { Box } from "../../src/core/Box.js";
+import { getPlotClasses } from "../../src/plot/getComponentFromType.js";
+import { SvgPlotBase } from "../../src/plot/SvgPlotBase.js";
 
 test("every registered plot type can reopen its declaration without mounting", () => {
-  const types = [
-    "PlotGroup", "DimensionSliders", "LineSeries", "LineSeriesGL", "GLTFViewer",
-    "TriMesh3D", "ExtractTilesViewer", "MetaDataHistogram", "MetaDataScatter",
-    "MetaDataBarChart", "MetaDataRankCorrBarChart",
-  ];
-  for (const type of types) {
+  for (const PlotClass of getPlotClasses()) {
+    const type = PlotClass.componentType;
+    assert.ok(type, PlotClass.name);
+    assert.equal(new PlotClass().toJson().type, type);
     const box = createBoxFromJson({ component: { type, layout: { title: type } } });
     const saved = JSON.parse(JSON.stringify(box.toJson()));
     const restored = createBoxFromJson(saved);
+    assert.equal(restored.component.constructor, PlotClass);
     assert.equal(restored.component.componentType, type);
     assert.deepEqual(JSON.parse(JSON.stringify(restored.toJson())), saved);
   }
+});
+
+test("plots added from the filter menu reopen as the same class", () => {
+  for (const plotType of getFilterPlotTypes()) {
+    const box = createFilterPlotBox({
+      BoxClass: Box,
+      plotType,
+      filterId: "filter-0",
+      dataProperties: { property: "x", yProperty: "y", outputProperty: "y" },
+    });
+    const restored = createBoxFromJson(box.toJson());
+    assert.equal(restored.component.constructor, box.component.constructor);
+  }
+});
+
+test("a new plot saves its declared type and refuses to write a missing type", () => {
+  class Profile extends SvgPlotBase {
+    static componentType = "ProfilePlot";
+  }
+  class CustomPlot extends SvgPlotBase {}
+
+  assert.equal(new Profile().toJson().type, "ProfilePlot");
+  assert.equal(new CustomPlot({ type: "Custom" }).toJson().type, "Custom");
+  assert.equal(new CustomPlot({ componentType: "Legacy" }).toJson().type, "Legacy");
+  assert.throws(() => new CustomPlot().toJson(), /componentType/);
 });
 
 test("a rebound derived source saves its name without the rows or observers", () => {

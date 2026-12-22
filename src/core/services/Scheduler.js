@@ -1,7 +1,48 @@
 // Coalesce redraws and deferred work on the board's animation frame.
 //
-// Scheduler runs the latest job for each key. Plots cancel individual jobs.
-// Removing the board stops the loop and discards all outstanding work.
+// Scheduler runs the latest job for each key. WebGLRenderEvent isolates the
+// plots sharing a render pass, including draws requested directly by a board.
+
+import { Observable } from "board-box";
+
+function runFrameTask(description, callback) {
+  const report = (error) => console.error(description, error);
+  try {
+    // Dispatch stays synchronous even when a callback starts asynchronous work.
+    const result = callback();
+    if (result?.then) {
+      Promise.resolve(result).catch(report);
+    }
+  } catch (error) {
+    report(error);
+  }
+}
+
+export class WebGLRenderEvent extends Observable {
+  get state() {
+    return super.state;
+  }
+
+  set state(value) {
+    this._state = value;
+    const pulse = this.flag && value;
+    const args = pulse ? [] : [value];
+
+    // The board's first listener sorts this array in place for the current draw.
+    // Unsubscribing during a draw replaces the array and can remove a later plot.
+    const observers = this.observers;
+    observers.forEach((entry) => {
+      if (observers !== this.observers && !this.observers.includes(entry)) {
+        return;
+      }
+      const source = entry.data?.boxId ?? `observer ${entry.id}`;
+      runFrameTask(`WebGL render failed for ${source}`, () => entry.observer(...args));
+    });
+    if (pulse) {
+      this._state = false;
+    }
+  }
+}
 
 export class Scheduler {
   constructor(renderEvent) {
@@ -46,22 +87,30 @@ export class Scheduler {
     if (this.stopped) {
       return;
     }
-    if (this.dirty && this.renderEvent) {
-      this.dirty = false;
-      this.renderEvent.state = { redraw: true };
-    }
 
-    // A job can remove a plot or the entire board during this frame.
-    if (this.jobs.size) {
-      for (const [key, job] of [...this.jobs]) {
-        if (this.jobs.get(key) === job) {
-          this.jobs.delete(key);
-          job();
-        }
+    try {
+      if (this.dirty && this.renderEvent) {
+        this.dirty = false;
+        runFrameTask("Board render failed", () => {
+          this.renderEvent.state = { redraw: true };
+        });
       }
-    }
-    if (!this.stopped) {
-      this._frame = requestAnimationFrame(this._loop);
+
+      if (!this.jobs.size) {
+        return;
+      }
+      // A job can remove a plot or the entire board during this frame.
+      for (const [key, job] of [...this.jobs]) {
+        if (this.jobs.get(key) !== job) {
+          continue;
+        }
+        this.jobs.delete(key);
+        runFrameTask(`Scheduled job failed for ${String(key)}`, job);
+      }
+    } finally {
+      if (!this.stopped) {
+        this._frame = requestAnimationFrame(this._loop);
+      }
     }
   }
 }

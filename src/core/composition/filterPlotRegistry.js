@@ -1,37 +1,12 @@
-import { getComponentFromType } from "../../plot/getComponentFromType.js";
+// Create a box from the plot and fields chosen in the filter menu.
+//
+// createFilterPlotBox resolves the same component type as a saved board.
 
-const filterPlotDefinitions = {
-  Histogram: {
-    componentType: "MetaDataHistogram",
-    dataNeeded: [{ name: "property", type: "continuous" }],
-    getTitle: ({ property }) => property,
-  },
-  "Bar chart": {
-    componentType: "MetaDataBarChart",
-    dataNeeded: [{ name: "property", type: "categorical" }],
-    getTitle: ({ property }) => property,
-  },
-  "Scatter plot": {
-    componentType: "MetaDataScatter",
-    dataNeeded: [
-      { name: "xProperty", type: "continuous" },
-      { name: "yProperty", type: "continuous" },
-      { name: "cProperty", type: "categorical" },
-    ],
-    getTitle: ({ yProperty }) => yProperty,
-  },
-  "Rank correlation": {
-    componentType: "MetaDataRankCorrBarChart",
-    dataNeeded: [
-      { name: "outputProperty", type: "continuous" },
-      { name: "inputProperties", type: "continuous", array: true },
-    ],
-    getTitle: ({ outputProperty }) => `Correlation for ${outputProperty}`,
-  },
-};
+import { getComponentFromType } from "../../plot/getComponentFromType.js";
+import { filterPlotDefinitions } from "../../plot/filterPlots.js";
 
 function getFilterPlotDefinition(plotType) {
-  return filterPlotDefinitions[plotType] || null;
+  return Object.hasOwn(filterPlotDefinitions, plotType) ? filterPlotDefinitions[plotType] : null;
 }
 
 function getFilterPlotTypes() {
@@ -40,11 +15,13 @@ function getFilterPlotTypes() {
 
 function createFilterPlotBox({ BoxClass, plotType, filterId, dataProperties }) {
   const definition = getFilterPlotDefinition(plotType);
-  if (!definition) return null;
+  if (!definition) {
+    return null;
+  }
 
-  const componentClass = getComponentFromType(definition.componentType);
+  const PlotClass = getComponentFromType(definition.componentType);
   const title = definition.getTitle(dataProperties);
-  const component = new componentClass({
+  const component = new PlotClass({
     data: { filterId, ...dataProperties },
     layout: { title, icons: ["remove"] },
   });

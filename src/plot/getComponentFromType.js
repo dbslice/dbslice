@@ -1,33 +1,39 @@
-import { PlotGroup } from './PlotGroup.js';
-import { TriMesh3D } from './TriMesh3D.js';
-import { GLTFViewer } from './GLTFViewer.js';
-import { LineSeries } from './LineSeries.js';
-import { LineSeriesGL } from './LineSeriesGL.js';
-import { DimensionSliders } from './DimensionSliders.js';
-import { MetaDataBarChart } from './MetaDataBarChart.js';
-import { MetaDataRankCorrBarChart } from './MetaDataRankCorrBarChart.js';
-import { MetaDataScatter } from './MetaDataScatter.js';
-import { MetaDataHistogram } from './MetaDataHistogram.js';
-import { ExtractTilesViewer } from './ExtractTilesViewer.js';
+// Look up plot classes by the stable type each class declares for saved boards.
+//
+// getPlotClasses reads the class references on demand because PlotGroup uses
+// this registry for its own children. getComponentFromType resolves a saved type.
 
-function getComponentFromType(type) {
+import { PlotGroup } from "./PlotGroup.js";
+import { TriMesh3D } from "./TriMesh3D.js";
+import { GLTFViewer } from "./GLTFViewer.js";
+import { LineSeries } from "./LineSeries.js";
+import { LineSeriesGL } from "./LineSeriesGL.js";
+import { DimensionSliders } from "./DimensionSliders.js";
+import { MetaDataBarChart } from "./MetaDataBarChart.js";
+import { MetaDataRankCorrBarChart } from "./MetaDataRankCorrBarChart.js";
+import { MetaDataScatter } from "./MetaDataScatter.js";
+import { MetaDataHistogram } from "./MetaDataHistogram.js";
+import { ExtractTilesViewer } from "./ExtractTilesViewer.js";
 
-    const lookup = {
-        'PlotGroup'                : PlotGroup ,
-        'TriMesh3D'                : TriMesh3D ,
-        'GLTFViewer'               : GLTFViewer ,
-        'LineSeries'               : LineSeries ,
-        'LineSeriesGL'             : LineSeriesGL ,
-        'DimensionSliders'         : DimensionSliders ,
-        'MetaDataBarChart'         : MetaDataBarChart ,
-        'MetaDataRankCorrBarChart' : MetaDataRankCorrBarChart ,
-        'MetaDataScatter'          : MetaDataScatter ,
-        'MetaDataHistogram'        : MetaDataHistogram ,
-        'ExtractTilesViewer'       : ExtractTilesViewer 
-    };
-
-    return Object.hasOwn(lookup, type) ? lookup[type] : undefined;
-
+export function getPlotClasses() {
+  return [
+    PlotGroup,
+    TriMesh3D,
+    GLTFViewer,
+    LineSeries,
+    LineSeriesGL,
+    DimensionSliders,
+    MetaDataBarChart,
+    MetaDataRankCorrBarChart,
+    MetaDataScatter,
+    MetaDataHistogram,
+    ExtractTilesViewer,
+  ];
 }
 
-export { getComponentFromType };
+export function getComponentFromType(type) {
+  if (!type) {
+    return;
+  }
+  return getPlotClasses().find((PlotClass) => PlotClass.componentType === type);
+}
