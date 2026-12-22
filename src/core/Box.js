@@ -17,10 +17,14 @@ class Box extends bbBox {
         const requestRemovePlot = new Observable({flag: false, state: {}});
         requestRemovePlot.subscribe( this.removePlot.bind(this));
 
+        // board-box replaces its descriptor array on every mutation.
+        const owner = this;
         this.sharedState = {
             ...this.sharedState,
             state: {
-                boxes: []
+                get boxes() {
+                    return owner.sharedState.boxes;
+                }
             },
             services: {},
             events: {

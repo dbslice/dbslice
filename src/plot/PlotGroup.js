@@ -1,8 +1,6 @@
 import { Plot } from './Plot.js';
 import { Box } from '../core/Box.js';
-//import { TriMesh3D } from './TriMesh3D.js';
 import { getComponentFromType } from './getComponentFromType.js';
-import * as d3 from 'd3v7'
 
 class PlotGroup extends Plot {
 
@@ -51,20 +49,24 @@ class PlotGroup extends Plot {
     }
 
     refreshItemIds(data) {
-        if (data.brushing) return;
+        if (data.brushing || this.removed) {
+            return;
+        }
         const ctrl = this.ctrl;
         const fetchData = ctrl.fetchData;
-        let itemIds = fetchData.itemIds;
-        if (fetchData.getItemIdsFromFilter) {
-            itemIds = data.itemIds;
+        const requested = fetchData.getItemIdsFromFilter ? data.itemIds : fetchData.itemIds;
+        const needed = new Set(requested);
+        const boxesToRemove = [];
+        for (const box of this.boxState.boxes) {
+            if (!needed.delete(box.itemId)) {
+                boxesToRemove.push(box.boxId);
+            }
         }
-        const currentBoxes = this.boxState?.boxes || [];
-        const currentItemIds = currentBoxes.map( box => box.itemId );
-        const itemIdsToAdd = itemIds.filter( itemId => !currentItemIds.includes( itemId ) );
-        const itemIdsToRemove = currentItemIds.filter( itemId => !itemIds.includes( itemId ) );
-        const boxesToRemove = currentBoxes.filter( box => itemIdsToRemove.includes( box.itemId ) ).map( box => box.boxId );
+        if (!needed.size && !boxesToRemove.length) {
+            return;
+        }
         const boxesToAdd = [];
-        itemIdsToAdd.forEach( itemId => {
+        for (const itemId of needed) {
             const url = fetchData.urlTemplate.replace( "${itemId}", itemId );
             const plotFetchData = {...fetchData};
             delete plotFetchData.urlTemplate;
@@ -78,8 +80,8 @@ class PlotGroup extends Plot {
             const plot = new componentClass(plotOptions);
             const box = new Box({x:0, y:0, width:ctrl.layout.width, height:ctrl.layout.height, component: plot });
             boxesToAdd.push(box);
-        });
-        this.boxEvents?.boxes?.update && (this.boxEvents.boxes.update.state = {boxesToRemove, boxesToAdd});
+        }
+        this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
     }
 
     handleScroll() {

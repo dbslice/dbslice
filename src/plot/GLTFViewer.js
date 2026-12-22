@@ -83,6 +83,9 @@ class GLTFViewer extends WebGLPlotBase {
 
     if (url !== this._lastUrl) {
       await this.loadModel(url);
+      if (this.removed) {
+        return;
+      }
       this.frameModel();
       this._lastUrl = url;
     }
@@ -94,6 +97,10 @@ class GLTFViewer extends WebGLPlotBase {
   async loadModel(url) {
     this.clearModel();
     const gltf = await this.loader.loadAsync(url);
+    if (this.removed) {
+      this.disposeModel(gltf.scene);
+      return;
+    }
     this.modelRoot = gltf.scene;
     this.applySimpleShading(this.modelRoot);
     this.scene.add(this.modelRoot);
@@ -102,14 +109,18 @@ class GLTFViewer extends WebGLPlotBase {
   clearModel() {
     if (!this.modelRoot) return;
     this.scene.remove(this.modelRoot);
-    this.modelRoot.traverse(obj => {
+    this.disposeModel(this.modelRoot);
+    this.modelRoot = null;
+  }
+
+  disposeModel(root) {
+    root.traverse(obj => {
       if (obj.isMesh) {
         obj.geometry?.dispose?.();
         if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose?.());
         else obj.material?.dispose?.();
       }
     });
-    this.modelRoot = null;
   }
 
   frameModel() {

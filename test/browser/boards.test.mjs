@@ -130,3 +130,87 @@ test("a dimension slider publishes its value and a filter plot accepts spaces in
   await page.getByRole("button", { name: "Make plot" }).click();
   assert.equal(await page.locator(".keyLabel").textContent(), "Average f");
 });
+
+test("filtering reuses surviving models and removes their render subscriptions", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  const group = await page.evaluateHandle(() => {
+    return window.testBoard.boxes.find((box) => box.component.ctrl);
+  });
+
+  async function checkChildren(expected) {
+    await waitForModels(page, expected.length);
+    const state = await group.evaluate((box) => {
+      const models = box.boxes.map((child) => [child.component.itemId, child.id]);
+      const observers = box.component.boardEvents.webgl.render.observers;
+      return {
+        models: Object.fromEntries(models),
+        ids: box.component.boxState.boxes.map((child) => child.itemId).sort(),
+        elements: document.getElementById(box.id).querySelectorAll(".board-box").length,
+        renderIds: observers.filter((o) => o.data).map((o) => o.data.boxId).sort()
+      };
+    });
+    assert.deepEqual(state.ids, expected);
+    assert.equal(state.elements, expected.length);
+    assert.deepEqual(state.renderIds, Object.values(state.models).sort());
+    return state.models;
+  }
+
+  const all = ["item_00", "item_01", "item_02", "item_03"];
+  const original = await checkChildren(all);
+  const bar = page.locator("svg.plot-area").filter({ hasText: "Baseline" }).locator("rect").first();
+  await bar.click();
+  const retained = await checkChildren(["item_00", "item_02"]);
+  assert.equal(retained.item_00, original.item_00);
+  assert.equal(retained.item_02, original.item_02);
+
+  await bar.click();
+  await checkChildren(all);
+  await page.evaluate(() => {
+    const [filter] = window.testBoard.sharedStateByAncestorId.context.state.filters;
+    filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [10, 11], brushing: false };
+  });
+  await checkChildren([]);
+  await group.evaluate((box) => box.component.removePlot());
+  assert.equal(await page.locator(".plot-title", { hasText: "GLTF viewers" }).count(), 0);
+});
+
+test("a second board pans nested boxes once and tears down a complete subtree", async (t) => {
+  const page = await openBoard(t);
+  const result = await page.evaluate(() => {
+    const host = document.createElement("div");
+    host.id = "other";
+    document.body.append(host);
+    const board = window.testContext.addBoardFromJson({
+      position: { targetId: host.id, width: 400, height: 300 },
+      boxes: [{
+        position: { x: 10, y: 10, width: 300, height: 250 },
+        component: { type: "PlotGroup" },
+        boxes: [{
+          position: { x: 15, y: 10, width: 200, height: 100 },
+          component: {
+            type: "DimensionSliders",
+            data: { sliders: [{ dimensionName: "Cut position" }] }
+          },
+          boxes: []
+        }]
+      }]
+    });
+    board.make();
+    const [root, child] = board.getAllBoxes;
+    const [dimension] = window.testContext.sharedState.state.dimensions;
+    const before = dimension.observers.length;
+    const left = () => document.getElementById(child.id).getBoundingClientRect().left;
+    const start = left();
+    board.zoomed({ transform: { x: 50, y: 0, k: 1 } });
+    const movement = left() - start;
+    root.component.removePlot();
+    return {
+      boardId: child.boardId,
+      movement,
+      remaining: document.getElementById(board.id).querySelectorAll(".board-box").length,
+      released: before - dimension.observers.length
+    };
+  });
+  assert.deepEqual(result, { boardId: "board-1", movement: 50, remaining: 0, released: 1 });
+});

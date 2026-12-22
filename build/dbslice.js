@@ -65670,10 +65670,90 @@ function collideRectCenter(radius) {
   return force;
 }
 
+// Manage ownership and lifecycle for the children of both boards and boxes.
+//
+// attachBox binds a whole subtree to its parent. removeChild disposes it child-first.
+// applyBoxChanges mutates the tree before the owner lays out and renders the batch.
+
+function attachBox(parent, box, boardId) {
+  const id = parent.getNewBoxId;
+  const location = parent.locationForChildBoxes;
+  parent.parentIdForChildBoxes = location === undefined ? parent.id : `${parent.id}-${location}`;
+
+  box.id = id;
+  box.boxId = id;
+  box.parentId = parent.parentIdForChildBoxes;
+  box.parentBoxId = parent.id;
+  box.boardId = boardId;
+  box.untransformed = { x: box.x, y: box.y, width: box.width, height: box.height };
+  box.sharedStateByAncestorId = {
+    ...parent.sharedStateByAncestorId,
+    [parent.id]: parent.sharedState
+  };
+  box.ancestorIds = [...(parent.ancestorIds ?? []), parent.id];
+
+  const component = box.component;
+  if (component) {
+    component.sharedState = box.sharedState;
+    component.sharedStateByAncestorId = box.sharedStateByAncestorId;
+    component.ancestorIds = box.ancestorIds;
+    component.id = box.componentId;
+    component.boxId = id;
+    component.boardId = boardId;
+  }
+
+  // A group may have been assembled before its board or final ID was known.
+  if (box.boxes.length) {
+    const previousIds = new Map(box.boxes.map(child => [child.id, child]));
+    box.maxBox = 0;
+    for (const child of box.boxes) {
+      attachBox(box, child, boardId);
+    }
+    box.boxInsertOrder = box.boxInsertOrder.map(oldId => previousIds.get(oldId).id);
+    box.updateSharedBoxes();
+  }
+}
+
+function disposeBox(box) {
+  box.simulation?.stop();
+  for (const child of box.boxes) {
+    disposeBox(child);
+  }
+  box.boxes = [];
+  box.boxInsertOrder = [];
+  box.sharedState.boxes = [];
+  box.component?.remove?.();
+  globalThis.document?.getElementById(box.id)?.remove();
+}
+
+function removeChild(parent, id) {
+  const index = parent.boxes.findIndex(box => box.id === id);
+  if (index === -1) {
+    return;
+  }
+  const [box] = parent.boxes.splice(index, 1);
+  disposeBox(box);
+}
+
+function applyBoxChanges(parent, { boxesToRemove = [], boxesToAdd = [] }) {
+  for (const id of boxesToRemove) {
+    parent.removeBox(id);
+  }
+  for (const box of boxesToAdd) {
+    parent.addBox(box);
+  }
+}
+
+// Lay out components and nested boxes within their parent.
+//
+// Box owns its children's layout, component geometry and mouse interactions.
+// The D3 callbacks at the end mount and update boxes during a board data join.
+
+
 class Box$1 {
-    constructor(options) {
+    constructor(options = {}) {
         this.className = options.className || "";
-        this.sharedState = {};
+        this.sharedState = { boxes: [] };
         this.boxes = [];
         this.maxBox = 0;
         this.id = options.id || "cont-0";
@@ -65696,7 +65776,7 @@ class Box$1 {
         this.gridHeight = options.gridHeight;
         this.fixed = options.fixed || false;
         this.sharedState.gridXMax = options.gridXMax || 12;
-        this.allowChildrenResizeOnBoardZoom = options.allowChildrenResizeOnBoardZoom || true;
+        this.allowChildrenResizeOnBoardZoom = options.allowChildrenResizeOnBoardZoom ?? true;
         this.autoLayout = options.autoLayout || false;
         this.autoNoOverlap = options.autoNoOverlap || false;
         this.boxInsertOrder = [];
@@ -65719,84 +65799,50 @@ class Box$1 {
     }
 
     addBox(box) {
-        const id = this.getNewBoxId;
-        box.id = id;
-        box.boxId = id;
-        if (this.locationForChildBoxes !== undefined) {
-            this.parentIdForChildBoxes = `${this.boxId}-${this.locationForChildBoxes}`;
-        } else {
-            this.parentIdForChildBoxes = this.boxId;
-        }
-        box.parentId = this.parentIdForChildBoxes;
-        box.parentBoxId = this.boxId;
-        box.untransformed = {x:box.x, y:box.y, width:box.width, height:box.height};
-        box.sharedStateByAncestorId = {...this.sharedStateByAncestorId};
-        box.sharedStateByAncestorId[this.id] = this.sharedState;
-        box.ancestorIds = [...this.ancestorIds];
-        box.ancestorIds.push(this.boxId);
-        const component = box.component;
-        if (component !== undefined) {
-            component.sharedState = box.sharedState;
-            component.sharedStateByAncestorId = box.sharedStateByAncestorId;
-            component.ancestorIds = box.ancestorIds;
-            component.id = box.componentId;
-            component.boxId = box.boxId;
-            component.boardId = this.boardId;
-        }
+        attachBox(this, box, this.boardId);
         this.boxes.push(box);
         this.boxInsertOrder.push(box.id);
-        const boxesSharedStateKeys = this.boxesSharedStateKeys;
-        const boxesSharedState = this.boxes.map(box => {
-            const boxStateToShare = {};
-            boxesSharedStateKeys.forEach( key => {
-                if ( component !== undefined) {
-                    boxStateToShare[key] = box.component[key];
-                } else {
-                    boxStateToShare[key] = box[key];
-                }
-            });
-            return boxStateToShare;
-        });
-        this.sharedState.boxes = boxesSharedState;
+        this.updateSharedBoxes();
         if (this.autoNoOverlap) {
             this.createForceSimulation();
         }
-        return id;
+        return box.id;
+    }
+
+    updateSharedBoxes() {
+        this.sharedState.boxes = this.boxes.map(box => {
+            const source = box.component ?? box;
+            const entry = {};
+            for (const key of this.boxesSharedStateKeys) {
+                entry[key] = source[key];
+            }
+            return entry;
+        });
     }
 
     removeBox(id) {
-        const box = this.boxes.find( box => box.id == id );
-        if ( box.component ) {
-            box.component.remove();
-        }
-        this.boxes = this.boxes.filter( box => box.id !== id);
-        this.sharedState.boxes = this.sharedState.boxes.filter( box => box.boxId !== id);
-        this.boxInsertOrder = this.boxInsertOrder.filter( boxId => boxId !== id);
-        select(`#${id}`).remove();
+        removeChild(this, id);
+        this.boxInsertOrder = this.boxInsertOrder.filter(boxId => boxId !== id);
+        this.updateSharedBoxes();
+        this.simulation?.nodes(this.boxes);
     }
 
     updateBoxes(data) {
-        const boxesToAdd = data.boxesToAdd;
-        const boxesToRemove = data.boxesToRemove;
-        boxesToAdd.forEach( box => {
-            this.addBox(box);
-        });
-        boxesToRemove.forEach( boxId => {
-            this.removeBox(boxId);
-        });
-        if (this.autoLayout) {
-            this.setAutoLayout();
-        }
-        boxesToAdd.forEach( box => {
-            box.make();
-        });
-        this.setAutoLayoutAndUpdate();
+        applyBoxChanges(this, data);
+        this.setAutoLayout();
 
+        // Snapshot the additions before make() can request a separate batch of children.
+        const additions = data.boxesToAdd ?? [];
+        const newBoxes = additions.flatMap(box => [box, ...box.getAllBoxes]);
+        for (const box of newBoxes) {
+            box.make();
+        }
+        this.setAutoLayoutAndUpdate();
         this.customOnUpdateEnd?.();
     }
 
     get getNewBoxId() {
-        const id = `${this.boxId}-box-${this.maxBox}`;
+        const id = `${this.id}-box-${this.maxBox}`;
         this.maxBox++;
         return id;
     }
@@ -65863,13 +65909,14 @@ class Box$1 {
     }
 
     setUntransformed() {
-        const t = this.sharedStateByAncestorId[this.boardId].transform;
-        const u = {};
-        u.width = this.width / t.k;
-        u.height = this.height / t.k;
-        u.x = (this.x - t.x ) /t.k;
-        u.y = (this.y - t.y ) /t.k;
-        this.untransformed = u;
+        const { x, y, k } = this.sharedStateByAncestorId[this.boardId].transform;
+        const atRoot = this.parentBoxId === this.boardId;
+        this.untransformed = {
+            x: (this.x - (atRoot ? x : 0)) / k,
+            y: (this.y - (atRoot ? y : 0)) / k,
+            width: this.width / k,
+            height: this.height / k
+        };
     }
 
     renderDivPosition() {
@@ -66374,7 +66421,7 @@ class Box$1 {
                 .on("end", boundDragEnd )); 
         }
 
-        if (this.component !== undefined) {
+        if (this.component != null) {
             this.makeComponentDiv();
             this.component.updateType = "normal";
             this.component.make();
@@ -66382,14 +66429,16 @@ class Box$1 {
         this.update("normal");
     }
 
-    update(type="normal") {
-        this.setSize();
+    update(type = "normal", { fromZoom = false } = {}) {
+        if (!fromZoom) {
+            this.setSize();
+        }
         this.renderDivPosition();
 
         if (this.autoLayout) {
             this.setAutoLayout();
         }
-        if (this.component !== undefined) {
+        if (this.component != null) {
             this.updateComponentDiv();
             this.component.updateType = type;
             this.component.update();
@@ -66407,6 +66456,24 @@ class Box$1 {
         });   
     }
 
+    toJson() {
+        const position = {
+            x: this.x, 
+            y: this.y, 
+            width: this.width, 
+            height: this.height, 
+            widthPerCent: this.widthPerCent,
+            heightPerCent: this.heightPerCent };
+        const options = {
+            fixed: this.fixed,
+            autoLayout: this.autoLayout,
+            autoNoOverlap: this.autoNoOverlap
+        };
+        const component = this.component.toJson();
+        const json = {position, options, component};
+        return json;
+    }
+
 }
 
 const boxMakeForD3Each = function( d, i ) {
@@ -66420,6 +66487,26 @@ const boxUpdateForD3Each = function( d, i ) {
     d.update("normal");
 
 };
+
+// Mount and transform a tree of boxes on an infinite canvas.
+//
+// Board owns the root DOM element, the zoom transform and batched root box updates.
+
+
+function transformBoxes(boxes, k, x = 0, y = 0) {
+  for (const box of boxes) {
+    const original = box.untransformed;
+    box.x = k * original.x + x;
+    box.y = k * original.y + y;
+    box.width = k * original.width;
+    box.height = k * original.height;
+
+    // Nested boxes already move with their parent. Scale only their local coordinates.
+    if (box.allowChildrenResizeOnBoardZoom) {
+      transformBoxes(box.boxes, k);
+    }
+  }
+}
 
 class Board$1 {
     constructor(options) {
@@ -66472,33 +66559,22 @@ class Board$1 {
             this.width = this.widthPerCent/100 * parentNode.clientWidth;
         }
         if ( this.heightPerCent !== undefined ) {
-            this.height = this.heightPerCent/100 * parentNode.clientHeight;
+            let parentHeight = parentNode.clientHeight;
+            if (parentHeight === 0) {
+                parentHeight = document.documentElement.clientHeight;
+            }
+            this.height = this.heightPerCent/100 * parentHeight;
         }
     }
 
     addBox(box) {
-        const id = this.getNewBoxId;
-        box.id = id;
-        box.boxId = id;
-        box.parentId = this.id;
-        box.parentBoxId = this.id;
-        box.boardId = this.id;
-        box.untransformed = {x:box.x, y:box.y, width:box.width, height:box.height};
-        box.sharedStateByAncestorId = {...this.sharedStateByAncestorId};
-        box.sharedStateByAncestorId[this.id] = this.sharedState;
-        box.ancestorIds = [...this.ancestorIds];
-        box.ancestorIds.push(this.id);
-        const component = box.component;
-        if (component !== undefined) {
-            component.sharedState = box.sharedState;
-            component.sharedStateByAncestorId = box.sharedStateByAncestorId;
-            component.ancestorIds = box.ancestorIds;
-            component.id = box.componentId;
-            component.boxId = box.id;
-            component.boardId = this.id;
-        }
+        attachBox(this, box, this.id);
         this.boxes.push(box);
-        return id;
+        return box.id;
+    }
+
+    removeBox(id) {
+        removeChild(this, id);
     }
 
     make() {
@@ -66527,54 +66603,59 @@ class Board$1 {
         this.customOnUpdateEnd?.();
     }
 
-    zoomed(event, d) {
+    zoomed(event) {
         if (this.sharedState.preventZoom) {
             return;
         }
-        const t = event.transform;
-        this.sharedState.transform = {x:t.x, y:t.y, k:t.k};
-        this.boxes.forEach( box => {
-            const u = box.untransformed;
-            box.x = t.k*u.x + t.x; 
-            box.y = t.k*u.y + t.y; 
-            box.width = u.width * t.k;
-            box.height = u.height * t.k;
-            if (box.allowChildrenResizeOnBoardZoom) {
-                box.boxes.forEach( childBox => {
-                    const uc = childBox.untransformed;
-                    childBox.x = t.k*uc.x + t.x; 
-                    childBox.y = t.k*uc.y + t.y; 
-                    childBox.width = uc.width * t.k;
-                    childBox.height = uc.height * t.k;
-                });
-            }
-        });
-       
-        const boardDiv = select(`#${this.id}`);
-        //    .style("background-position", `${t.x}px ${t.y}px` )
-        //    .style("background-size", `${t.k*20}px ${t.k*20}px`);
-        const boxes = boardDiv.selectAll(".board-box")
-            .data(this.getAllBoxes, k => k.id);
-        boxes.each(boxUpdateForD3Each);
+        const { x, y, k } = event.transform;
+        this.sharedState.transform = { x, y, k };
+        transformBoxes(this.boxes, k, x, y);
+
+        for (const box of this.getAllBoxes) {
+            box.update("normal", { fromZoom: true });
+        }
         this.customOnUpdateEnd?.();
     }
 
     updateBoxes(data) {
-        const boxesToAdd = data.boxesToAdd;
-        //const boxesToRemove = data.boxesToRemove;
-        console.log(data);
-        boxesToAdd.forEach( box => {
-            this.addBox(box);
-        });
-        //boxesToRemove.forEach( boxId => {
-        //    this.removeBox(boxId);
-        //});
-        boxesToAdd.forEach( box => {
-            box.make();
-        });
-        //this.setAutoLayoutAndUpdate();
+        applyBoxChanges(this, data);
         this.update();
-        this.customOnUpdateEnd?.();
+    }
+
+    toJson() {
+        const getBoxesJson = (boxes) => {
+            const boxesJson = boxes.map( (box,i) => {
+                const boxJson = box.toJson();
+                if (box.boxes.length > 0) {
+                    boxJson.boxes = getBoxesJson(box.boxes);
+                } else {
+                    boxJson.boxes = [];
+                }
+                return boxJson;
+            });
+            return boxesJson;
+        };
+
+        const position = {widthPerCent:this.widthPerCent, heightPerCent:this.heightPerCent, width: this.width, height: this.height};
+        const boxesJson = getBoxesJson(this.boxes);
+        const json = {
+            position,
+            boxes: boxesJson
+        };
+        return json;
+    }
+
+    downloadJson() {
+        const json = this.toJson();
+        const jsonString = JSON.stringify(json, null, 2);
+        const blob = new Blob([jsonString], {type: 'application/json'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'board.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
     }
 
 }
@@ -66597,6 +66678,10 @@ class Context$1 {
         board.id = id;
         board.sharedStateByAncestorId.context = this.sharedState;
         board.ancestorIds.push("context");
+        board.maxBox = 0;
+        for (const box of board.boxes) {
+            attachBox(board, box, id);
+        }
         this.boards.push(board);
         return id;
     }
@@ -69980,7 +70065,8 @@ class Plot extends Component {
     this.componentType = null;
     this.icons = [];
     this.subscriptions = [];
-    this._pendingFrame = false;
+    this._pendingFrame = null;
+    this.removed = false;
     this.setCommonIcons();
   }
 
@@ -70105,25 +70191,28 @@ class Plot extends Component {
   }
 
   async update() {
-    if (this.fetchingData) return;
+    if (this.removed || this.fetchingData) return;
 
     if (this.fetchData && this.fetchDataNow) {
       await this.getData();
     }
 
-    if (this.fetchData && !this.data) return;
+    if (this.removed || (this.fetchData && !this.data)) return;
 
     this.updateHeader();
     this.updatePlotAreaSize();
     await this.doUpdate();
-    this.setLasts();
+    if (!this.removed) {
+      this.setLasts();
+    }
   }
 
   requestUpdate() {
-    if (this._pendingFrame) return;
-    this._pendingFrame = true;
-    requestAnimationFrame(async () => {
-      this._pendingFrame = false;
+    if (this.removed || this._pendingFrame !== null) {
+      return;
+    }
+    this._pendingFrame = requestAnimationFrame(async () => {
+      this._pendingFrame = null;
       await this.update();
     });
   }
@@ -70314,6 +70403,11 @@ class Plot extends Component {
   }
 
   remove() {
+    this.removed = true;
+    if (this._pendingFrame !== null) {
+      cancelAnimationFrame(this._pendingFrame);
+      this._pendingFrame = null;
+    }
     this.removeSubscriptions();
   }
 }
@@ -109836,17 +109930,19 @@ class WebGLPlotBase extends Plot {
   ensureControls() {}
 
   async update() {
-    if (this.fetchingData) return;
+    if (this.removed || this.fetchingData) return;
     if (this.fetchData && this.fetchDataNow) {
       await this.getData();
     }
-    if (this.fetchData && !this.data) return;
+    if (this.removed || (this.fetchData && !this.data)) return;
 
     this.updateHeader();
     this.updatePlotAreaSize();
     this.updateOverlaySizeAndPos();
     await this.updateSceneFromData();
-    this.setLasts();
+    if (!this.removed) {
+      this.setLasts();
+    }
   }
 
   async updateSceneFromData() {
@@ -116891,6 +116987,9 @@ class GLTFViewer extends WebGLPlotBase {
 
     if (url !== this._lastUrl) {
       await this.loadModel(url);
+      if (this.removed) {
+        return;
+      }
       this.frameModel();
       this._lastUrl = url;
     }
@@ -116902,6 +117001,10 @@ class GLTFViewer extends WebGLPlotBase {
   async loadModel(url) {
     this.clearModel();
     const gltf = await this.loader.loadAsync(url);
+    if (this.removed) {
+      this.disposeModel(gltf.scene);
+      return;
+    }
     this.modelRoot = gltf.scene;
     this.applySimpleShading(this.modelRoot);
     this.scene.add(this.modelRoot);
@@ -116910,14 +117013,18 @@ class GLTFViewer extends WebGLPlotBase {
   clearModel() {
     if (!this.modelRoot) return;
     this.scene.remove(this.modelRoot);
-    this.modelRoot.traverse(obj => {
+    this.disposeModel(this.modelRoot);
+    this.modelRoot = null;
+  }
+
+  disposeModel(root) {
+    root.traverse(obj => {
       if (obj.isMesh) {
         obj.geometry?.dispose?.();
         if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose?.());
         else obj.material?.dispose?.();
       }
     });
-    this.modelRoot = null;
   }
 
   frameModel() {
@@ -120344,10 +120451,14 @@ class Box extends Box$1 {
         const requestRemovePlot = new Observable({flag: false, state: {}});
         requestRemovePlot.subscribe( this.removePlot.bind(this));
 
+        // board-box replaces its descriptor array on every mutation.
+        const owner = this;
         this.sharedState = {
             ...this.sharedState,
             state: {
-                boxes: []
+                get boxes() {
+                    return owner.sharedState.boxes;
+                }
             },
             services: {},
             events: {
@@ -120496,20 +120607,24 @@ class PlotGroup extends Plot {
     }
 
     refreshItemIds(data) {
-        if (data.brushing) return;
+        if (data.brushing || this.removed) {
+            return;
+        }
         const ctrl = this.ctrl;
         const fetchData = ctrl.fetchData;
-        let itemIds = fetchData.itemIds;
-        if (fetchData.getItemIdsFromFilter) {
-            itemIds = data.itemIds;
+        const requested = fetchData.getItemIdsFromFilter ? data.itemIds : fetchData.itemIds;
+        const needed = new Set(requested);
+        const boxesToRemove = [];
+        for (const box of this.boxState.boxes) {
+            if (!needed.delete(box.itemId)) {
+                boxesToRemove.push(box.boxId);
+            }
         }
-        const currentBoxes = this.boxState?.boxes || [];
-        const currentItemIds = currentBoxes.map( box => box.itemId );
-        const itemIdsToAdd = itemIds.filter( itemId => !currentItemIds.includes( itemId ) );
-        const itemIdsToRemove = currentItemIds.filter( itemId => !itemIds.includes( itemId ) );
-        const boxesToRemove = currentBoxes.filter( box => itemIdsToRemove.includes( box.itemId ) ).map( box => box.boxId );
+        if (!needed.size && !boxesToRemove.length) {
+            return;
+        }
         const boxesToAdd = [];
-        itemIdsToAdd.forEach( itemId => {
+        for (const itemId of needed) {
             const url = fetchData.urlTemplate.replace( "${itemId}", itemId );
             const plotFetchData = {...fetchData};
             delete plotFetchData.urlTemplate;
@@ -120523,8 +120638,8 @@ class PlotGroup extends Plot {
             const plot = new componentClass(plotOptions);
             const box = new Box({x:0, y:0, width:ctrl.layout.width, height:ctrl.layout.height, component: plot });
             boxesToAdd.push(box);
-        });
-        this.boxEvents?.boxes?.update && (this.boxEvents.boxes.update.state = {boxesToRemove, boxesToAdd});
+        }
+        this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
     }
 
     handleScroll() {

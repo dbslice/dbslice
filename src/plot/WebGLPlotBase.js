@@ -78,17 +78,19 @@ export class WebGLPlotBase extends Plot {
   ensureControls() {}
 
   async update() {
-    if (this.fetchingData) return;
+    if (this.removed || this.fetchingData) return;
     if (this.fetchData && this.fetchDataNow) {
       await this.getData();
     }
-    if (this.fetchData && !this.data) return;
+    if (this.removed || (this.fetchData && !this.data)) return;
 
     this.updateHeader();
     this.updatePlotAreaSize();
     this.updateOverlaySizeAndPos();
     await this.updateSceneFromData();
-    this.setLasts();
+    if (!this.removed) {
+      this.setLasts();
+    }
   }
 
   async updateSceneFromData() {

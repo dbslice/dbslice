@@ -25,7 +25,8 @@ class Plot extends Component {
     this.componentType = null;
     this.icons = [];
     this.subscriptions = [];
-    this._pendingFrame = false;
+    this._pendingFrame = null;
+    this.removed = false;
     this.setCommonIcons();
   }
 
@@ -150,25 +151,28 @@ class Plot extends Component {
   }
 
   async update() {
-    if (this.fetchingData) return;
+    if (this.removed || this.fetchingData) return;
 
     if (this.fetchData && this.fetchDataNow) {
       await this.getData();
     }
 
-    if (this.fetchData && !this.data) return;
+    if (this.removed || (this.fetchData && !this.data)) return;
 
     this.updateHeader();
     this.updatePlotAreaSize();
     await this.doUpdate();
-    this.setLasts();
+    if (!this.removed) {
+      this.setLasts();
+    }
   }
 
   requestUpdate() {
-    if (this._pendingFrame) return;
-    this._pendingFrame = true;
-    requestAnimationFrame(async () => {
-      this._pendingFrame = false;
+    if (this.removed || this._pendingFrame !== null) {
+      return;
+    }
+    this._pendingFrame = requestAnimationFrame(async () => {
+      this._pendingFrame = null;
       await this.update();
     });
   }
@@ -359,6 +363,11 @@ class Plot extends Component {
   }
 
   remove() {
+    this.removed = true;
+    if (this._pendingFrame !== null) {
+      cancelAnimationFrame(this._pendingFrame);
+      this._pendingFrame = null;
+    }
     this.removeSubscriptions();
   }
 }

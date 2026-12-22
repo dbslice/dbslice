@@ -20,4 +20,18 @@ contexts. Browser requests use repository files and require no running server.
 Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
 manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
 
+### Working with board-box
+
+Until the next board-box release, the lockfile uses a local package built from board-box
+commit `c12273e`. Its package metadata still says 0.2.53. The registry copy of 0.2.53
+predates the nested box fixes. A clean `npm ci` uses the archive in `vendor/` and needs
+no sibling checkout.
+
+To test a different board-box revision locally, run `npm ci`, `npm test`, `npm run build`
+and `npm pack` in its checkout. From dbslice, run
+`npm install --no-save /path/to/board-box-0.2.53.tgz` with the generated file, then
+`npm test`. Run `npm ci` to return to the pinned package. When updating the pin, copy
+the tested archive to `vendor/board-box-<commit>.tgz`, install that file with
+`npm install --save-exact`, remove the superseded archive and verify a clean install.
+
 
