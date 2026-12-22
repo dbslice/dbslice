@@ -25,6 +25,34 @@ The converter test reports a skip if the interpreter or NumPy is missing.
 Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
 manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
 
+### Saving and reopening a board
+
+Use the download button to save `board.json` or call `board.toJson()` for the same
+description in memory. A board refers to its host element, datasets and filters by ID.
+Register the corresponding datasets and filters in the destination context first.
+
+```js
+const saved = board.toJson();
+context.removeBoard(board);
+const reopened = context.addBoardFromJson(saved);
+reopened.make();
+```
+
+To open the file elsewhere, parse it as JSON and set `saved.position.targetId` to
+the new host element's ID before calling `addBoardFromJson`.
+
+- Static boxes retain their layout, plot settings, item IDs and inline data.
+  An inline `ArrayBuffer` uses Base64 in a `$dbsliceArrayBuffer` object.
+- A group saves its `ctrl` template once. Its generated viewers follow the selection
+  on load. Hand-placed children stay in the group's `boxes` array.
+- Choosing an explicit list saves the ordered IDs, including an empty list. Choosing
+  a filter saves the binding, so the destination filter supplies the items. Derived
+  plots keep the store name. The context owns filter criteria, live dimensions and
+  derived rows. The board carries the corresponding settings and defaults.
+- Fetched results, pending requests, event listeners and WebGL resources stay out
+  of the file. Use JSON settings and registered transforms such as `dataFilterType`.
+  Export raises an error for a JavaScript callback that JSON cannot represent.
+
 ### Plot lifecycle
 
 All plot families inherit `make()` and `update()` from `Plot`. Mounting creates the
@@ -143,10 +171,11 @@ and retries on the next update.
 
 ### Working with board-box
 
-Until the next board-box release, the lockfile uses a local package built from board-box
-commit `c12273e`. Its package metadata still says 0.2.53. The registry copy of 0.2.53
-predates the nested box fixes. A clean `npm ci` uses the archive in `vendor/` and needs
-no sibling checkout.
+The local dbslice 3.1.0-rc.0 candidate uses board-box 0.2.54-rc.0 from commit
+`9d48fcb`. A clean `npm ci` uses the pinned archive in `vendor/`. Run `npm test`
+before `npm pack` to rebuild the browser module. The packed dbslice candidate
+bundles the installed board-box dependency so it can be installed without either
+repository. The package contains the ES module, source, styles and TM3 converter.
 
 To test a different board-box revision locally, run `npm ci`, `npm test`, `npm run build`
 and `npm pack` in its checkout. From dbslice, run

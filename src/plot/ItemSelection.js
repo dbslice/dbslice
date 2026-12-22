@@ -8,6 +8,7 @@ class ItemSelection {
     this.plot = plot;
     this.source = source;
     this.onChange = onChange;
+    this.selectionChanged = false;
 
     const filterId = source.filterId ?? plot.layout.filterId;
     const filter = plot.getFilterById(filterId);
@@ -42,6 +43,7 @@ class ItemSelection {
     });
     this.itemIds = itemIds?.slice() ?? [];
     if (!initial) {
+      this.selectionChanged = true;
       this.onChange(this.itemIds);
     }
   }
@@ -51,6 +53,28 @@ class ItemSelection {
       this.itemIds = itemIds.slice();
       this.onChange(this.itemIds);
     }
+  }
+
+  /** Save a deliberate change of source. Ordinary filter updates only affect requests. */
+  saveTo(description) {
+    if (!this.selectionChanged) {
+      return;
+    }
+    const source = { ...this.source, datasetId: this.datasetId };
+    const filter = this.plot.filter;
+    if (filter) {
+      source.filterId = filter.id;
+      source.getItemIdsFromFilter = true;
+      source.autoFetchOnFilterChange = true;
+      delete source.itemIds;
+    } else {
+      source.filterId = this.highlightFilterId;
+      source.getItemIdsFromFilter = false;
+      source.itemIds = this.itemIds.slice();
+      delete source.autoFetchOnFilterChange;
+    }
+    description.layout = { ...description.layout, filterId: this.highlightFilterId };
+    description.fetchData = source;
   }
 
   snapshot() {

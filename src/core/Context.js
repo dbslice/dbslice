@@ -196,29 +196,15 @@ class Context extends bbContext {
     }
 
     addBoardFromJson(boardJson) {
-        const addBoxesToBox = (parentBox, boxesJson) => {
-            boxesJson.forEach( boxJson => {
-                const box = createBoxFromJson(boxJson);
-                parentBox.addBox(box);
-                if (boxJson.boxes.length > 0) {
-                    addBoxesToBox(box, boxJson.boxes);
-                }
-            });
-        }
-
-        const board = new Board(boardJson.position);
+        // Build the declarations first. An unknown plot must not register a partial board.
+        const boxes = (boardJson.boxes ?? []).map(createBoxFromJson);
+        const board = new Board({ ...boardJson.position, ...boardJson.options });
         board.showPlotGroupModalOnStart = false;
         this.addBoard(board);
-
-        boardJson.boxes.forEach( boxJson => {
-            const box = createBoxFromJson(boxJson);
+        for (const box of boxes) {
             board.addBox(box);
-            if (boxJson.boxes.length > 0) {
-                addBoxesToBox(box, boxJson.boxes);
-            }
-        });
+        }
         return board;
-
     }
    
 }

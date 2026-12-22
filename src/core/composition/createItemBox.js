@@ -22,5 +22,13 @@ export function createItemBox(ctrl, itemId, highlightFilterId) {
   }
   const ComponentClass = getComponentFromType(ctrl.type);
   const component = new ComponentClass({ itemId, fetchData, layout });
-  return new Box({ x: 0, y: 0, width: layout.width, height: layout.height, component });
+  // The group's saved controller will create this viewer again on load.
+  return new Box({
+    x: 0,
+    y: 0,
+    width: layout.width,
+    height: layout.height,
+    component,
+    persist: false,
+  });
 }

@@ -1,0 +1,101 @@
+// Exercise the saved component contract without a renderer or a network.
+//
+// Read the source modules through the installed board-box package. Browser tests
+// separately exercise the bundled editor, including the board download button.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { createBoxFromJson } from "../../src/core/composition/createBoxFromJson.js";
+
+test("every registered plot type can reopen its declaration without mounting", () => {
+  const types = [
+    "PlotGroup", "DimensionSliders", "LineSeries", "LineSeriesGL", "GLTFViewer",
+    "TriMesh3D", "ExtractTilesViewer", "MetaDataHistogram", "MetaDataScatter",
+    "MetaDataBarChart", "MetaDataRankCorrBarChart",
+  ];
+  for (const type of types) {
+    const box = createBoxFromJson({ component: { type, layout: { title: type } } });
+    const saved = JSON.parse(JSON.stringify(box.toJson()));
+    const restored = createBoxFromJson(saved);
+    assert.equal(restored.component.componentType, type);
+    assert.deepEqual(JSON.parse(JSON.stringify(restored.toJson())), saved);
+  }
+});
+
+test("a rebound derived source saves its name without the rows or observers", () => {
+  const fetchData = { derivedDataName: "first", dataFilterType: "lineSeriesFromDerivedData" };
+  const plot = createBoxFromJson({ component: { type: "LineSeries", fetchData } }).component;
+  const store = { name: "second", data: [{ itemId: "live" }] };
+  plot.sharedStateByAncestorId = { context: { state: { derivedData: [store] } } };
+  plot.bindDerivedData({ name: "second" });
+  const saved = plot.toJson();
+  assert.deepEqual(saved.fetchData, { ...fetchData, derivedDataName: "second" });
+  assert.equal(saved.data, null);
+  assert.equal(plot.fetchData.derivedDataName, "first");
+});
+
+test("plot descriptions detach their inputs and exclude pending and completed request state", () => {
+  const component = {
+    type: "LineSeries",
+    itemId: 0,
+    layout: { icons: ["filter"], cuts: [{ type: "x", dimensionName: "a", value: 0 }] },
+    data: { name: "input" },
+    fetchData: {
+      getUrlFromDimensions: { dimensionNames: ["a"], urlTemplate: "/cut/${indx0}.json" },
+      dataFilterType: "lineSeriesFromLines",
+    },
+  };
+  const input = structuredClone(component);
+  const plot = createBoxFromJson({ component }).component;
+  const saved = plot.toJson();
+  assert.deepEqual(component, input);
+  assert.equal(saved.itemId, 0);
+
+  // A cycle in a request, scene or fetched result must be unreachable from the export.
+  plot._request = { plot };
+  plot.fetchingData = true;
+  assert.deepEqual(plot.toJson(), saved);
+  plot.fetchingData = false;
+  plot.requestState.lastUrl = "/cut/3.json";
+  plot.data = { plot };
+  plot.lastData = plot.data;
+  plot.scene = { plot };
+  plot.subscriptions.push({ observer: plot });
+  assert.deepEqual(plot.toJson(), saved);
+
+  plot.layout.cuts[0].value = 3;
+  plot.fetchData.getUrlFromDimensions.dimensionNames[0] = "b";
+  assert.deepEqual(saved.layout.cuts, input.layout.cuts);
+  assert.deepEqual(saved.fetchData, input.fetchData);
+  assert.deepEqual(saved.data, input.data);
+});
+
+test("inline TM3 and fixed geometry bytes survive a JSON file without fetching", () => {
+  // The stack is larger than a single Base64 block and has a partial final block.
+  const data = new Uint8Array(readFileSync("test/data/item_00/f_planes_all_x.tm3")).buffer;
+  const box = createBoxFromJson({ component: { type: "TriMesh3D", data } });
+  const saved = JSON.parse(JSON.stringify(box.toJson()));
+  const mesh = createBoxFromJson(saved).component;
+  assert.notEqual(mesh.data, data);
+  assert.deepEqual(mesh.data, data);
+  mesh.getOffsets();
+  assert.equal(mesh.nSurfs, 3);
+  assert.equal(mesh.getSurface(0, 2).vertices[0], 1);
+
+  const fixedData = [{ name: "indices", data: new Uint8Array([1, 2, 3, 0]).buffer }];
+  const fetchData = { url: "/values", dataFilterConfig: { fixedData } };
+  const source = createBoxFromJson({ component: { type: "TriMesh3D", fetchData } });
+  const reopened = createBoxFromJson(JSON.parse(JSON.stringify(source.toJson())));
+  assert.deepEqual(reopened.component.fetchData, fetchData);
+});
+
+test("an unsupported type or callback fails explicitly instead of losing a plot setting", () => {
+  assert.throws(() => createBoxFromJson({ component: { type: "constructor" } }), /Unknown plot/);
+  const ctrl = { type: "UnknownViewer" };
+  assert.throws(() => createBoxFromJson({ component: { type: "PlotGroup", ctrl } }), /UnknownViewer/);
+  const fetchData = { url: "/lines", dataFilterFunc: (lines) => lines };
+  const box = createBoxFromJson({ component: { type: "LineSeries", fetchData } });
+  assert.equal(box.component.fetchData.dataFilterFunc, fetchData.dataFilterFunc);
+  assert.throws(() => box.toJson(), /LineSeries.dataFilterFunc/);
+});

@@ -50,6 +50,10 @@ class PlotGroup extends Plot {
     const needed = new Set(data.itemIds);
     const boxesToRemove = [];
     for (const box of this.boxState.boxes) {
+      // A hand-placed sibling belongs to the board even when the selection is empty.
+      if (box.persist !== false) {
+        continue;
+      }
       if (!needed.delete(box.itemId)) {
         boxesToRemove.push(box.boxId);
       }

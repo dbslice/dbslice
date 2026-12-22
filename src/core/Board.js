@@ -123,6 +123,12 @@ class Board extends bbBoard {
         }
     }
 
+    toJson() {
+        const board = super.toJson();
+        board.position.downloadIcon = this.downloadIcon;
+        return board;
+    }
+
     remove() {
         if (this.removed) {
             return;

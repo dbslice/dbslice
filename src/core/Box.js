@@ -46,7 +46,9 @@ class Box extends bbBox {
             }
         };
 
-        this.locationForChildBoxes = options.locationForChildBoxes || "component-plot-area";
+        if (this.component) {
+            this.locationForChildBoxes ??= "component-plot-area";
+        }
     }
 
     make() {
@@ -76,7 +78,9 @@ class Box extends bbBox {
             // Viewers present in both filters keep their scenes and controls.
             if (selection.filter && this.component.ctrl) {
                 for (const child of this.boxes) {
-                    child.component?.bindHighlight({ filterId: selection.filter.id });
+                    if (child.persist === false) {
+                        child.component.bindHighlight({ filterId: selection.filter.id });
+                    }
                 }
             }
             return;

@@ -26,7 +26,7 @@ function getComponentFromType(type) {
         'ExtractTilesViewer'       : ExtractTilesViewer 
     };
 
-    return lookup[type];
+    return Object.hasOwn(lookup, type) ? lookup[type] : undefined;
 
 }
 

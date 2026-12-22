@@ -7,6 +7,7 @@ import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
 import { faXmark, faFilter, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { fetchPlotData } from "../core/model/fetchPlotData.js";
+import { savePlotInputs } from "../core/composition/plotInputs.js";
 
 class Plot extends Component {
   constructor(options = {}) {
@@ -22,6 +23,8 @@ class Plot extends Component {
     // Some board descriptions use an empty object for a plot with no source.
     const source = options.fetchData;
     this.fetchData = source && Object.keys(source).length ? source : null;
+    // A successful fetch replaces this.data. Only the supplied input belongs in a board.
+    this.declaredData = this.fetchData ? options.data ?? null : null;
 
     this.headerOffset = 0;
     this.newData = true;
@@ -147,6 +150,30 @@ class Plot extends Component {
 
   get plotAreaId() {
     return `${this.id}-plot-area`;
+  }
+
+  toJson() {
+    const description = {
+      type: this.componentType,
+      layout: this.layout,
+      data: this.fetchData ? this.declaredData : this.data,
+      fetchData: this.fetchData,
+      ctrl: this.ctrl ? { ...this.ctrl } : null,
+    };
+    if (this.itemId != null) {
+      description.itemId = this.itemId;
+    }
+
+    // Export bindings without writing transient request results back into their sources.
+    if (this.itemSelection) {
+      this.itemSelection.saveTo(description.ctrl ?? description);
+    } else if (this.filter && description.data?.filterId != null) {
+      description.data = { ...description.data, filterId: this.filter.id };
+    }
+    if (this.derivedDataStore && this.fetchData?.derivedDataName) {
+      description.fetchData = { ...this.fetchData, derivedDataName: this.derivedDataStore.name };
+    }
+    return savePlotInputs(description);
   }
 
   setLasts() {

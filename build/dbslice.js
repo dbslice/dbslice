@@ -58158,7 +58158,7 @@ function collideRectCenter(radius) {
   return force;
 }
 
-// Manage ownership and lifecycle for the children of both boards and boxes.
+// Manage ownership, lifecycle and export for the children of boards and boxes.
 //
 // attachBox binds a whole subtree to its parent. removeChild disposes it child-first.
 // applyBoxChanges mutates the tree before the owner lays out and renders the batch.
@@ -58232,6 +58232,16 @@ function applyBoxChanges(parent, { boxesToRemove = [], boxesToAdd = [] }) {
   }
 }
 
+function boxesToJson(parent) {
+  let boxes = parent.boxes;
+  if (parent.autoLayout) {
+    // Reopening assigns fresh IDs. Save the drag order in the array itself.
+    const byId = new Map(boxes.map(box => [box.id, box]));
+    boxes = parent.boxInsertOrder.map(id => byId.get(id));
+  }
+  return boxes.filter(box => box.persist !== false).map(box => box.toJson());
+}
+
 // Lay out components and nested boxes within their parent.
 //
 // Box owns its children's layout, component geometry and mouse interactions.
@@ -58267,6 +58277,7 @@ class Box$1 {
         this.allowChildrenResizeOnBoardZoom = options.allowChildrenResizeOnBoardZoom ?? true;
         this.autoLayout = options.autoLayout || false;
         this.autoNoOverlap = options.autoNoOverlap || false;
+        this.persist = options.persist ?? true;
         this.boxInsertOrder = [];
         this.boxesSharedStateKeys = options.boxesSharedStateKeys || ["boxId"];
         this.componentMargin = options.componentMargin || {top:10, right:10, bottom:10, left:10};
@@ -58303,6 +58314,9 @@ class Box$1 {
             const entry = {};
             for (const key of this.boxesSharedStateKeys) {
                 entry[key] = source[key];
+            }
+            if (box.persist === false) {
+              entry.persist = false;
             }
             return entry;
         });
@@ -58945,21 +58959,38 @@ class Box$1 {
     }
 
     toJson() {
-        const position = {
-            x: this.x, 
-            y: this.y, 
-            width: this.width, 
-            height: this.height, 
-            widthPerCent: this.widthPerCent,
-            heightPerCent: this.heightPerCent };
-        const options = {
-            fixed: this.fixed,
-            autoLayout: this.autoLayout,
-            autoNoOverlap: this.autoNoOverlap
-        };
-        const component = this.component.toJson();
-        const json = {position, options, component};
-        return json;
+      const position = {
+        x: this.x,
+        y: this.y,
+        width: this.width,
+        height: this.height,
+        margin: this.margin,
+        xPerCent: this.xPerCent,
+        yPerCent: this.yPerCent,
+        widthPerCent: this.widthPerCent,
+        heightPerCent: this.heightPerCent,
+        gridX: this.gridX,
+        gridY: this.gridY,
+        gridWidth: this.gridWidth,
+        gridHeight: this.gridHeight
+      };
+      const component = this.component?.toJson?.() ?? null;
+      const options = {
+        className: this.className,
+        fixed: this.fixed,
+        autoLayout: this.autoLayout,
+        autoNoOverlap: this.autoNoOverlap,
+        allowChildrenResizeOnBoardZoom: this.allowChildrenResizeOnBoardZoom,
+        quantiseX: this.quantiseX,
+        quantiseY: this.quantiseY,
+        gridXMax: this.sharedState.gridXMax,
+        componentMargin: { ...this.componentMargin },
+        boxesSharedStateKeys: [...this.boxesSharedStateKeys]
+      };
+      if (component != null && this.locationForChildBoxes !== undefined) {
+        options.locationForChildBoxes = this.locationForChildBoxes;
+      }
+      return { position, options, component, boxes: boxesToJson(this) };
     }
 
 }
@@ -59111,39 +59142,30 @@ class Board$1 {
     }
 
     toJson() {
-        const getBoxesJson = (boxes) => {
-            const boxesJson = boxes.map( (box,i) => {
-                const boxJson = box.toJson();
-                if (box.boxes.length > 0) {
-                    boxJson.boxes = getBoxesJson(box.boxes);
-                } else {
-                    boxJson.boxes = [];
-                }
-                return boxJson;
-            });
-            return boxesJson;
-        };
-
-        const position = {widthPerCent:this.widthPerCent, heightPerCent:this.heightPerCent, width: this.width, height: this.height};
-        const boxesJson = getBoxesJson(this.boxes);
-        const json = {
-            position,
-            boxes: boxesJson
-        };
-        return json;
+      const position = {
+        targetId: this.targetId,
+        className: this.className,
+        width: this.width,
+        height: this.height,
+        widthPerCent: this.widthPerCent,
+        heightPerCent: this.heightPerCent,
+        fixed: this.fixed,
+        gridXMax: this.sharedState.gridXMax
+      };
+      return { position, boxes: boxesToJson(this) };
     }
 
     downloadJson() {
-        const json = this.toJson();
-        const jsonString = JSON.stringify(json, null, 2);
-        const blob = new Blob([jsonString], {type: 'application/json'});
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'board.json';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+      const contents = JSON.stringify(this.toJson(), null, 2);
+      const blob = new Blob([contents], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'board.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      // Let the browser start reading the download before releasing its URL.
+      setTimeout(() => URL.revokeObjectURL(link.href), 0);
     }
 
 }
@@ -62364,6 +62386,53 @@ async function fetchPlotData(fetchData, derivedData, dimensions, requestState = 
   return result;
 }
 
+// Copy the declarative part of a plot across the board JSON boundary.
+//
+// savePlotInputs preserves inline ArrayBuffers, including TM3 surfaces and fixed pieces.
+// loadPlotInputs restores them and lets plot constructors fill defaults on their own copy.
+
+function encodeBuffer(buffer) {
+  const bytes = new Uint8Array(buffer);
+  // Keep each call below the argument limit. Only the last Base64 block may be padded.
+  const blockSize = 3 * 8192;
+  const blocks = [];
+  for (let start = 0; start < bytes.length; start += blockSize) {
+    const block = bytes.subarray(start, start + blockSize);
+    blocks.push(btoa(String.fromCharCode(...block)));
+  }
+  return { $dbsliceArrayBuffer: blocks.join("") };
+}
+
+function savePlotInputs(description) {
+  const json = JSON.stringify(description, (key, value) => {
+    if (value instanceof ArrayBuffer) {
+      return encodeBuffer(value);
+    }
+    if (typeof value === "function") {
+      // Silently dropping a callback could change the meaning of the data on reload.
+      throw new TypeError(`Cannot save a function in ${description.type}.${key}. Use a named setting.`);
+    }
+    return value;
+  });
+  return JSON.parse(json);
+}
+
+function loadPlotInputs(value) {
+  if (Array.isArray(value)) {
+    return value.map(loadPlotInputs);
+  }
+  // Direct JavaScript callers can also supply callbacks or ready-to-use buffers.
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
+    return value;
+  }
+  if (typeof value.$dbsliceArrayBuffer === "string" && Object.keys(value).length === 1) {
+    const bytes = atob(value.$dbsliceArrayBuffer);
+    return Uint8Array.from(bytes, (byte) => byte.charCodeAt(0)).buffer;
+  }
+  const entries = Object.entries(value).map(([key, input]) => [key, loadPlotInputs(input)]);
+  return Object.fromEntries(entries);
+}
+
 // Coordinate the plot lifecycle, data requests and subscriptions within a box.
 
 class Plot extends Component {
@@ -62380,6 +62449,8 @@ class Plot extends Component {
     // Some board descriptions use an empty object for a plot with no source.
     const source = options.fetchData;
     this.fetchData = source && Object.keys(source).length ? source : null;
+    // A successful fetch replaces this.data. Only the supplied input belongs in a board.
+    this.declaredData = this.fetchData ? options.data ?? null : null;
 
     this.headerOffset = 0;
     this.newData = true;
@@ -62505,6 +62576,30 @@ class Plot extends Component {
 
   get plotAreaId() {
     return `${this.id}-plot-area`;
+  }
+
+  toJson() {
+    const description = {
+      type: this.componentType,
+      layout: this.layout,
+      data: this.fetchData ? this.declaredData : this.data,
+      fetchData: this.fetchData,
+      ctrl: this.ctrl ? { ...this.ctrl } : null,
+    };
+    if (this.itemId != null) {
+      description.itemId = this.itemId;
+    }
+
+    // Export bindings without writing transient request results back into their sources.
+    if (this.itemSelection) {
+      this.itemSelection.saveTo(description.ctrl ?? description);
+    } else if (this.filter && description.data?.filterId != null) {
+      description.data = { ...description.data, filterId: this.filter.id };
+    }
+    if (this.derivedDataStore && this.fetchData?.derivedDataName) {
+      description.fetchData = { ...this.fetchData, derivedDataName: this.derivedDataStore.name };
+    }
+    return savePlotInputs(description);
   }
 
   setLasts() {
@@ -63001,6 +63096,7 @@ class ItemSelection {
     this.plot = plot;
     this.source = source;
     this.onChange = onChange;
+    this.selectionChanged = false;
 
     const filterId = source.filterId ?? plot.layout.filterId;
     const filter = plot.getFilterById(filterId);
@@ -63035,6 +63131,7 @@ class ItemSelection {
     });
     this.itemIds = itemIds?.slice() ?? [];
     if (!initial) {
+      this.selectionChanged = true;
       this.onChange(this.itemIds);
     }
   }
@@ -63044,6 +63141,28 @@ class ItemSelection {
       this.itemIds = itemIds.slice();
       this.onChange(this.itemIds);
     }
+  }
+
+  /** Save a deliberate change of source. Ordinary filter updates only affect requests. */
+  saveTo(description) {
+    if (!this.selectionChanged) {
+      return;
+    }
+    const source = { ...this.source, datasetId: this.datasetId };
+    const filter = this.plot.filter;
+    if (filter) {
+      source.filterId = filter.id;
+      source.getItemIdsFromFilter = true;
+      source.autoFetchOnFilterChange = true;
+      delete source.itemIds;
+    } else {
+      source.filterId = this.highlightFilterId;
+      source.getItemIdsFromFilter = false;
+      source.itemIds = this.itemIds.slice();
+      delete source.autoFetchOnFilterChange;
+    }
+    description.layout = { ...description.layout, filterId: this.highlightFilterId };
+    description.fetchData = source;
   }
 
   snapshot() {
@@ -113150,7 +113269,7 @@ function getComponentFromType(type) {
         'ExtractTilesViewer'       : ExtractTilesViewer 
     };
 
-    return lookup[type];
+    return Object.hasOwn(lookup, type) ? lookup[type] : undefined;
 
 }
 
@@ -113254,7 +113373,9 @@ class Box extends Box$1 {
             }
         };
 
-        this.locationForChildBoxes = options.locationForChildBoxes || "component-plot-area";
+        if (this.component) {
+            this.locationForChildBoxes ??= "component-plot-area";
+        }
     }
 
     make() {
@@ -113284,7 +113405,9 @@ class Box extends Box$1 {
             // Viewers present in both filters keep their scenes and controls.
             if (selection.filter && this.component.ctrl) {
                 for (const child of this.boxes) {
-                    child.component?.bindHighlight({ filterId: selection.filter.id });
+                    if (child.persist === false) {
+                        child.component.bindHighlight({ filterId: selection.filter.id });
+                    }
                 }
             }
             return;
@@ -113343,7 +113466,15 @@ function createItemBox(ctrl, itemId, highlightFilterId) {
   }
   const ComponentClass = getComponentFromType(ctrl.type);
   const component = new ComponentClass({ itemId, fetchData, layout });
-  return new Box({ x: 0, y: 0, width: layout.width, height: layout.height, component });
+  // The group's saved controller will create this viewer again on load.
+  return new Box({
+    x: 0,
+    y: 0,
+    width: layout.width,
+    height: layout.height,
+    component,
+    persist: false,
+  });
 }
 
 // Coordinate the child plots and shared camera inside a scrollable box.
@@ -113392,6 +113523,10 @@ class PlotGroup extends Plot {
     const needed = new Set(data.itemIds);
     const boxesToRemove = [];
     for (const box of this.boxState.boxes) {
+      // A hand-placed sibling belongs to the board even when the selection is empty.
+      if (box.persist !== false) {
+        continue;
+      }
       if (!needed.delete(box.itemId)) {
         boxesToRemove.push(box.boxId);
       }
@@ -113482,18 +113617,30 @@ class Scheduler {
   }
 }
 
+// Rebuild a static box subtree before board-box assigns its runtime IDs.
+
 function createBoxFromJson(boxJson) {
-  const position = boxJson.position || { x: 0, y: 0, width: 250, height: 250 };
-  const options = boxJson.options || {};
-  const comp = boxJson.component;
-  const layout = comp.layout || {};
-  const data = comp.data || null;
-  const fetchData = comp.fetchData || null;
-  const type = comp.type;
-  const ctrl = comp.ctrl || null;
-  const componentClass = getComponentFromType(type);
-  const component = new componentClass({ layout, data, fetchData, type, ctrl, itemId: comp.itemId });
-  return new Box({ ...position, ...options, component });
+  const position = boxJson.position ?? { x: 0, y: 0, width: 250, height: 250 };
+  const options = boxJson.options ?? {};
+  const description = boxJson.component;
+  let component = null;
+  if (description != null) {
+    const Component = getComponentFromType(description.type);
+    if (!Component) {
+      throw new TypeError(`Unknown plot type "${description.type}"`);
+    }
+    const { layout, data, fetchData, type, ctrl, itemId } = loadPlotInputs(description);
+    if (ctrl && !getComponentFromType(ctrl.type)) {
+      throw new TypeError(`Unknown controller plot type "${ctrl.type}"`);
+    }
+    component = new Component({ layout, data, fetchData, type, ctrl, itemId });
+  }
+
+  const box = new Box({ ...position, ...options, component });
+  for (const child of boxJson.boxes ?? []) {
+    box.addBox(createBoxFromJson(child));
+  }
+  return box;
 }
 
 class PlotInteractionController {
@@ -113974,6 +114121,12 @@ class Board extends Board$1 {
         }
     }
 
+    toJson() {
+        const board = super.toJson();
+        board.position.downloadIcon = this.downloadIcon;
+        return board;
+    }
+
     remove() {
         if (this.removed) {
             return;
@@ -114251,29 +114404,15 @@ class Context extends Context$1 {
     }
 
     addBoardFromJson(boardJson) {
-        const addBoxesToBox = (parentBox, boxesJson) => {
-            boxesJson.forEach( boxJson => {
-                const box = createBoxFromJson(boxJson);
-                parentBox.addBox(box);
-                if (boxJson.boxes.length > 0) {
-                    addBoxesToBox(box, boxJson.boxes);
-                }
-            });
-        };
-
-        const board = new Board(boardJson.position);
+        // Build the declarations first. An unknown plot must not register a partial board.
+        const boxes = (boardJson.boxes ?? []).map(createBoxFromJson);
+        const board = new Board({ ...boardJson.position, ...boardJson.options });
         board.showPlotGroupModalOnStart = false;
         this.addBoard(board);
-
-        boardJson.boxes.forEach( boxJson => {
-            const box = createBoxFromJson(boxJson);
+        for (const box of boxes) {
             board.addBox(box);
-            if (boxJson.boxes.length > 0) {
-                addBoxesToBox(box, boxJson.boxes);
-            }
-        });
+        }
         return board;
-
     }
    
 }
