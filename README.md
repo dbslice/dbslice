@@ -58,6 +58,11 @@ for late tile arrivals. The default camera is perspective. A planar plot can ret
 `super.getCameraSpec("ortho")` from `getCameraSpec()`. Use `configureControls(controls)`
 to customise OrbitControls and `onControlsChange()` to update axes or select tiles.
 
+In `LineSeriesGL`, use the wheel over the plot to zoom both axes and right-drag to pan.
+Over a single axis, use the wheel to zoom or drag to pan just that axis. Resizing keeps
+the visible data ranges. Changing the configured or automatically computed ranges
+fits the camera to the new bounds.
+
 Controls receive input on the local plot area. With `layout.cameraSync` enabled on
 both viewers in a group, a gesture updates the peer on the next render pass.
 Call `board.remove()` or `context.removeBoard(boardOrId)` to stop that board's

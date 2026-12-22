@@ -1,6 +1,7 @@
 // Draw a set of line series on the shared WebGL canvas.
 //
-// LineSeriesGL responds to item, dimension and derived-data changes.
+// LineSeriesGL keeps vertices in data coordinates. The orthographic camera
+// determines which values the SVG axes and shared cuts display.
 
 import { bindLineCuts } from "./bindLineCuts.js";
 import { initLineSelection } from "./ItemSelection.js";
@@ -10,6 +11,18 @@ import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
+
+function lineRange(configured, min, max) {
+  if (configured) {
+    [min, max] = configured;
+    if (min !== max) {
+      return [min, max];
+    }
+  }
+  // Keep a constant series centred in a non-zero camera span, including at zero.
+  const span = max - min || Math.abs(min) || 1;
+  return [min - 0.05 * span, max + 0.05 * span];
+}
 
 class LineSeriesGL extends WebGLPlotBase {
   constructor(options = {}) {
@@ -22,10 +35,14 @@ class LineSeriesGL extends WebGLPlotBase {
     this.lineUuids = [];
     this.cuts = [];
     this.cutLineMeshes = new Map();
+    this.xScale = d3.scaleLinear();
+    this.yScale = d3.scaleLinear();
   }
 
   initBindings() {
     super.initBindings();
+    // The label at the top of the y axis extends into the plot's top margin.
+    this.overlay.style("overflow", "visible");
     initLineSelection(this);
   }
 
@@ -33,14 +50,38 @@ class LineSeriesGL extends WebGLPlotBase {
     return super.getCameraSpec("ortho");
   }
 
+  resizeCamera() {
+    // The frustum is in data units. Resizing changes only the mapping to CSS pixels.
+    this.xScale.range([0, this.plotAreaWidth]);
+    this.yScale.range([this.plotAreaHeight, 0]);
+  }
+
   configureControls(controls) {
     controls.enableRotate = false;
+    controls.enableDamping = false;
+    controls.zoomSpeed = 3;
   }
 
   onControlsChange() {
-    if (this.lineUuids.length) {
-      this.updateCutLines();
-      this.addAxes();
+    if (this.xRange) {
+      this.updateView();
+    }
+  }
+
+  updateView() {
+    // Rotation is disabled and the frustum is symmetric about the controls target.
+    const camera = this.camera;
+    const halfWidth = camera.right / camera.zoom;
+    const halfHeight = camera.top / camera.zoom;
+    const { x, y } = camera.position;
+    this.xScale.domain([x - halfWidth, x + halfWidth]);
+    this.yScale.domain([y - halfHeight, y + halfHeight]);
+    this.addAxes();
+    for (const cut of this.cuts) {
+      if (!cut.line) {
+        this.addCutLine(cut);
+      }
+      this.positionCutLine(cut);
     }
   }
 
@@ -49,6 +90,9 @@ class LineSeriesGL extends WebGLPlotBase {
     if (!hasPoints || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       this.clearLines();
       this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+      this.xRange = null;
+      this.yRange = null;
+      this.releaseAxisZoom();
       this.overlay?.selectAll("*").remove();
       return;
     }
@@ -62,32 +106,56 @@ class LineSeriesGL extends WebGLPlotBase {
 
     this.clearLines();
     this.buildLines();
-
-    this.addAxes();
-    this.cuts.forEach((cut) => {
-      if (!cut.line) {
-        this.addCutLine(cut);
-      }
-      this.setCutLinePosition(cut.dimensionName);
-    });
+    this.updateView();
   }
 
   setRanges() {
-    let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
-    this.data.series.forEach((series) => {
-      series.data.forEach((pt) => {
-        xMin = Math.min(xMin, pt.x);
-        xMax = Math.max(xMax, pt.x);
-        yMin = Math.min(yMin, pt.y);
-        yMax = Math.max(yMax, pt.y);
-      });
-    });
-    const xDiff = xMax - xMin;
-    const yDiff = yMax - yMin;
-    this.xRange = this.layout.xRange || [xMin - 0.05 * xDiff, xMax + 0.05 * xDiff];
-    this.yRange = this.layout.yRange || [yMin - 0.05 * yDiff, yMax + 0.05 * yDiff];
-    this.xMid = (this.xRange[0] + this.xRange[1]) / 2;
-    this.yMid = (this.yRange[0] + this.yRange[1]) / 2;
+    let xMin = Infinity;
+    let xMax = -Infinity;
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    for (const series of this.data.series) {
+      for (const point of series.data ?? []) {
+        xMin = Math.min(xMin, point.x);
+        xMax = Math.max(xMax, point.x);
+        yMin = Math.min(yMin, point.y);
+        yMax = Math.max(yMax, point.y);
+      }
+    }
+
+    const xRange = lineRange(this.layout.xRange, xMin, xMax);
+    const yRange = lineRange(this.layout.yRange, yMin, yMax);
+    const sameX = this.xRange && xRange.every((value, i) => value === this.xRange[i]);
+    const sameY = this.yRange && yRange.every((value, i) => value === this.yRange[i]);
+    if (sameX && sameY) {
+      return;
+    }
+
+    this.xRange = xRange;
+    this.yRange = yRange;
+    const camera = this.camera;
+    camera.zoom = 1;
+    this.setCameraAxis("x", xRange);
+    this.setCameraAxis("y", yRange);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+
+  setCameraAxis(axis, [start, end]) {
+    const camera = this.camera;
+    const centre = (start + end) / 2;
+    camera.position[axis] = centre;
+    this.controls.target[axis] = centre;
+
+    // Axis gestures alter one span while retaining the whole-plot OrbitControls zoom.
+    const halfSpan = (end - start) * camera.zoom / 2;
+    if (axis === "x") {
+      camera.left = -halfSpan;
+      camera.right = halfSpan;
+    } else {
+      camera.bottom = -halfSpan;
+      camera.top = halfSpan;
+    }
   }
 
   buildLines() {
@@ -137,18 +205,24 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 
   addAxes() {
-    const overlay = d3.select(`#${this.id}`).select(".svg-overlay");
+    const overlay = this.overlay;
     const layout = this.layout;
-    const xScale = d3.scaleLinear().domain(this.xRange).range([0, this.plotAreaWidth]);
-    const yScale = d3.scaleLinear().domain(this.yRange).range([this.plotAreaHeight, 0]);
     const standOff = 2;
 
-    const xAxis = d3.axisBottom(xScale);
-    if (layout.xTickNumber !== undefined) xAxis.ticks(layout.xTickNumber);
-    if (layout.xTickFormat !== undefined) xAxis.tickFormat(d3.format(layout.xTickFormat));
-    const yAxis = d3.axisLeft(yScale);
-    if (layout.yTickNumber !== undefined) yAxis.ticks(layout.yTickNumber);
-    if (layout.yTickFormat !== undefined) yAxis.tickFormat(d3.format(layout.yTickFormat));
+    const xAxis = d3.axisBottom(this.xScale);
+    if (layout.xTickNumber !== undefined) {
+      xAxis.ticks(layout.xTickNumber);
+    }
+    if (layout.xTickFormat !== undefined) {
+      xAxis.tickFormat(d3.format(layout.xTickFormat));
+    }
+    const yAxis = d3.axisLeft(this.yScale);
+    if (layout.yTickNumber !== undefined) {
+      yAxis.ticks(layout.yTickNumber);
+    }
+    if (layout.yTickFormat !== undefined) {
+      yAxis.tickFormat(d3.format(layout.yTickFormat));
+    }
 
     let gX = overlay.select(".axis-x");
     if (gX.empty()) {
@@ -157,6 +231,7 @@ class LineSeriesGL extends WebGLPlotBase {
         .attr("class", "axis-x")
         .style("pointer-events", "bounding-box")
         .call(xAxis);
+      this.bindAxisZoom(gX, "x", this.xScale);
       gX.append("text")
         .attr("class", "x-axis-text")
         .attr("fill", "#000")
@@ -179,6 +254,7 @@ class LineSeriesGL extends WebGLPlotBase {
         .attr("class", "axis-y")
         .style("pointer-events", "bounding-box")
         .call(yAxis);
+      this.bindAxisZoom(gY, "y", this.yScale);
       gY.append("text")
         .attr("fill", "#000")
         .attr("transform", "rotate(-90)")
@@ -192,6 +268,37 @@ class LineSeriesGL extends WebGLPlotBase {
       gY.attr("transform", `translate(${this.marginTotal.left - standOff},0)`)
         .call(yAxis);
     }
+  }
+
+  bindAxisZoom(group, axis, scale) {
+    // OrbitControls can move the view between axis gestures. Apply each change
+    // to the visible scale so the value under the pointer stays in place.
+    let previous;
+    const zoom = d3.zoom()
+      .on("start", ({ transform }) => {
+        previous = transform;
+      })
+      .on("zoom", ({ transform }) => {
+        if (this.removed || !this.xRange) {
+          return;
+        }
+        const k = transform.k / previous.k;
+        const dx = transform.x - k * previous.x;
+        const dy = transform.y - k * previous.y;
+        previous = transform;
+        const change = d3.zoomIdentity.translate(dx, dy).scale(k);
+        const visible = axis === "x" ? change.rescaleX(scale) : change.rescaleY(scale);
+        this.setCameraAxis(axis, visible.domain());
+        this.camera.updateProjectionMatrix();
+        this.camera.updateMatrixWorld();
+        this.updateView();
+        this.requestRender();
+      });
+    group.style("cursor", "grab").style("user-select", "none").call(zoom);
+  }
+
+  releaseAxisZoom() {
+    this.overlay?.selectAll(".axis-x, .axis-y").on(".zoom", null);
   }
 
   highlightItems(highlightItemIds = this.highlightedItemIds) {
@@ -223,27 +330,18 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 
   addCutLine(cut) {
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-    let positions;
-    if (cut.type == "x") {
-      positions = [cut.value, this.yRange[0], 0, cut.value, this.yRange[1], 0];
-    } else {
-      positions = [this.xRange[0], cut.value, 0, this.xRange[1], cut.value, 0];
-    }
+    // Allocate one segment. Pan and zoom update its endpoints in the same buffer.
     const geom = new LineGeometry();
-    geom.setPositions(positions);
+    geom.setPositions([0, 0, 0, 0, 0, 0]);
     const mat = new LineMaterial({
-      color: cut.brushing ? 0x42d4f5 : 0xd0d5db,
       linewidth: 3,
-      resolution: new THREE.Vector2(width, height)
+      resolution: new THREE.Vector2(this.plotAreaWidth, this.plotAreaHeight),
     });
     mat.stencilWrite = true;
     mat.stencilRef = 1;
     mat.stencilFunc = THREE.NotEqualStencilFunc;
     mat.depthTest = false;
     const line = new Line2(geom, mat);
-    line.computeLineDistances();
     line.renderOrder = 15;
     cut.line = line;
     this.cutLineMeshes.set(cut.dimensionName, line);
@@ -251,22 +349,30 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 
   setCutLinePosition(dimensionName) {
-    const cut = this.cuts.find((d) => d.dimensionName == dimensionName);
-    if (!cut || !cut.line) return;
-    let positions;
-    if (cut.type == "x") {
-      positions = [cut.value, this.yRange[0], 0, cut.value, this.yRange[1], 0];
-    } else {
-      positions = [this.xRange[0], cut.value, 0, this.xRange[1], cut.value, 0];
+    const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
+    if (cut?.line) {
+      this.positionCutLine(cut);
+      this.requestRender();
     }
-    cut.line.geometry.setPositions(positions);
-    cut.line.computeLineDistances();
-    cut.line.material.color.set(cut.brushing ? 0x42d4f5 : 0xd0d5db);
-    cut.line.material.needsUpdate = true;
   }
 
-  updateCutLines() {
-    this.cuts.forEach((cut) => this.setCutLinePosition(cut.dimensionName));
+  positionCutLine(cut) {
+    const { geometry, material } = cut.line;
+    const { instanceStart, instanceEnd } = geometry.attributes;
+    if (cut.type === "x") {
+      const [bottom, top] = this.yScale.domain();
+      instanceStart.setXYZ(0, cut.value, bottom, 0);
+      instanceEnd.setXYZ(0, cut.value, top, 0);
+    } else {
+      const [left, right] = this.xScale.domain();
+      instanceStart.setXYZ(0, left, cut.value, 0);
+      instanceEnd.setXYZ(0, right, cut.value, 0);
+    }
+    // Three.js interleaves both endpoints in a single attribute buffer.
+    instanceStart.data.needsUpdate = true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    material.color.set(cut.brushing ? 0x42d4f5 : 0xd0d5db);
   }
 
   removeCutLineMesh(name) {
@@ -284,6 +390,7 @@ class LineSeriesGL extends WebGLPlotBase {
   }
 
   remove() {
+    this.releaseAxisZoom();
     this.clearLines();
     this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
     super.remove();
