@@ -335,6 +335,10 @@ the new host element's ID before calling `addBoardFromJson`.
   of the file. Use JSON settings and registered transforms such as `dataFilterType`.
   Export raises an error for a JavaScript callback that JSON cannot represent.
 
+Older boards using `dataFilterType: "threeMeshFromStruct"` now report an error.
+That filter produced geometry for the retired `threeSurf3d` plot. To display
+those surfaces in `TriMesh3D`, convert the source data to [TM3](#tm3-values-and-geometry).
+
 ### Plot lifecycle
 
 All plot families inherit `make()` and `update()` from `Plot`. Mounting creates the

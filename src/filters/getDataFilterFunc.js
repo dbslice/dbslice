@@ -2,7 +2,6 @@
 //
 // getDataFilterFunc returns a transform by its existing JSON dataFilterType name.
 
-import { threeMeshFromStruct } from "./threeMeshFromStruct.js";
 import { lineSeriesFromDerivedData } from "./lineSeriesFromDerivedData.js";
 import { lineSeriesFromLines } from "./lineSeriesFromLines.js";
 import { lineSeriesFromCsv } from "./lineSeriesFromCsv.js";
@@ -29,7 +28,6 @@ function lineTransform(transform) {
 }
 
 const transforms = {
-  threeMeshFromStruct,
   lineSeriesFromLines: lineTransform(lineSeriesFromLines),
   lineSeriesFromCsv: lineTransform(lineSeriesFromCsv),
   lineSeriesFromTimeSnapshotCsv: lineTransform(lineSeriesFromTimeSnapshotCsv),
@@ -44,6 +42,10 @@ const transforms = {
 };
 
 function getDataFilterFunc(dataFilterType) {
+  // An unrecognised transform would silently pass raw data to the plot.
+  if (dataFilterType === "threeMeshFromStruct") {
+    throw new TypeError('The "threeMeshFromStruct" filter was removed. Use TM3 data with TriMesh3D.');
+  }
   if (Object.hasOwn(transforms, dataFilterType)) {
     return transforms[dataFilterType];
   }

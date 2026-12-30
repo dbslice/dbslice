@@ -142,17 +142,13 @@ test("derived cuts retain original item IDs and use the segment-joining option",
   assert.deepEqual(fromCut(data, null, request.dataFilterConfig), result);
 });
 
-test("a structured mesh maps a 2 by 2 surface to two triangles", async (t) => {
-  const surface = {
-    size: [2, 2],
-    x: [0, 1, 0, 1],
-    y: [0, 0, 1, 1],
-    z: [0, 0, 0, 0],
-    v: [3, 4, 5, 6],
-  };
-  t.mock.method(globalThis, "fetch", async () => Response.json({ surfaces: [surface] }));
-  const result = await fetchPlotData({ url: "surface", dataFilterType: "threeMeshFromStruct" });
-  assert.deepEqual(result.faceValues, [[3, 4, 6], [6, 5, 3]]);
+test("the retired threeMeshFromStruct filter reports an error before fetching", async (t) => {
+  const request = { url: "surface", dataFilterType: "threeMeshFromStruct" };
+  const read = t.mock.method(globalThis, "fetch", async () => Response.json({}));
+  const message = /threeMeshFromStruct.*removed/;
+  assert.throws(() => getDataFilterFunc(request.dataFilterType), message);
+  await assert.rejects(fetchPlotData(request), message);
+  assert.equal(read.mock.callCount(), 0);
 });
 
 test("mesh components retry failed reads and cache successful bytes outside config", async (t) => {
