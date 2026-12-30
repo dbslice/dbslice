@@ -1,0 +1,75 @@
+/* Let the text set the document width and the boards fill the spaces between paragraphs. */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: #172f36;
+  background: #fff;
+  font: 16px/1.6 system-ui, sans-serif;
+}
+main { width: min(94%, 1000px); margin: auto; padding: 0 14px 40px; }
+header, .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+header { padding: 18px 0; border-bottom: 1px solid #cbd7d6; font-size: 13px; }
+header strong { color: #11655f; letter-spacing: -.055em; font-size: 22px; line-height: 1; }
+a { color: #11655f; text-underline-offset: 3px; }
+header a, output { margin-left: auto; }
+h1, h2, .plot-title { letter-spacing: -.03em; line-height: 1.2; }
+h1 { font-size: clamp(32px, 4.8vw, 52px); margin: 36px 0 14px; letter-spacing: -.045em; }
+h2 { font-size: clamp(23px, 3vw, 29px); margin: 32px 0 10px; }
+p { max-width: 77ch; margin: 0 0 1em; color: #364f56; }
+.lead { font-size: clamp(17px, 2vw, 20px); line-height: 1.5; max-width: 72ch; }
+figure { margin: 24px 0; }
+.controls { margin-bottom: 20px; }
+.controls div { display: flex; gap: 6px; }
+button {
+  color: #3b555c;
+  font: 550 13px/1.45 system-ui, sans-serif;
+  background: white;
+  border: 1px solid #cdd8da;
+  border-radius: 5px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover { border-color: #719bb4; }
+button[aria-pressed=true] { color: #224f71; background: #e9f1f8; border-color: #b1c9dc; }
+:focus-visible { outline: 2px solid #236b9f; outline-offset: 2px; }
+output { font: 550 14px/1.6 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+figcaption, footer { font-size: 14px; line-height: 1.6; color: #4c6267; }
+figcaption { margin-top: 10px; border-top: 1px solid #dae1e2; padding: 10px 0 0; }
+figcaption b { margin-right: 7px; color: #11655f; white-space: nowrap; }
+#reset { margin-left: 8px; padding: 3px 9px; }
+#empty { position: absolute; inset: 45% 0 auto; text-align: center; max-width: none; }
+footer { border-top: 1px solid #cbd7d6; margin-top: 36px; }
+footer h2 { font-size: 17px; margin: 20px 0 8px; }
+footer p { max-width: none; }
+code { font-size: .95em; }
+
+/* Only the plots take input. The page supplies the surrounding controls. */
+.frame { position: relative; }
+.frame .board { pointer-events: none; }
+.frame .board-box { pointer-events: auto; }
+.frame .board-top-right-container { display: none !important; }
+.frame .plot-title { font-size: 16px; font-weight: 630; letter-spacing: -.015em; }
+.frame .tool-tip {
+  width: max-content;
+  max-width: 96%;
+  padding: 6px 9px;
+  font: 12px/1.4 system-ui, sans-serif;
+  background: #172f36;
+  color: white;
+  border-radius: 4px;
+}
+/* Both lean groups lie close to a plot edge. Centre the label between them. */
+.comparison .tool-tip { left: 50% !important; transform: translateX(-50%); }
+.model { background: #e0e0e0; }
+.model .plot-area { cursor: grab; }
+.model .plot-area:active { cursor: grabbing; }
+
+@media (max-width: 620px) {
+  main { width: 100%; padding: 0 16px 24px; }
+  header { gap: 9px; font-size: 12px; }
+  header a { display: none; }
+  button { padding: 6px 9px; }
+  output { margin-left: 0; }
+  .controls { justify-content: space-between; }
+  h1 { margin-top: 24px; }
+}

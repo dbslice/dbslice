@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hub loss and stator lean · dbslice</title>
+  <link rel="stylesheet" href="../../../src/style/dbslice.css">
+  <link rel="stylesheet" href="report.css">
+</head>
+<body>
+  <main>
+    <header>
+      <strong>dbslice</strong>
+      <span>Axial compressor stator study</span>
+      <a href="#source">Source and selection ↓</a>
+    </header>
+
+    <article>
+      <h1>Hub loss and stator lean</h1>
+      <p class="lead">Twenty-nine designs have the same blade count, yet their hub loss
+        coefficients fall into two distinct groups. How closely does that split follow
+        the lean of the stator blades?</p>
+
+      <figure aria-label="Hub loss distribution and relationship to lean">
+        <div class="controls">
+          <div role="group" aria-label="Select cases by hub loss">
+            <button data-group="all" aria-pressed="true">All cases</button>
+            <button data-group="lower" aria-pressed="false">Lower loss</button>
+            <button data-group="higher" aria-pressed="false">Higher loss</button>
+          </div>
+          <output id="selection" aria-live="polite">Loading cases…</output>
+        </div>
+        <div class="frame comparison">
+          <div id="comparison"></div>
+        </div>
+        <figcaption><b>Figure 1</b> Drag across the histogram to select a range.
+          The scatter plot and the exit profiles below follow the selection.</figcaption>
+      </figure>
+
+      <p>All 16 designs in the lower loss group have 16.72° of lean. The other 13
+        have almost none. The sample excludes intermediate angles, so the gap tells
+        us little about what happens between these two settings.</p>
+
+      <h2>Where does the loss change?</h2>
+      <p>At the hub wall (span fraction zero), the two groups overlap in exit loss.
+        At the sample nearest 10% span on each curve, all 16 designs with 16.72° of
+        lean have lower loss than any of the 13 designs with almost no lean.</p>
+
+      <figure aria-label="Exit loss profiles for the selected designs">
+        <div class="frame">
+          <div id="profiles"></div>
+          <p id="empty" hidden>No profiles in this range. <a href="#selection">Change the selection</a></p>
+        </div>
+        <figcaption><b>Figure 2</b> Each curve uses its own 55 span coordinates.
+          Hover over a curve or a scatter point to highlight the same case in both plots.</figcaption>
+      </figure>
+
+      <h2>Where were the profiles measured?</h2>
+      <p>The coloured plane downstream of the blades shows where the profiles were
+        taken. The model stays on <code>run_190</code>, the case with the highest hub loss
+        in the 16.72° group, as you change the selection above.</p>
+
+      <figure aria-label="Stator blades and exit plane for run 190">
+        <div class="frame model">
+          <div id="geometry"></div>
+        </div>
+        <figcaption>
+          <b>Figure 3</b> Drag the model to inspect the exit plane. Hold Shift and scroll to zoom.
+          <button id="reset" disabled>Reset view</button>
+        </figcaption>
+      </figure>
+
+      <p>To isolate the effect of lean, the next comparison should include the
+        intermediate angles and match designs at similar inlet angles and mass flow.</p>
+    </article>
+
+    <footer id="source">
+      <h2>Source and selection</h2>
+      <p>The <a href="https://demo.ai.dbslice.org/results/urn%3Adbslice%3Aentity%3A06fcbfad-20ac-4afd-bd59-bfa25638c15f">original analysis</a>
+        selected 29 of 590 designs. Each selected stator has 100 blades and either more
+        than 16° of lean or less than 1° in absolute value. The dimensionless hub loss coefficient
+        <code>Yp_hub</code> is rounded to eight decimal places.</p>
+      <p>Model © 2026 Graham Pullan, from the
+        <a href="https://github.com/dbslice/dbslice-ai-sample-data/releases/tag/v1.1.0">dbsliceAI sample data v1.1.0</a>,
+        licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+    </footer>
+  </main>
+  <script type="module" src="report.js"></script>
+</body>
+</html>
