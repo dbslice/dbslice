@@ -70,7 +70,8 @@ class Filter {
         dimension.filterAll();
         if (selectedRange.length !== 0) {
           const [lower, upper] = selectedRange;
-          dimension.filter((value) => value >= lower && value <= upper);
+          // Missing measurements are not zero, even when the interval includes zero.
+          dimension.filter((value) => value != null && value >= lower && value <= upper);
         }
       });
 

@@ -14,9 +14,9 @@ Dbslice v3 is under active development. Please visit <a href="https://www.dbslic
 
 Use Node.js 22 and a local Chrome installation. Set `CHROME_PATH` to a Chromium executable
 to override the browser choice. Run `npm ci`, then `npm test`. The suite checks the
-architecture, builds the ES module, runs unit tests and opens all three board pages
-in isolated browser contexts. Browser requests use repository files and require no
-running server.
+architecture, builds both ES modules, runs unit tests and opens the board and
+standalone examples in isolated browser contexts. Browser requests use repository
+files and require no running server.
 
 With Python 3 and NumPy available, `npm test` also converts temporary VTK files and
 reads the result through `TriMesh3D`. Set `PYTHON` to select a Python executable.
@@ -24,6 +24,188 @@ The converter test reports a skip if the interpreter or NumPy is missing.
 
 Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
 manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
+
+## Standalone SVG plots
+
+Five board components share four [renderers](src/renderers) with independent
+pages. Import them from
+`dbslice/renderers` in a bundled application or load `build/renderers.js` directly
+in a browser. The standalone module includes D3 and works without a board, WebGL
+or a data service.
+
+| Board component | Renderer | Data supplied by the host |
+| --- | --- | --- |
+| `MetaDataHistogram` | `HistogramRenderer` | Rows, property, original extent and brush range |
+| `MetaDataScatter` | `ScatterRenderer` | Rows and names of the X, Y and optional colour properties |
+| `MetaDataBarChart` | `BarChartRenderer` | Category counts and selected keys |
+| `MetaDataRankCorrBarChart` | `BarChartRenderer` | Ordered signed coefficients in `"correlation"` mode |
+| `LineSeries` | `LineSeriesRenderer` | Sampled profiles and optional cut positions |
+
+To try both hosts, run `npm run build`, serve the repository root with
+`python3 -m http.server 8000` and open the [standalone study](http://localhost:8000/test/plot-tests/standalone/)
+or the [linked board](http://localhost:8000/test/plot-tests/standalone/board.html).
+Both use [the same 29 cases](test/fixtures/hub-loss-29.json). Select the lower
+group, widen the range, move into the gap and clear. The counts should go from
+29 to 16, 29, 0 and back to 29. Hover over a profile to find its point, bin
+and separation category. Select **hub and casing** to isolate `run_205`.
+Select it again to restore the other cases.
+
+The [study](test/plot-tests/standalone/stator.js) joins the [lean angles](test/fixtures/stator-lean.json)
+and [exit measurements](test/fixtures/stator-exit.json) by case ID. The latter
+come from the Axial Compressor Stator Study metadata and stator exit line
+extracts. Each profile retains its own 55 span coordinates.
+
+### A histogram in a page
+
+Save this example at the repository root and open it through the same server.
+The page owns the original rows and the current selection. The renderer owns the
+axes, bars and brush inside the translated group.
+
+```html
+<svg width="480" height="270">
+  <g id="loss" transform="translate(53,26)"></g>
+</svg>
+<script type="module">
+  import { HistogramRenderer } from "./build/renderers.js";
+
+  const rows = [
+    { itemId: "A", loss: 0.02 },
+    { itemId: "B", loss: 0.03 },
+    { itemId: "C", loss: 0.05 },
+  ];
+  const histogram = new HistogramRenderer({
+    element: document.querySelector("#loss"),
+    onBrush: ({ range }) => draw(range),
+  });
+
+  function draw(range) {
+    const [low, high] = range;
+    const items = rows.filter(({ loss }) =>
+      !range.length || (loss != null && loss >= low && loss <= high)
+    );
+    histogram.update({
+      items, property: "loss", fullExtent: [0.02, 0.05], range,
+      width: 403, height: 204,
+    });
+  }
+  draw([]);
+</script>
+```
+
+Pass the inner width and height on each update. Apply margins once in the host.
+If you change them, also pass `layout.margin` for axis label placement. Reuse
+each instance across resizes. Call `highlightItems(ids)` to link views. Bars
+take category keys in place of item IDs. Pass `[]` to clear highlights and
+call `destroy()` when the view closes.
+
+- **Histogram.** Supply the original `fullExtent` even for an empty selection.
+  The optional `onBrush({ range, brushing })` reports inclusive data coordinates.
+  An empty range clears the constraint. While `brushing` is true the range is a
+  preview. Restoring a range through `update()` is silent. Omit `onBrush` for
+  static SVG. Set `layout.reBin` to fit a nonconstant selection after release.
+- **Scatter.** Construct `new ScatterRenderer({ element, onHighlight })` and call
+  `update({ items, xProperty, yProperty, width, height, layout })`. Give each
+  row a unique `itemId`. Hover reports an array of IDs and retains the difference
+  between `7` and `"7"`. Add `cProperty` and a full `colourDomain` to assign
+  consistent colours across views. To fix both axes, pass `fullExtents` keyed
+  by property and set `layout.noAxesAutoScale`. Filtering and resizing keep a
+  zoomed view. Changing axis properties or explicit limits resets it.
+
+### Category counts and correlations
+
+Pass an ordered array of `{ key, value }` pairs to each bar chart. For counts,
+the optional `onSelect(key)` reports a click or keyboard activation. The host
+toggles the key and supplies the new selection. To match a board, compute
+counts with the other filters applied, keeping all categories available.
+
+```js
+const counts = new BarChartRenderer({ element: countsGroup, onSelect: toggleCategory });
+counts.update({ bars: [{ key: "hub", value: 13 }], selectedKeys: ["hub"], width, height });
+
+const ranks = new BarChartRenderer({ element: rankGroup });
+ranks.update({
+  mode: "correlation", width, height,
+  bars: [{ key: "Inlet angle", value: -0.49 }, { key: "Tip loss", value: 0.74 }],
+});
+```
+
+Correlation mode draws a fixed −1 to 1 scale with a zero line. The board
+computes the coefficients for the current selection and orders them by
+increasing magnitude. The four inputs and hub loss have no ties in these 29
+cases, so the independent page can use the rank difference formula. Both
+omit correlations below two cases.
+
+### Line profiles
+
+```js
+const lines = new LineSeriesRenderer({ element: profileGroup, onHighlight: highlightCases });
+lines.update({
+  width, height,
+  series: [{ itemId: "A", label: "Case A", cKey: "baseline", data: samples }],
+  colourDomain: ["baseline", "revised"],
+  layout: { xLabel: "Exit loss", yLabel: "Span fraction", legendTitle: "Design" },
+});
+```
+
+Supply each profile's samples as ordered `{ x, y }` pairs. Hover reports item IDs.
+Zoom over one axis to adjust just that axis, or over the data to zoom both.
+Use `layout.panZoom: false` for a fixed view and `layout.xscale: "time"` for dates.
+For aligned profiles, `xAxisMean` or `yAxisMean` groups by `cKey` and shows
+the mean and one sample standard deviation on the chosen axis. Samples must
+correspond by index. The first profile supplies the other coordinate.
+
+For movable guides, pass `cuts` such as
+`[{ dimensionName: "span", type: "y", value: 0.5 }]` on update. The optional
+constructor callback `onCut({ dimensionName, value, brushing })` reports a
+drag. Call `setCut({ dimensionName, value })` to apply a linked change silently.
+Removing or rebinding a guide during a drag restores its original value
+and ends the preview with `brushing: false`.
+
+See the [page code](test/plot-tests/standalone/standalone.js) for all five
+views sharing a selection, including resize, hover and cleanup.
+
+### Axes, colours and legends
+
+The default margins are 26 px above the data, 24 on the right, 40 below and
+53 on the left. Horizontal bar charts use 24 on the left. The board reserves
+at least 24 px above and 36 below to fit horizontal titles, including when
+reopening an older board. The views share these `layout` settings.
+
+| Setting | Behaviour |
+| --- | --- |
+| `xLabel`, `yLabel` | Override the axis titles, for example with units. Arrows follow the direction of increasing values. An empty string hides a title. |
+| `xTickNumber`, `yTickNumber` | Request a tick count. Otherwise ticks adapt to the available space. Counts use integer positions. Tick settings leave bin edges unchanged. |
+| `xTickFormat`, `yTickFormat` | Supply a D3 number format such as `".3f"`. Time axes take a D3 time format. |
+| `grid` | Set to `false` to hide the gridlines. |
+| `colour`, `fillOpacity` | Single-colour marks default to steel blue (`#4682b4`). Bars use 70% fill opacity and points use 50% with a solid outline. |
+| `colourMap` | Supply an ordered array of colours. Legends and marks share a scale. Pass the same `colourDomain` to each renderer to keep colours consistent. |
+| `legend`, `legendTitle`, `legendFormat` | Scatter plots with `cProperty` and profiles with `cKey` show a legend by default. Set `legend: false` to hide it. Override the title or supply a D3 number format for numeric categories. |
+
+The legend sits flush right on the Y title row when space permits. On narrower
+plots it wraps above the title. If it needs more than 40% of the inner
+height, a count indicates the remaining entries. Enlarge the figure before
+exporting to show more categories.
+
+### Exporting a PNG
+
+In a browser, `svgToPng` returns a PNG Blob of the current SVG, including its
+axes and legend. The default is 2× resolution on a white background.
+Use `background: null` for transparency.
+
+```js
+import { svgToPng } from "dbslice/renderers";
+
+const png = await svgToPng(document.querySelector("#loss").ownerSVGElement);
+```
+
+On a board the axes extend outside the inner SVG. Pass the margins explicitly
+with `await svgToPng(plot.plotAreaSel.node(), { margin: plot.layout.margin })`.
+The image uses the SVG's own presentation attributes, inline styles and text
+colour. Page headers, HTML tooltips and external stylesheets stay outside the
+image. For headless output, render into an SVG document and pass the complete
+SVG to the host's rasteriser.
+
+## Boards
 
 ### Saving and reopening a board
 

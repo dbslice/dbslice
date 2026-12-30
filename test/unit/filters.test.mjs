@@ -1,8 +1,55 @@
 // Check range ownership and population changes through the same observable commands
 // that the metadata plots issue.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Dataset } from "../../build/dbslice.js";
+
+test("an active range includes its endpoints and excludes missing measurements", () => {
+  const dataset = new Dataset({
+    data: [
+      { itemId: "zero", x: 0 },
+      { itemId: "missing", x: null },
+      { itemId: "one", x: 1 },
+    ],
+    continuousProperties: ["x"],
+  });
+  dataset.applyOptions();
+  const filter = dataset.createFilter();
+  const select = filter.requestSetContinuousFilterRange;
+  select.state = { dimId: 0, range: [-0.1, 0.1], brushing: false };
+  assert.deepEqual(filter.itemIdsInFilter.state.itemIds, ["zero"]);
+  select.state = { dimId: 0, range: [0, 1], brushing: false };
+  assert.deepEqual(filter.itemIdsInFilter.state.itemIds.slice().sort(), ["one", "zero"]);
+  select.state = { dimId: 0, range: [], brushing: false };
+  assert.deepEqual(filter.itemIdsInFilter.state.itemIds.slice().sort(), ["missing", "one", "zero"]);
+});
+
+test("rounding a measured value onto a brush endpoint changes exactly one case", () => {
+  const fixture = new URL("../fixtures/hub-loss-29.json", import.meta.url);
+  const { items, property } = JSON.parse(readFileSync(fixture, "utf8"));
+  function selectedIds(data) {
+    const dataset = new Dataset({ data, continuousProperties: [property] });
+    dataset.applyOptions();
+    const filter = dataset.createFilter();
+    filter.requestSetContinuousFilterRange.state = {
+      dimId: 0,
+      range: [0.03307509, 0.040],
+      brushing: false,
+    };
+    return filter.itemIdsInFilter.state.itemIds;
+  }
+
+  // Only run_194 sits on this threshold at eight decimal places.
+  const original = items.map((row) => {
+    return row.itemId === "run_194" ? { ...row, Yp_hub: 0.033075085970883364 } : row;
+  });
+  const roundedIds = selectedIds(items);
+  const originalIds = selectedIds(original);
+  assert.equal(roundedIds.length, 7);
+  assert.equal(originalIds.length, 6);
+  assert.deepEqual(roundedIds.filter((id) => id !== "run_194"), originalIds);
+});
 
 function makeDataset() {
   const dataset = new Dataset({

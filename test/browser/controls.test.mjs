@@ -21,7 +21,11 @@ test("a histogram binds its first fetched filter and resizes without fetching ag
       position: { targetId: host.id, width: 450, height: 300 },
       boxes: [{
         position: { x: 0, y: 0, width: 300, height: 220 },
-        component: { type: "MetaDataHistogram", fetchData: { url: "/histogram-input.json" } },
+        component: {
+          type: "MetaDataHistogram",
+          fetchData: { url: "/histogram-input.json" },
+          layout: { margin: { top: 5, right: 20, bottom: 30, left: 53 } },
+        },
       }],
     });
     board.make();
@@ -30,6 +34,8 @@ test("a histogram binds its first fetched filter and resizes without fetching ag
   const areaId = await histogram.evaluate((box) => box.component.plotAreaId);
   const brush = page.locator(`#${areaId} .gbrush`);
   await brush.waitFor({ state: "attached" });
+  const margin = await histogram.evaluate(({ component }) => component.layout.margin);
+  assert.deepEqual(margin, { top: 24, right: 20, bottom: 36, left: 53 });
   const bins = await histogram.evaluate(({ component }) => {
     const inline = window.testBoard.boxes.find((box) => {
       return box.component.componentType === "MetaDataHistogram";
@@ -126,7 +132,7 @@ test("changing metadata properties replaces the active dimension and its group",
   });
   assert.deepEqual(result, {
     retained: true,
-    label: "Peak f",
+    label: "Peak f →",
     categories: ["Laminar", "Turbulent"],
     index: 2,
     empty: true,

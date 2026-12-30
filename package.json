@@ -3,9 +3,15 @@
   "version": "3.1.0",
   "description": "hierarchical data vis",
   "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./renderers": "./src/renderers/index.js",
+    "./*": "./*"
+  },
   "type": "module",
   "files": [
     "build/dbslice.js",
+    "build/renderers.js",
     "src",
     "python_utils/vtk_to_tm3.py"
   ],

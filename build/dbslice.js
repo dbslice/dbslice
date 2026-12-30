@@ -206,6 +206,21 @@ function group(values, ...keys) {
   return nest(values, identity$7, identity$7, keys);
 }
 
+function groups(values, ...keys) {
+  return nest(values, Array.from, identity$7, keys);
+}
+
+function flatten$2(groups, keys) {
+  for (let i = 1, n = keys.length; i < n; ++i) {
+    groups = groups.flatMap(g => g.pop().map(([key, value]) => [...g, key, value]));
+  }
+  return groups;
+}
+
+function flatGroup(values, ...keys) {
+  return flatten$2(groups(values, ...keys), keys);
+}
+
 function nest(values, map, reduce, keys) {
   return (function regroup(values, i) {
     if (i >= keys.length) return reduce(values);
@@ -53781,6 +53796,1418 @@ function getDataFilterFunc(dataFilterType) {
   if (Object.hasOwn(transforms, dataFilterType)) {
     return transforms[dataFilterType];
   }
+}
+
+// Draw quantitative SVG axes with titles, ticks and optional gridlines.
+
+const svgMargin = { top: 26, right: 24, bottom: 40, left: 53 };
+
+// Older boards reserved only 5 px above the data for a rotated Y title.
+function axisMargins(requested) {
+  const margin = { ...svgMargin, ...requested };
+  margin.top = Math.max(24, margin.top);
+  margin.bottom = Math.max(36, margin.bottom);
+  return margin;
+}
+
+function styleAxis(group) {
+  group.attr("font-family", "system-ui, sans-serif")
+    .attr("font-size", 11)
+    .style("font-variant-numeric", "tabular-nums");
+  group.select(".domain").attr("stroke", "none");
+}
+
+// Keep grids outside the axis groups. Otherwise their bounding boxes intercept
+// pan and zoom gestures intended for the data area or the other axis.
+function gridLines(group, axis, className, layout) {
+  const values = layout.grid === false ? [] : axis.selectAll(".tick").data();
+  return group.selectAll("." + className).data(values).join("line")
+    .attr("class", "grid-line " + className)
+    .attr("pointer-events", "none")
+    .attr("stroke", "currentColor")
+    .attr("stroke-opacity", 0.1)
+    .lower();
+}
+
+function countTicks(axis, scale, ticks) {
+  axis.tickValues(scale.ticks(ticks).filter(Number.isInteger)).tickFormat(format("d"));
+}
+
+function drawHorizontalAxis(group, { x, height, xLabel, layout, counts = false }) {
+  const width = x.range()[1];
+  const ticks = layout.xTickNumber ?? Math.max(1, Math.floor(width / 68));
+  const bottom = axisBottom(x).ticks(ticks).tickSizeOuter(0);
+  const [start, end] = x.domain();
+  if (counts) {
+    countTicks(bottom, x, ticks);
+  }
+  if (layout.xTickFormat != null) {
+    const format$1 = start instanceof Date ? timeFormat : format;
+    bottom.tickFormat(format$1(layout.xTickFormat));
+  }
+
+  const xAxis = group.selectAll(".axis-x").data([null]).join("g")
+    .attr("class", "axis-x x-axis")
+    .attr("transform", `translate(0,${height})`)
+    .call(bottom)
+    .call(styleAxis);
+  gridLines(group, xAxis, "grid-x", layout)
+    .attr("x1", x).attr("x2", x).attr("y2", height);
+
+  let title = layout.xLabel ?? xLabel;
+  if (title && +start !== +end && !/[→←]/.test(title)) {
+    title = start < end ? `${title} →` : `← ${title}`;
+  }
+  xAxis.selectAll(".x-axis-label").data([title]).join("text")
+    .attr("class", "x-axis-label x-axis-text")
+    .attr("fill", "currentColor").attr("text-anchor", "end")
+    .attr("x", width).attr("y", (layout.margin?.bottom ?? svgMargin.bottom) - 4)
+    .text(title);
+  return xAxis;
+}
+
+function drawAxes(group, { x, y, xLabel, yLabel, layout, counts = false }) {
+  const height = y.range()[0];
+  const margin = { ...svgMargin, ...layout.margin };
+  const xAxis = drawHorizontalAxis(group, { x, height, xLabel, layout });
+  const ticks = layout.yTickNumber ?? Math.max(1, Math.floor(height / 34));
+  const left = axisLeft(y).ticks(ticks).tickSizeOuter(0);
+  if (counts) {
+    countTicks(left, y, ticks);
+    xAxis.select(".domain").attr("stroke", "currentColor");
+  }
+  if (layout.yTickFormat != null) {
+    left.tickFormat(format(layout.yTickFormat));
+  }
+
+  const yAxis = group.selectAll(".axis-y").data([null]).join("g")
+    .attr("class", "axis-y y-axis")
+    .call(left)
+    .call(styleAxis);
+  gridLines(group, yAxis, "grid-y", layout)
+    .attr("y1", y).attr("y2", y).attr("x2", x.range()[1]);
+
+  const [low, high] = y.domain();
+  let title = layout.yLabel ?? yLabel;
+  if (title && low !== high && !/[↑↓]/.test(title)) {
+    title = low < high ? `↑ ${title}` : `↓ ${title}`;
+  }
+  yAxis.selectAll(".y-axis-label").data([title]).join("text")
+    .attr("class", "y-axis-label y-axis-text")
+    .attr("fill", "currentColor").attr("text-anchor", "start")
+    .attr("x", 3 - margin.left).attr("y", 13 - margin.top)
+    .text(title);
+  return { xAxis, yAxis };
+}
+
+// Draw labelled horizontal bars in the order supplied by the host.
+
+class BarChartRenderer {
+  constructor({ element, onSelect }) {
+    this.root = select$1(element).append("g").attr("class", "bar-chart");
+    this.axes = this.root.append("g").attr("class", "axes");
+    this.zero = this.root.append("line")
+      .attr("class", "y-axis zero-line")
+      .attr("stroke", "currentColor");
+    this.rows = this.root.append("g")
+      .attr("font-family", "system-ui, sans-serif")
+      .style("font-variant-numeric", "tabular-nums");
+    this.colour = ordinal();
+    this.highlights = new Set();
+    this.onSelect = onSelect;
+  }
+
+  update({
+    bars,
+    selectedKeys = [],
+    colourDomain,
+    mode = "count",
+    width,
+    height,
+    layout = {},
+  }) {
+    if (!this.root) {
+      return;
+    }
+    if (width <= 0 || height <= 0) {
+      this.root.attr("display", "none");
+      return;
+    }
+    this.root.attr("display", null);
+
+    const counts = mode === "count";
+    const visible = layout.removeZeroBar ? bars.filter((bar) => bar.value !== 0) : bars;
+
+    // Keep zero counts at the origin. Clamp tiny round-off beyond ±1 for perfect correlations.
+    const domain = counts ? [0, max$1(visible, (bar) => bar.value) || 1] : [-1, 1];
+    const x = linear$1().domain(domain).range([0, width]).clamp(true);
+    const y = band()
+      .domain(visible.map((bar) => bar.key))
+      .range([0, height])
+      .padding(0.2);
+    const xLabel = counts ? "Count" : "Rank correlation";
+    drawHorizontalAxis(this.axes, { x, height, xLabel, layout, counts });
+    this.zero.attr("x1", x(0)).attr("x2", x(0)).attr("y2", height);
+
+    // Without a declared domain, remember colours as categories leave and re-enter.
+    const palette = layout.colourByProperty ? Tableau10 : [layout.colour ?? "#4682b4"];
+    this.colour.range(layout.colourMap ?? palette);
+    if (colourDomain) {
+      this.colour.domain(colourDomain);
+    }
+
+    const selected = new Set(selectedKeys);
+    const format$1 = format(layout.valueFormat ?? (counts ? "d" : ".2f"));
+    const rows = this.rows.selectAll(".bar-row")
+      // D3 stringifies join keys. Keep numeric and string categories distinct.
+      .data(visible, (bar) => `${typeof bar.key}:${bar.key}`)
+      .join(
+        (enter) => this.createRows(enter),
+        (update) => update,
+        (exit) => exit.on(".bar", null).remove(),
+      )
+      .attr("transform", (bar) => `translate(0,${y(bar.key)})`);
+
+    rows.select("rect")
+      .attr("x", (bar) => x(Math.min(0, bar.value)))
+      .attr("width", (bar) => Math.abs(x(bar.value) - x(0)))
+      .attr("height", y.bandwidth())
+      .style("fill", (bar) => this.colour(bar.key))
+      .attr("fill-opacity", layout.fillOpacity ?? 0.7)
+      .attr("opacity", (bar) => !selected.size || selected.has(bar.key) ? 1 : 0.2);
+
+    // A light outline keeps labels legible over both the grid and a custom palette.
+    rows.selectAll("text")
+      .attr("y", y.bandwidth() / 2)
+      .attr("dy", "0.35em")
+      .attr("fill", "currentColor")
+      .attr("stroke", "white")
+      .attr("stroke-width", 3)
+      .attr("stroke-linejoin", "round")
+      .attr("paint-order", "stroke")
+      .attr("font-size", Math.min(12, y.step() * 0.8));
+    rows.select(".bar-key")
+      .attr("class", counts ? "bar-key key-label" : "bar-key keyLabel")
+      .attr("x", 5)
+      .text((bar) => bar.key);
+    rows.select(".bar-value")
+      .attr("x", width - 5)
+      .attr("text-anchor", "end")
+      .text((bar) => format$1(bar.value));
+
+    if (this.onSelect) {
+      rows.attr("aria-pressed", (bar) => selected.has(bar.key));
+    }
+    this.drawHighlights();
+  }
+
+  createRows(enter) {
+    const rows = enter.append("g").attr("class", "bar-row");
+    rows.append("rect").attr("class", "bar");
+    rows.append("text").attr("class", "bar-key");
+    rows.append("text").attr("class", "bar-value");
+    if (this.onSelect) {
+      rows.attr("role", "button")
+        .attr("tabindex", 0)
+        .style("cursor", "pointer")
+        .on("click.bar", (event, bar) => this.onSelect(bar.key))
+        .on("keydown.bar", (event, bar) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            this.onSelect(bar.key);
+          }
+        });
+    }
+    return rows;
+  }
+
+  highlightItems(keys) {
+    this.highlights = new Set(keys);
+    this.drawHighlights();
+  }
+
+  drawHighlights() {
+    this.rows?.selectAll(".bar")
+      .style("stroke", "red")
+      .style("stroke-width", (bar) => this.highlights.has(bar.key) ? "4px" : "0px");
+  }
+
+  destroy() {
+    this.rows?.selectAll(".bar-row").on(".bar", null);
+    this.root?.remove();
+    this.root = null;
+    this.axes = null;
+    this.zero = null;
+    this.rows = null;
+    this.onSelect = null;
+    this.highlights.clear();
+  }
+}
+
+// D3 brush and zoom attach temporary listeners to the window during a drag.
+
+function captureMouseDrag(event, namespace) {
+  const view = select$1(event.view);
+  const mouseup = view.on(`mouseup.${namespace}`);
+  return () => {
+    if (mouseup && view.on(`mouseup.${namespace}`) === mouseup) {
+      view.on(`mousemove.${namespace} mouseup.${namespace}`, null);
+      if (namespace === "brush") {
+        view.on("keydown.brush keyup.brush", null);
+      }
+      yesdrag$1(event.view);
+    }
+  };
+}
+
+// Draw a histogram in an SVG element or a translated group.
+
+class HistogramRenderer {
+  constructor({ element, onBrush }) {
+    this.root = select$1(element).append("g").attr("class", "histogram");
+    this.axes = this.root.append("g").attr("class", "axes");
+    this.bars = this.root.append("g").attr("class", "gbars");
+    this.highlights = new Set();
+    this.brushing = false;
+
+    if (onBrush) {
+      this.brushArea = this.root.append("g").attr("class", "gbrush");
+      this.brush = brushX().on("start brush end", (event) => {
+        // D3 also dispatches events when restoring the range after layout.
+        const source = event.sourceEvent;
+        if (!source) {
+          return;
+        }
+        source.stopPropagation();
+        if (event.type === "start" && source.type === "mousedown") {
+          this.cancelDrag = captureMouseDrag(source, "brush");
+        }
+        this.brushing = event.type !== "end";
+        if (!this.brushing) {
+          this.cancelDrag = null;
+        }
+        const range = event.selection ? event.selection.map(this.brushScale.invert) : [];
+        onBrush({ range, brushing: this.brushing });
+      });
+    }
+  }
+
+  update({ items, property, fullExtent, range = [], width, height, layout = {} }) {
+    if (!this.root) {
+      return;
+    }
+    if (width <= 0 || height <= 0 || fullExtent?.[0] == null) {
+      this.root.attr("display", "none");
+      return;
+    }
+    this.root.attr("display", null);
+
+    // The first frame uses the original population. During a drag keep the
+    // domain fixed even as the host supplies progressively smaller subsets.
+    if (!this.brushing) {
+      let bounds = fullExtent;
+      if (this.property === property && layout.reBin && items.length) {
+        const extent$1 = extent(items, (item) => item[property]);
+        if (extent$1[0] < extent$1[1]) {
+          bounds = extent$1;
+        }
+      }
+      this.property = property;
+      const [min, max] = bounds;
+      // Constant values still need a visible interval, including at zero.
+      const span = max - min || Math.abs(min) || 1;
+      this.xDomain = [min - 0.05 * span, max + 0.05 * span];
+    }
+
+    const x = linear$1().domain(this.xDomain).range([0, width]);
+    // Tick labels and bin thresholds are independent. Keep the original rows
+    // in each bin for linked highlighting, even when values coincide.
+    const binItems = bin()
+      .value((item) => item[property])
+      .domain(x.domain())
+      .thresholds(x.ticks(20));
+    const bins = binItems(items);
+    const maxCount = max$1(bins, (bin) => bin.length) || 1;
+    const y = linear$1().domain([0, maxCount]).range([height, 0]);
+    drawAxes(this.axes, { x, y, xLabel: property, yLabel: "Count", layout, counts: true });
+
+    const gapPx = 1;
+    this.bars.selectAll(".bar")
+      .data(bins)
+      .join("rect")
+      .attr("class", "bar")
+      .attr("x", (bin) => x(bin.x0) + gapPx)
+      .attr("y", (bin) => y(bin.length))
+      .attr("width", (bin) => Math.max(0, x(bin.x1) - x(bin.x0) - gapPx))
+      .attr("height", (bin) => height - y(bin.length))
+      .style("fill", layout.colour ?? "#4682b4")
+      .attr("fill-opacity", layout.fillOpacity ?? 0.7);
+    if (this.highlights.size) {
+      this.drawHighlights();
+    }
+
+    if (this.brush && !this.brushing) {
+      this.brushScale = x;
+      this.brush.extent([[0, 0], [width, height]]);
+      const toPixel = x.copy().clamp(true);
+      const pixelRange = range?.length ? range.map(toPixel) : null;
+      this.brushArea.call(this.brush).call(this.brush.move, pixelRange);
+      this.brushArea.select(".selection")
+        .attr("fill", "#4682b4").attr("fill-opacity", 0.14).attr("stroke", "#326389");
+      this.brushArea.selectAll(".handle").attr("fill", "#326389").attr("fill-opacity", 0.65);
+    }
+  }
+
+  highlightItems(ids) {
+    this.highlights = new Set(ids);
+    this.drawHighlights();
+  }
+
+  drawHighlights() {
+    this.bars?.selectAll(".bar")
+      .style("stroke", "red")
+      .style("stroke-width", (bin) => {
+        const selected = bin.some((item) => this.highlights.has(item.itemId));
+        return selected ? "4px" : "0px";
+      });
+  }
+
+  destroy() {
+    this.cancelDrag?.();
+    this.cancelDrag = null;
+    this.brush?.on("start brush end", null);
+    this.brushArea?.on(".brush", null);
+    this.root?.remove();
+    this.root = null;
+    this.brushArea = null;
+    this.axes = null;
+    this.bars = null;
+    this.highlights.clear();
+  }
+}
+
+// Lay out an SVG colour key in scale order, including in a headless document.
+
+const rowHeight = 16;
+const labelOffset = 14;
+
+// Allow for wide letters and symbols without requiring browser text measurement.
+function textWidth(text) {
+  let width = 0;
+  for (const letter of text) {
+    if (/[ .,:;!'ijl|]/.test(letter)) {
+      width += 4;
+    } else if (/[MWmw@%]|[^\x20-\x7e]/.test(letter)) {
+      width += 12;
+    } else if (/[A-Z]/.test(letter)) {
+      width += 9;
+    } else {
+      width += 7;
+    }
+  }
+  return width;
+}
+
+function wrapLabel(label, width) {
+  const lines = [""];
+  let used = 0;
+  for (const word of label.match(/\S+\s*|\s+/g) ?? []) {
+    if (used && used + textWidth(word) > width) {
+      lines.push("");
+      used = 0;
+    }
+    for (const letter of word) {
+      const size = textWidth(letter);
+      if (used + size > width) {
+        lines.push("");
+        used = 0;
+      }
+      lines[lines.length - 1] += letter;
+      used += size;
+    }
+  }
+  return lines;
+}
+
+function drawColourLegend(group, { colour, title, yLabel, layout, width, height }) {
+  group.selectAll("*").remove();
+  if (!colour || layout.legend === false || width <= 0 || height <= 0) {
+    return 0;
+  }
+  const labels = layout.legendFormat ? format(layout.legendFormat) : String;
+  const entries = colour.domain().map((value) => ({
+    label: labels(value),
+    colour: colour(value),
+  }));
+  if (!entries.length) {
+    return 0;
+  }
+  const maxHeight = height * 0.4;
+
+  group.style("font-family", "system-ui, sans-serif")
+    .style("font-size", "11px")
+    .style("fill", "currentColor");
+
+  const boxes = [];
+  function place(label, offset) {
+    if (width < offset + 12) {
+      return null;
+    }
+    const previous = boxes.at(-1);
+    const length = offset + textWidth(label);
+    const inline = previous && previous.right + 12 + length <= width;
+    const x = inline ? previous.right + 12 : 0;
+    const top = inline ? previous.top : previous?.bottom ?? 0;
+    const lines = length > width ? wrapLabel(label, width - offset) : [label];
+    const bottom = top + lines.length * rowHeight;
+    if (bottom > maxHeight) {
+      return null;
+    }
+    return { x, top, lines, right: x + length, bottom };
+  }
+
+  const legendTitle = layout.legendTitle ?? title;
+  const heading = legendTitle && place(legendTitle, 0);
+  if (heading) {
+    boxes.push({ ...heading, title: true });
+  }
+  let shown = 0;
+  for (const entry of entries) {
+    const box = place(entry.label, labelOffset);
+    if (!box) {
+      break;
+    }
+    boxes.push({ ...box, entry });
+    shown++;
+  }
+
+  // Reclaim just enough space for the count, including when the last row is full.
+  while (shown < entries.length) {
+    const count = "+" + (entries.length - shown);
+    const full = count + " more";
+    const box = (textWidth(full) <= width && place(full, 0)) || place(count, 0);
+    if (box || !boxes.length) {
+      const hidden = entries.slice(shown).map((entry) => entry.label).join(", ");
+      if (!box) {
+        group.append("title").text(hidden);
+        return 0;
+      }
+      boxes.push({ ...box, hidden });
+      break;
+    }
+    if (boxes.pop().entry) {
+      shown--;
+    }
+  }
+
+  for (const box of boxes) {
+    const row = group.append("g").attr("transform", `translate(${box.x},${box.top})`);
+    if (box.entry) {
+      row.attr("class", "legend-entry");
+      row.append("rect").attr("y", 3).attr("width", 10).attr("height", 10)
+        .attr("fill", box.entry.colour);
+    } else if (box.hidden) {
+      row.attr("class", "legend-overflow").append("title").text(box.hidden);
+    }
+    const text = row.append("text");
+    if (box.title) {
+      text.attr("class", "legend-title").attr("font-weight", 600);
+    }
+    box.lines.forEach((line, i) => {
+      text.append("tspan").attr("x", box.entry ? labelOffset : 0)
+        .attr("y", 12 + i * rowHeight).text(line);
+    });
+  }
+  // The browser can measure the final text. Server-side SVG documents may
+  // have no layout engine, so keep the conservative widths used for wrapping.
+  const margin = { ...svgMargin, ...layout.margin };
+  const bounds = group.node().getBBox?.();
+  const right = bounds?.width ? bounds.x + bounds.width : Math.max(...boxes.map((b) => b.right));
+  const x = Math.max(0, width - right);
+  const label = layout.yLabel ?? yLabel;
+  const labelEnd = label ? 3 - margin.left + textWidth(`↑ ${label}`) : 0;
+  const singleRow = boxes.at(-1).bottom === rowHeight;
+  const shared = singleRow && (!label || x >= labelEnd + 14);
+  const y = (shared ? 1 : 3) - margin.top;
+  group.attr("transform", `translate(${x},${y})`);
+  return shared ? 0 : Math.min(maxHeight, boxes.at(-1).bottom + 5);
+}
+
+// Draw profiles, grouped sample statistics and movable cuts in an SVG or group.
+
+let nextClipId$1 = 0;
+
+class LineSeriesRenderer {
+  constructor({ element, tooltip, onHighlight, onCut }) {
+    this.element = element;
+    this.tooltip = select$1(tooltip);
+    this.onHighlight = onHighlight;
+    this.onCut = onCut;
+    this.highlighted = new Set();
+    this.colour = ordinal();
+
+    do {
+      this.clipId = `dbslice-lines-clip-${++nextClipId$1}`;
+    } while (element.ownerDocument.getElementById(this.clipId));
+  }
+
+  update({ series = [], width, height, layout = {}, colourDomain, cuts = layout.cuts }) {
+    if (!this.element) {
+      return;
+    }
+    const profiles = series.filter((profile) => profile.data?.length);
+    if (width <= 0 || height <= 0 || !profiles.length) {
+      this.releaseDrawing();
+      return;
+    }
+
+    if (!this.root) {
+      this.createDrawing();
+    }
+    this.tooltip.style("opacity", 0);
+    this.layout = layout;
+    this.lineWidth = layout.lineWidth ?? 2.5;
+    this.width = width;
+
+    // The full category order keeps colours stable when only a subset is visible.
+    const domain = colourDomain ?? (Array.isArray(layout.cSet) ? layout.cSet : null);
+    const property = layout.cProperty ?? (typeof layout.cSet === "string" ? layout.cSet : "");
+    if (domain || this.colourProperty !== property) {
+      this.colour.domain(domain ?? []);
+    }
+    this.colourProperty = property;
+    this.colour.range(layout.colourMap ?? Tableau10);
+    const keyed = profiles.filter((profile) => profile.cKey !== undefined);
+    for (const profile of keyed) {
+      this.colour(profile.cKey);
+    }
+
+    let legendHeight = 0;
+    if (keyed.length) {
+      legendHeight = drawColourLegend(this.legend, {
+        colour: this.colour,
+        title: property,
+        yLabel: layout.yLabel ?? layout.yAxisLabel,
+        layout,
+        width,
+        height,
+      });
+    } else {
+      this.legend.selectAll("*").remove();
+    }
+    this.height = height - legendHeight;
+    this.area.attr("transform", `translate(0,${legendHeight})`);
+    this.area.selectAll(".clip-rect, .zoom-area").attr("width", width).attr("height", this.height);
+
+    this.setScales(profiles);
+    this.bindProfiles(profiles);
+    this.setCuts(cuts);
+    const { xAxis, yAxis } = this.drawView();
+
+    // Gridlines extend into the data. Give each axis a separate hit area in its margin.
+    const margin = layout.margin ?? {};
+    xAxis.selectAll(".axis-hit").data([null]).join("rect")
+      .attr("class", "axis-hit").attr("fill", "transparent")
+      .attr("width", width).attr("height", margin.bottom ?? svgMargin.bottom).lower();
+    const left = margin.left ?? svgMargin.left;
+    yAxis.selectAll(".axis-hit").data([null]).join("rect")
+      .attr("class", "axis-hit").attr("fill", "transparent")
+      .attr("x", -left).attr("width", left).attr("height", this.height).lower();
+
+    if (layout.panZoom === false) {
+      this.releaseZoom();
+    } else {
+      this.bindZoom(this.area, "both");
+      this.bindZoom(xAxis, "x");
+      this.bindZoom(yAxis, "y");
+    }
+  }
+
+  createDrawing() {
+    this.root = select$1(this.element).append("g").attr("class", "line-series");
+    this.legend = this.root.append("g").attr("class", "legend");
+    this.area = this.root.append("g");
+    this.area.append("defs").append("clipPath").attr("id", this.clipId)
+      .append("rect").attr("class", "clip-rect");
+    this.area.append("rect").attr("class", "zoom-area").attr("fill", "transparent");
+    this.axes = this.area.append("g");
+    this.marks = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
+    this.guides = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
+    this.zoom = {
+      both: zoom$1().scaleExtent([0.5, Infinity]),
+      x: zoom$1(),
+      y: zoom$1(),
+    };
+  }
+
+  setScales(profiles) {
+    const layout = this.layout;
+    if (layout.segmentedLine) {
+      // Mesh segments need both endpoints, including when their order is reversed.
+      let xMin = Infinity;
+      let xMax = -Infinity;
+      let yMin = Infinity;
+      let yMax = -Infinity;
+      for (const profile of profiles) {
+        for (const segment of profile.data) {
+          for (const [x, y] of segment) {
+            xMin = Math.min(xMin, x);
+            xMax = Math.max(xMax, x);
+            yMin = Math.min(yMin, y);
+            yMax = Math.max(yMax, y);
+          }
+        }
+      }
+      this.xDataRange = [xMin, xMax];
+      this.yDataRange = [yMin, yMax];
+    } else {
+      this.xDataRange = sampleRange(profiles, "x");
+      this.yDataRange = sampleRange(profiles, "y");
+    }
+
+    // Explicit ranges keep their current zoom through a resize. A changed
+    // range or scale type establishes a new view, even with the same samples.
+    const time$1 = layout.xscale === "time";
+    if (time$1 !== this.time || !sameRange(layout.xRange, this.xRange)) {
+      this.xRange = layout.xRange?.slice() ?? paddedRange(this.xDataRange);
+      this.xScale = time$1 ? time() : linear$1();
+      this.xScale.domain(this.xRange);
+      this.time = time$1;
+    }
+    if (!sameRange(layout.yRange, this.yRange)) {
+      this.yRange = layout.yRange?.slice() ?? paddedRange(this.yDataRange);
+      this.yScale = linear$1().domain(this.yRange);
+    }
+    this.xScale.range([0, this.width]);
+    this.yScale.range([this.height, 0]);
+  }
+
+  bindProfiles(profiles) {
+    const { xAxisMean, yAxisMean, enableTips } = this.layout;
+    const showMeans = xAxisMean || yAxisMean;
+    const bands = showMeans ? meanBands(profiles, xAxisMean ? "x" : "y") : [];
+
+    // Keep numeric and string IDs distinct after D3 converts join keys to strings.
+    const groups = this.marks.selectAll(".plot-series")
+      .data(showMeans ? [] : profiles, (profile, i) => {
+        if (profile.itemId == null) {
+          return `index:${i}`;
+        }
+        return `${typeof profile.itemId}:${profile.itemId}`;
+      })
+      .join(
+        (enter) => {
+          const group = enter.append("g").attr("class", "plot-series");
+          group.append("path").attr("class", "line").attr("fill", "none");
+          return group;
+        },
+        (update) => update,
+        (exit) => {
+          exit.select(".line").on(".profile", null);
+          exit.remove();
+        }
+      )
+      .attr("series-name", (profile) => profile.label ?? profile.itemId);
+    this.lines = groups.select(".line");
+    this.areas = this.marks.selectAll(".area").data(bands).join("path").attr("class", "area");
+    this.means = this.marks.selectAll(".mean-line").data(bands)
+      .join("path").attr("class", "mean-line").attr("fill", "none").raise();
+
+    this.drawHighlight();
+    this.highlightMean();
+    const tips = enableTips !== false;
+    this.lines.on(".profile", null);
+    this.means.on(".profile", null);
+    if (tips) {
+      this.lines
+        .on("mouseover.profile", (event, profile) => {
+          this.lines.style("stroke", "#d3d3d3");
+          select$1(event.currentTarget)
+            .style("stroke", this.lineColour(profile.cKey))
+            .style("stroke-width", "4px")
+            .each(raiseSeries);
+          this.showTip(event, profile.label ?? profile.itemId);
+          if (profile.itemId != null) {
+            this.onHighlight?.([profile.itemId]);
+          }
+        })
+        .on("mouseout.profile", (event, profile) => {
+          this.tooltip.style("opacity", 0);
+          if (!this.layout.timeSync) {
+            this.drawHighlight();
+          }
+          if (profile.itemId != null) {
+            this.onHighlight?.([]);
+          }
+        });
+      this.means
+        .on("mouseover.profile", (event, band) => {
+          this.highlightMean(band);
+          this.showTip(event, band.c);
+        })
+        .on("mouseout.profile", () => {
+          this.tooltip.style("opacity", 0);
+          this.highlightMean();
+        });
+    }
+    if (this.tooltip.empty()) {
+      this.marks.selectAll(".line, .mean-line").selectAll("title")
+        .data((row) => tips ? [row] : [])
+        .join("title").text((row) => row.label ?? row.itemId ?? row.c);
+    }
+  }
+
+  drawView() {
+    const x = this.xScale;
+    const y = this.yScale;
+    const { layout } = this;
+    const axes = drawAxes(this.axes, {
+      x,
+      y,
+      xLabel: layout.xAxisLabel,
+      yLabel: layout.yAxisLabel,
+      layout,
+    });
+
+    if (layout.segmentedLine) {
+      // Each segment is an independent SVG subpath, so gaps stay open.
+      const segment = line().x((point) => x(point[0])).y((point) => y(point[1]));
+      this.lines.attr("d", (profile) => profile.data.map((pair) => segment(pair)).join(""));
+    } else {
+      const line$1 = line().x((point) => x(point.x)).y((point) => y(point.y));
+      this.lines.attr("d", (profile) => line$1(profile.data));
+      this.means.attr("d", (band) => line$1(band.data));
+      if (!this.areas.empty()) {
+        const area = area$1();
+        if (layout.xAxisMean) {
+          area.y((p) => y(p.y)).x0((p) => x(p.x0)).x1((p) => x(p.x1));
+        } else {
+          area.x((p) => x(p.x)).y0((p) => y(p.y0)).y1((p) => y(p.y1));
+        }
+        this.areas.attr("d", (band) => area(band.data));
+      }
+    }
+    this.drawCuts();
+    return axes;
+  }
+
+  bindZoom(target, axis) {
+    const zoom = this.zoom[axis];
+    let start = transform(target.node());
+    let xStart = this.xScale.copy();
+    let yStart = this.yScale.copy();
+    zoom.extent([[0, 0], [this.width, this.height]])
+      .on("start", ({ sourceEvent, transform }) => {
+        if (sourceEvent?.type === "mousedown") {
+          this.cancelZoom = captureMouseDrag(sourceEvent, "zoom");
+        }
+        start = transform;
+        xStart = this.xScale.copy();
+        yStart = this.yScale.copy();
+      })
+      .on("zoom", ({ transform }) => {
+        // Each target has a separate transform. Apply its change since the
+        // gesture began to the current view, preserving zoom on the other axis.
+        const k = transform.k / start.k;
+        const dx = transform.x - k * start.x;
+        const dy = transform.y - k * start.y;
+        const change = identity$2.translate(dx, dy).scale(k);
+        if (axis !== "y") {
+          this.xScale.domain(change.rescaleX(xStart).domain());
+        }
+        if (axis !== "x") {
+          this.yScale.domain(change.rescaleY(yStart).domain());
+        }
+        this.drawView();
+      })
+      .on("end", ({ sourceEvent }) => {
+        if (sourceEvent?.type === "mouseup") {
+          this.cancelZoom = null;
+        }
+      });
+    target.call(zoom);
+  }
+
+  /** A changed binding ends the old gesture before the new guides are drawn. */
+  setCuts(cuts = []) {
+    if (!this.root) {
+      return;
+    }
+    const active = this.activeCut?.cut;
+    if (active && !cuts.some((cut) => cut.dimensionName === active.dimensionName && cut.type === active.type)) {
+      this.cancelCutDrag();
+    }
+    const displayed = cuts.map((cut) => {
+      const bounds = cut.type === "x" ? this.xDataRange : this.yDataRange;
+      return { ...cut, value: cut.value ?? mean$1(bounds) };
+    });
+    this.cutLines = this.guides.selectAll(".cut-line")
+      .data(displayed, (cut) => cut.dimensionName)
+      .join("path", (update) => update, (exit) => exit.on(".drag", null).remove())
+      .attr("class", "cut-line")
+      .attr("fill", "none")
+      .attr("stroke-width", 3)
+      .style("opacity", 0.9);
+
+    if (this.onCut && displayed.length) {
+      const drag = drag$1()
+        .on("start", ({ sourceEvent }, cut) => {
+          this.cancelCutDrag();
+          const cancel = sourceEvent.type === "mousedown" ? captureMouseDrag(sourceEvent, "drag") : null;
+          this.activeCut = { cut, original: cut.value, cancel };
+          cut.brushing = true;
+          this.drawCuts();
+        })
+        .on("drag", (event, cut) => {
+          if (this.activeCut?.cut !== cut) {
+            return;
+          }
+          const horizontal = cut.type === "x";
+          const scale = horizontal ? this.xScale : this.yScale;
+          const bounds = horizontal ? this.xRange : this.yRange;
+          // Convert the three-pixel inset to data units at the current zoom.
+          const [min, max] = extent(bounds, Number);
+          const distance = Math.abs(scale.invert(3) - scale.invert(0));
+          const inset = Math.min(distance, (max - min) / 2);
+          const value = +scale.invert(horizontal ? event.x : event.y);
+          cut.value = Math.max(min + inset, Math.min(max - inset, value));
+          this.publishCut(cut);
+        })
+        .on("end", (event, cut) => {
+          if (this.activeCut?.cut !== cut) {
+            return;
+          }
+          this.activeCut = null;
+          cut.brushing = false;
+          this.publishCut(cut);
+        });
+      this.cutLines.call(drag);
+    }
+    this.drawCuts();
+  }
+
+  // Restore the last committed position so linked views can leave preview mode.
+  cancelCutDrag() {
+    if (!this.activeCut) {
+      return;
+    }
+    const { cut, original, cancel } = this.activeCut;
+    this.activeCut = null;
+    cancel?.();
+    this.publishCut({ dimensionName: cut.dimensionName, value: original, brushing: false });
+  }
+
+  publishCut({ dimensionName, value, brushing }) {
+    this.setCut({ dimensionName, value, brushing });
+    this.onCut({ dimensionName, value, brushing });
+  }
+
+  setCut({ dimensionName, value, brushing }) {
+    if (!this.root) {
+      return;
+    }
+    const cut = this.cutLines.data().find((entry) => entry.dimensionName === dimensionName);
+    if (cut) {
+      cut.value = value;
+      cut.brushing = brushing;
+      this.drawCuts();
+    }
+  }
+
+  drawCuts() {
+    this.cutLines.attr("d", (cut) => {
+      if (cut.type === "x") {
+        const x = this.xScale(cut.value);
+        return `M ${x} 0 L ${x} ${this.height}`;
+      }
+      const y = this.yScale(cut.value);
+      return `M 0 ${y} L ${this.width} ${y}`;
+    }).style("stroke", (cut) => {
+      return cut.brushing ? "#42d4f5" : this.layout.cutLineColor ?? "#d0d5db";
+    });
+  }
+
+  showTip(event, label) {
+    if (!this.tooltip.empty()) {
+      const [left, top] = pointer$1(event, this.tooltip.node().offsetParent);
+      this.tooltip.text(label ?? "")
+        .style("opacity", 1)
+        .style("left", `${left}px`)
+        .style("top", `${top}px`);
+    }
+  }
+
+  lineColour(key) {
+    return key === undefined ? this.layout.colour ?? "#4682b4" : this.colour(key);
+  }
+
+  highlightItems(ids) {
+    this.highlighted = new Set(ids);
+    this.drawHighlight();
+  }
+
+  drawHighlight() {
+    if (!this.lines) {
+      return;
+    }
+    const active = this.highlighted.size > 0;
+    const colour = (profile) => this.lineColour(profile.cKey);
+    this.lines
+      .style("stroke-width", `${this.lineWidth}px`)
+      .style("stroke", active ? "#d3d3d3" : colour);
+    if (active) {
+      this.lines.filter((profile) => this.highlighted.has(profile.itemId))
+        .style("stroke", colour)
+        .style("stroke-width", "4px")
+        .each(raiseSeries);
+    }
+  }
+
+  highlightMean(selected) {
+    const colour = (band) => {
+      return selected && selected !== band ? "#d3d3d3" : this.lineColour(band.c);
+    };
+    this.areas.style("fill", colour).style("opacity", (band) => band === selected ? 0.7 : 0.5);
+    this.means.style("stroke", colour)
+      .style("stroke-width", (band) => band === selected ? "4px" : `${this.lineWidth}px`);
+    this.areas.filter((band) => band === selected).raise();
+    this.means.raise();
+  }
+
+  releaseZoom() {
+    this.cancelZoom?.();
+    this.cancelZoom = null;
+    for (const zoom of Object.values(this.zoom)) {
+      zoom.on("start zoom end", null);
+    }
+    this.area.interrupt().on(".zoom", null);
+    this.axes.selectAll(".axis-x, .axis-y").interrupt().on(".zoom", null);
+  }
+
+  releaseDrawing() {
+    if (!this.root) {
+      return;
+    }
+    this.releaseZoom();
+    this.cancelCutDrag();
+    this.cutLines?.on(".drag", null);
+    this.marks.selectAll(".line, .mean-line").on(".profile", null);
+    this.tooltip.style("opacity", 0);
+    this.root.remove();
+    this.root = null;
+    this.legend = null;
+    this.area = null;
+    this.axes = null;
+    this.marks = null;
+    this.guides = null;
+    this.lines = null;
+    this.areas = null;
+    this.means = null;
+    this.cutLines = null;
+  }
+
+  destroy() {
+    this.releaseDrawing();
+    this.element = null;
+    this.tooltip = null;
+    this.onHighlight = null;
+    this.onCut = null;
+    this.highlighted.clear();
+  }
+}
+
+function sampleRange(series, axis) {
+  const lower = min$1(series, (profile) => min$1(profile.data, (point) => point[axis]));
+  const upper = max$1(series, (profile) => max$1(profile.data, (point) => point[axis]));
+  return [lower, upper];
+}
+
+function paddedRange([min, max]) {
+  // Numeric arithmetic also handles Date samples in milliseconds.
+  const padding = 0.05 * (max - min);
+  return [+min - padding, +max + padding];
+}
+
+function sameRange(requested, previous) {
+  return requested && previous && +requested[0] === +previous[0] && +requested[1] === +previous[1];
+}
+
+function raiseSeries() {
+  this.parentNode.parentNode.appendChild(this.parentNode);
+}
+
+/**
+ * Profiles in a group share sample indices. Each profile has equal weight and
+ * the first supplies the coordinate along the other axis.
+ */
+function meanBands(series, axis) {
+  const bands = [];
+  for (const [c, profiles] of group(series, (profile) => profile.cKey)) {
+    const data = profiles[0].data.map((reference, i) => {
+      const values = profiles.map((profile) => profile.data[i][axis]);
+      const mean = mean$1(values);
+      // A singleton has no sample deviation. Show a zero-width band.
+      const deviation$1 = deviation(values) ?? 0;
+      if (axis === "x") {
+        return { y: reference.y, x: mean, x0: mean - deviation$1, x1: mean + deviation$1 };
+      }
+      return { x: reference.x, y: mean, y0: mean - deviation$1, y1: mean + deviation$1 };
+    });
+    bands.push({ c, data });
+  }
+  return bands;
+}
+
+// Draw a scatter plot and optional joining lines within a supplied SVG or group.
+
+let nextClipId = 0;
+
+class ScatterRenderer {
+  constructor({ element, onHighlight, tooltip }) {
+    this.element = element;
+    this.onHighlight = onHighlight;
+    this.tooltip = select$1(tooltip);
+    this.highlighted = new Set();
+    this.colour = ordinal();
+    this.transform = identity$2;
+
+    // A board and an independent figure can appear in the same document.
+    do {
+      this.clipId = `dbslice-scatter-clip-${++nextClipId}`;
+    } while (element.ownerDocument.getElementById(this.clipId));
+  }
+
+  update({
+    items = [],
+    xProperty,
+    yProperty,
+    cProperty,
+    fullExtents = {},
+    colourDomain,
+    width,
+    height,
+    layout = {},
+  }) {
+    if (!this.element) {
+      return;
+    }
+
+    const axesChanged = this.xProperty !== xProperty || this.yProperty !== yProperty;
+    const limitsChanged = layout.xRange?.[0] !== this.xRange?.[0]
+      || layout.xRange?.[1] !== this.xRange?.[1]
+      || layout.yRange?.[0] !== this.yRange?.[0]
+      || layout.yRange?.[1] !== this.yRange?.[1];
+    if (axesChanged || limitsChanged) {
+      this.releaseDrawing();
+      this.transform = identity$2;
+      this.xProperty = xProperty;
+      this.yProperty = yProperty;
+      this.xRange = layout.xRange?.slice();
+      this.yRange = layout.yRange?.slice();
+    }
+
+    const extentX = layout.noAxesAutoScale && fullExtents[xProperty];
+    const extentY = layout.noAxesAutoScale && fullExtents[yProperty];
+    const missingBounds = !items.length && (!(layout.xRange || extentX) || !(layout.yRange || extentY));
+    if (!xProperty || !yProperty || missingBounds || width <= 0 || height <= 0) {
+      this.releaseDrawing();
+      return;
+    }
+
+    if (!this.area) {
+      this.createDrawing();
+    }
+    this.tooltip.style("opacity", 0);
+    this.layout = layout;
+    if (this.cProperty !== cProperty || colourDomain?.length) {
+      this.colour.domain(colourDomain ?? []);
+    }
+    this.cProperty = cProperty;
+    this.colour.range(layout.colourMap ?? Tableau10);
+
+    // Resolve colours before drawing either the legend or highlighted points.
+    // With no supplied domain the scale remembers categories across selections.
+    if (cProperty) {
+      for (const item of items) {
+        this.colour(item[cProperty]);
+      }
+    }
+    const legendHeight = drawColourLegend(this.legend, {
+      colour: cProperty ? this.colour : null,
+      title: cProperty,
+      yLabel: yProperty,
+      layout,
+      width,
+      height,
+    });
+    this.area.attr("transform", `translate(0,${legendHeight})`);
+    height -= legendHeight;
+
+    // Autoscale an untouched view. After a zoom or pan keep the same data window,
+    // even if the visible rows change or a resize changes the translation in CSS pixels.
+    const { k, x, y } = this.transform;
+    if (k === 1 && x === 0 && y === 0) {
+      this.baseX = linear$1().domain(layout.xRange ?? paddedRange(xProperty, extentX));
+      this.baseY = linear$1().domain(layout.yRange ?? paddedRange(yProperty, extentY));
+    } else if (width !== this.width || height !== this.height) {
+      const dx = x * width / this.width;
+      const dy = y * height / this.height;
+      this.transform = identity$2.translate(dx, dy).scale(k);
+    }
+    this.width = width;
+    this.height = height;
+    this.baseX.range([0, width]);
+    this.baseY.range([height, 0]);
+    this.zoom.extent([[0, 0], [width, height]]);
+    this.area.selectAll(".clip-rect, .zoom-area").attr("width", width).attr("height", height);
+
+    let lines = [];
+    if (layout.groupBy?.length) {
+      const keys = layout.groupBy.map((property) => (row) => row[property]);
+      const orderBy = layout.orderBy ?? xProperty;
+      lines = flatGroup(items, ...keys)
+        .map((group) => group.at(-1))
+        .filter((rows) => rows.length > 1)
+        .map((rows) => sort(rows, (row) => row[orderBy]));
+    }
+    this.lines = this.marks.selectAll(".joining-line")
+      .data(lines)
+      .join("path")
+      .attr("class", "joining-line")
+      .style("stroke", "#848484")
+      .style("fill", "none")
+      .style("stroke-width", "2.5px")
+      .lower();
+
+    // D3 stringifies join keys. Include the type so 7 and "7" can share a location.
+    this.points = this.marks.selectAll(".point")
+      .data(items, (row) => `${typeof row.itemId}:${row.itemId}`)
+      .join("circle")
+      .attr("class", "point")
+      .attr("item-id", (row) => row.itemId)
+      .attr("r", 5)
+      .attr("fill-opacity", layout.fillOpacity ?? 0.5)
+      .on("mouseover.scatter", (event, row) => this.showPoint(event, row))
+      .on("mouseout.scatter", () => {
+        this.tooltip.style("opacity", 0);
+        this.points.attr("r", 5);
+        this.drawHighlight();
+        this.onHighlight?.([]);
+      });
+
+    if (this.tooltip.empty()) {
+      this.points.selectAll("title")
+        .data((row) => layout.enableTips === false ? [] : [row])
+        .join("title")
+        .text((row) => this.pointLabel(row));
+    }
+
+    this.drawHighlight();
+    this.area.call(this.zoom.transform, this.transform);
+
+    function paddedRange(property, original) {
+      const [min, max] = original || extent(items, (row) => row[property]);
+      const span = max - min;
+      return [min - 0.1 * span, max + 0.1 * span];
+    }
+  }
+
+  createDrawing() {
+    this.root = select$1(this.element).append("g").attr("class", "scatter");
+    this.legend = this.root.append("g").attr("class", "legend");
+    this.area = this.root.append("g").attr("class", "scatter-area");
+    this.axes = this.area.append("g").attr("class", "axes");
+    this.area.append("defs").append("clipPath").attr("id", this.clipId)
+      .append("rect").attr("class", "clip-rect");
+    this.area.append("rect").attr("class", "zoom-area").attr("fill", "transparent");
+    this.marks = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
+
+    this.zoom = zoom$1()
+      .scaleExtent([0.01, Infinity])
+      .on("start", ({ sourceEvent }) => {
+        if (sourceEvent?.type === "mousedown") {
+          this.cancelDrag = captureMouseDrag(sourceEvent, "zoom");
+        }
+      })
+      .on("end", () => {
+        this.cancelDrag = null;
+      })
+      .on("zoom", ({ transform }) => this.drawView(transform));
+    this.area.call(this.zoom);
+  }
+
+  drawView(transform) {
+    this.transform = transform;
+    const x = transform.rescaleX(this.baseX);
+    const y = transform.rescaleY(this.baseY);
+    drawAxes(this.axes, {
+      x,
+      y,
+      xLabel: this.xProperty,
+      yLabel: this.yProperty,
+      layout: this.layout,
+    });
+
+    const xValue = (row) => x(row[this.xProperty]);
+    const yValue = (row) => y(row[this.yProperty]);
+    this.points.attr("cx", xValue).attr("cy", yValue);
+    this.lines.attr("d", line().x(xValue).y(yValue));
+  }
+
+  pointLabel(row) {
+    const { toolTipXFormat, toolTipYFormat, toolTipProperties } = this.layout;
+    const x = row[this.xProperty];
+    const y = row[this.yProperty];
+    const xText = toolTipXFormat ? format(toolTipXFormat)(x) : x;
+    const yText = toolTipYFormat ? format(toolTipYFormat)(y) : y;
+    const label = toolTipProperties
+      ? toolTipProperties.map((property) => row[property]).join("; ")
+      : row.label;
+    return `${label || row.itemId}: ${this.xProperty}=${xText}, ${this.yProperty}=${yText}`;
+  }
+
+  showPoint(event, row) {
+    this.points.style("opacity", 0.2);
+    select$1(event.currentTarget).style("opacity", 1).attr("r", 7);
+    if (!this.tooltip.empty() && this.layout.enableTips !== false) {
+      const [left, top] = pointer$1(event, this.tooltip.node().offsetParent);
+      this.tooltip.text(this.pointLabel(row))
+        .style("opacity", 1)
+        .style("left", `${left}px`)
+        .style("top", `${top - 30}px`);
+    }
+    this.onHighlight?.([row.itemId]);
+  }
+
+  highlightItems(ids) {
+    this.highlighted = new Set(ids);
+    this.drawHighlight();
+  }
+
+  drawHighlight() {
+    if (!this.points) {
+      return;
+    }
+    const opacity = this.layout.opacity ?? 1;
+    const colour = this.cProperty
+      ? (row) => this.colour(row[this.cProperty])
+      : this.layout.colour ?? this.layout.colourMap?.[0] ?? "#4682b4";
+    const active = this.highlighted.size > 0;
+    this.points
+      .style("opacity", active ? 0.2 : opacity)
+      .style("stroke", active ? "#d3d3d3" : colour)
+      .style("stroke-width", active ? "0px" : "1.5px")
+      .style("fill", active ? "#d3d3d3" : colour);
+    if (active) {
+      this.points.filter((row) => this.highlighted.has(row.itemId))
+        .style("fill", colour)
+        .style("opacity", opacity)
+        .style("stroke", "red")
+        .style("stroke-width", "2px")
+        .raise();
+    }
+  }
+
+  releaseDrawing() {
+    if (!this.area) {
+      return;
+    }
+
+    this.cancelDrag?.();
+    this.cancelDrag = null;
+    this.zoom.on("start zoom end", null);
+    this.points?.on(".scatter", null);
+    this.area.interrupt().on(".zoom", null);
+    this.root.remove();
+    this.tooltip.style("opacity", 0);
+    this.area = null;
+    this.points = null;
+    this.lines = null;
+    this.marks = null;
+    this.root = null;
+    this.axes = null;
+    this.legend = null;
+  }
+
+  destroy() {
+    this.releaseDrawing();
+    this.element = null;
+    this.tooltip = null;
+    this.onHighlight = null;
+    this.highlighted.clear();
+  }
+}
+
+// Export the complete SVG viewport, including axes and margins, as a PNG Blob.
+//
+// svgToPng uses the SVG's own attributes and inline styles. The host decides
+// whether to preview, save or download the resulting image.
+
+async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = {}) {
+  if (!Number.isFinite(scale) || scale <= 0) {
+    throw new RangeError("PNG scale must be a positive finite number.");
+  }
+
+  const viewBox = svg.viewBox.baseVal;
+  const hasViewBox = viewBox.width > 0 && viewBox.height > 0;
+  // A board plot draws its axes in the overflow of the inner SVG viewport.
+  // A standalone page normally includes the margins in the viewport already.
+  const { top = 0, right = 0, bottom = 0, left = 0 } = margin;
+  const contentWidth = hasViewBox ? viewBox.width : svg.clientWidth || svg.width.baseVal.value;
+  const contentHeight = hasViewBox ? viewBox.height : svg.clientHeight || svg.height.baseVal.value;
+  const width = contentWidth + left + right;
+  const height = contentHeight + top + bottom;
+  if (!(width > 0 && height > 0)) {
+    throw new RangeError("SVG export requires a positive width and height.");
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("Could not create a canvas for PNG export.");
+  }
+
+  // Freeze responsive dimensions on the copy. Preserve a non-zero viewBox origin.
+  const copy = svg.cloneNode(true);
+  // Axes and legend text use currentColor, which the page can supply.
+  copy.style.color = getComputedStyle(svg).color;
+  const x = (hasViewBox ? viewBox.x : 0) - left;
+  const y = (hasViewBox ? viewBox.y : 0) - top;
+  copy.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
+  // Only the board needs CSS positioning. Leaving it on the image would
+  // apply the host's offset again and crop the right and bottom axes.
+  for (const property of ["width", "height", "position", "left", "top", "right", "bottom"]) {
+    copy.style.removeProperty(property);
+  }
+  copy.setAttribute("width", canvas.width);
+  copy.setAttribute("height", canvas.height);
+
+  const xml = new XMLSerializer().serializeToString(copy);
+  const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (background) {
+      context.fillStyle = background;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    context.drawImage(image, 0, 0);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error("Could not encode the canvas as a PNG."));
+      }
+    }, "image/png");
+  });
 }
 
 var xhtml = "http://www.w3.org/1999/xhtml";
@@ -110771,31 +112198,20 @@ class SvgPlotBase extends Plot {
   }
 }
 
-// Display item profiles and group statistics on shared SVG axes.
+// Connect board profiles, shared dimensions and linked highlights to SVG lines.
 
 class LineSeries extends SvgPlotBase {
   static componentType = "LineSeries";
 
   constructor(options = {}) {
-    options.layout = options.layout || {};
-    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
-    options.layout.highlightItems = options.layout.highlightItems ?? true;
+    options.layout ??= {};
+    options.layout.margin = axisMargins(options.layout.margin);
+    options.layout.highlightItems ??= true;
     super(options);
-
-    this.cutDefaultColor = this.layout.cutLineColor || "#d0d5db";
+    this.lineRenderer = null;
     this.cuts = [];
-
-    // A wheel gesture may span several updates. Keep its dispatcher and refresh
-    // its listeners when the scales or plot geometry change.
-    this.zoom = {
-      both: zoom$1().scaleExtent([0.5, Infinity]),
-      x: zoom$1(),
-      y: zoom$1(),
-    };
     this.xScale = null;
     this.yScale = null;
-    this.xRange = null;
-    this.yRange = null;
   }
 
   initBindings() {
@@ -110804,591 +112220,76 @@ class LineSeries extends SvgPlotBase {
   }
 
   updateContent() {
-    const plotArea = this.plotAreaSel;
+    if (!this.lineRenderer) {
+      const element = this.plotAreaSel.node();
+      this.lineRenderer = new LineSeriesRenderer({
+        element,
+        tooltip: element.parentElement.querySelector(".tool-tip"),
+        onHighlight: (ids) => this.publishHighlight(ids),
+        onCut: ({ dimensionName, value, brushing }) => {
+          const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
+          if (!cut) {
+            return;
+          }
+          cut.value = value;
+          cut.brushing = brushing;
+          const setDimension = this.contextEvents.dimensions?.set;
+          if (setDimension) {
+            setDimension.state = { name: dimensionName, dimensionState: { value, brushing } };
+          }
+        },
+      });
+    }
+
     const layout = this.layout;
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-    const hasPoints = this.data?.series?.some((series) => series.data?.length);
+    const property = layout.cSet ?? this.fetchData?.dataFilterConfig?.cProperty;
+    const colourDomain = Array.isArray(property)
+      ? property
+      : this.highlightFilter?.categoricalUniqueValues[property];
+    const renderer = this.lineRenderer;
+    renderer.update({
+      series: this.data?.series ?? [],
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout,
+      colourDomain,
+      cuts: this.boundCuts === layout.cuts ? this.cuts : [],
+    });
 
-    if (width <= 0 || height <= 0 || !hasPoints) {
-      this.releaseZoom();
-      plotArea.selectAll("*").remove();
-      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
-      this.cuts.forEach((cut) => {
-        cut.line = null;
-      });
-      return;
-    }
+    // Keep the board's scale references live when a gesture changes either domain.
+    this.xScale = renderer.xScale;
+    this.yScale = renderer.yScale;
+    this.xDataRange = renderer.xDataRange;
+    this.yDataRange = renderer.yDataRange;
+    this.xRange = renderer.xRange;
+    this.yRange = renderer.yRange;
 
-    const lineWidth = layout.lineWidth || 2.5;
-    const panZoomEnabled = layout.panZoom !== false;
-    this.cutDefaultColor = layout.cutLineColor || "#d0d5db";
-    const margin = layout.margin;
-    const enableTips = layout.enableTips !== false;
-    const colours = lineColours(layout, this.highlightFilter);
-    const clipId = `${this.id}-clip`;
-
-    this.setRanges();
-    this.setScales();
-    const xScale = this.xScale;
-    const yScale = this.yScale;
-
-    if (!this.cuts.length) {
+    // Defaults use the unpadded sample bounds from the first non-empty render.
+    if (renderer.root && this.boundCuts !== layout.cuts) {
+      this.releaseBindings("dimensions:cuts");
+      this.cuts = [];
       bindLineCuts(this, this.xDataRange, this.yDataRange);
+      this.boundCuts = layout.cuts;
+      renderer.setCuts(this.cuts);
     }
-
-    const profilePath = line()
-      .x((point) => xScale(point.x))
-      .y((point) => yScale(point.y));
-
-    // A mesh cut supplies independent endpoint pairs. Each pair starts a new SVG subpath.
-    function segmentPaths(segments) {
-      let path = "";
-      segments.forEach((segment) => {
-        const start = { x: segment[0][0], y: segment[0][1] };
-        const end = { x: segment[1][0], y: segment[1][1] };
-        path += profilePath([start, end]);
-      });
-      return path;
-    }
-
-    const line$1 = layout.segmentedLine ? segmentPaths : profilePath;
-    this.line = line$1;
-
-    let clipRect = plotArea.select(".clip-rect");
-    if (clipRect.empty()) {
-      clipRect = plotArea.append("defs")
-        .append("clipPath")
-        .attr("id", clipId)
-        .append("rect")
-        .attr("class", "clip-rect")
-        .style("position", "absolute");
-    }
-    clipRect
-      .attr("width", width)
-      .attr("height", height)
-      .style("left", `${this.plotAreaLeft}px`)
-      .style("top", `${this.plotAreaTop}px`);
-
-    const focus = plotArea.select(".focus");
-    if (focus.empty()) {
-      plotArea.append("circle")
-        .attr("class", "focus")
-        .attr("fill", "none")
-        .attr("r", 1);
-    }
-
-    if (!layout.xAxisMean && !layout.yAxisMean) {
-      const allSeries = plotArea.selectAll(".plot-series")
-        .data(this.data.series, (series) => series.itemId);
-
-      const entered = allSeries.enter()
-        .append("g")
-        .attr("class", "plot-series")
-        .attr("clip-path", `url(#${clipId})`);
-
-      entered.append("path")
-        .attr("class", "line")
-        .style("fill", "none")
-        .attr("clip-path", `url(#${clipId})`);
-
-      entered.merge(allSeries)
-        .order()
-        .attr("series-name", (series) => series.label)
-        .select("path.line")
-        .style("stroke", colours.series)
-        .style("stroke-width", `${lineWidth}px`)
-        .attr("d", (series) => line$1(series.data));
-
-      allSeries.exit().remove();
-    }
-
-    const bands = [];
-    let bandPath;
-    if (layout.xAxisMean) {
-      bandPath = area$1()
-        .y((point) => yScale(point.y))
-        .x0((point) => xScale(point.x0))
-        .x1((point) => xScale(point.x1));
-      appendMeanBands(bands, this.data.series, "x");
-    }
-
-    if (layout.yAxisMean) {
-      bandPath = area$1()
-        .x((point) => xScale(point.x))
-        .y0((point) => yScale(point.y0))
-        .y1((point) => yScale(point.y1));
-      appendMeanBands(bands, this.data.series, "y");
-    }
-
-    if (layout.xAxisMean || layout.yAxisMean) {
-      const areas = plotArea.selectAll(".area").data(bands, (band) => band.c);
-      areas.enter()
-        .append("path")
-        .attr("class", "area")
-        .attr("fill", (band) => colours.group(band.c))
-        .style("opacity", 0.5)
-        .attr("clip-path", `url(#${clipId})`)
-        .attr("d", (band) => bandPath(band.data));
-
-      areas.attr("d", (band) => bandPath(band.data));
-      areas.exit().remove();
-
-      const meanLines = plotArea.selectAll(".mean-line").data(bands, (band) => band.c);
-      meanLines.enter()
-        .append("path")
-        .attr("class", "mean-line")
-        .style("stroke", (band) => colours.group(band.c))
-        .style("stroke-width", `${lineWidth}px`)
-        .style("fill", "none")
-        .attr("clip-path", `url(#${clipId})`)
-        .attr("d", (band) => line$1(band.data));
-
-      meanLines
-        .attr("d", (band) => line$1(band.data))
-        .raise();
-      meanLines.exit().remove();
-    }
-
-    this.addCutLines();
-
-    const xAxis = axisBottom(xScale);
-    if (layout.xTickNumber !== undefined) {
-      xAxis.ticks(layout.xTickNumber);
-    }
-    if (layout.xTickFormat !== undefined) {
-      xAxis.tickFormat(format(layout.xTickFormat));
-    }
-
-    const yAxis = axisLeft(yScale);
-    if (layout.yTickNumber !== undefined) {
-      yAxis.ticks(layout.yTickNumber);
-    }
-    if (layout.yTickFormat !== undefined) {
-      yAxis.tickFormat(format(layout.yTickFormat));
-    }
-
-    let xAxisGroup = plotArea.select(".axis-x");
-    if (xAxisGroup.empty()) {
-      xAxisGroup = plotArea.append("g")
-        .attr("transform", `translate(0,${height})`)
-        .attr("class", "axis-x")
-        .style("pointer-events", "bounding-box")
-        .call(xAxis);
-      xAxisGroup.append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", width)
-        .attr("y", margin.bottom - 2)
-        .attr("text-anchor", "end")
-        .text(layout.xAxisLabel);
-    } else {
-      xAxisGroup.attr("transform", `translate(0,${height})`);
-      xAxisGroup.call(xAxis);
-      xAxisGroup.select(".x-axis-text").attr("x", width);
-    }
-
-    let yAxisGroup = plotArea.select(".axis-y");
-    if (yAxisGroup.empty()) {
-      yAxisGroup = plotArea.append("g")
-        .attr("class", "axis-y")
-        .style("pointer-events", "bounding-box")
-        .call(yAxis);
-
-      yAxisGroup.append("text")
-        .attr("fill", "#000")
-        .attr("transform", "rotate(-90)")
-        .attr("x", 0)
-        .attr("y", -margin.left + 15)
-        .attr("text-anchor", "end")
-        .text(layout.yAxisLabel);
-    } else {
-      yAxisGroup.call(yAxis);
-    }
-
-    const bindZoom = (target, axis) => {
-      if (!panZoomEnabled) {
-        target.on(".zoom", null);
-        return;
-      }
-
-      // The plot and its two axes each keep a separate D3 transform. Apply just the
-      // change since the latest gesture start or redraw to the current domains.
-      const zoom = this.zoom[axis];
-      let start = transform(target.node());
-      let xStart = xScale.copy();
-      let yStart = yScale.copy();
-
-      zoom.on("start", ({ transform }) => {
-        start = transform;
-        xStart = xScale.copy();
-        yStart = yScale.copy();
-      });
-
-      zoom.on("zoom", ({ transform }) => {
-        // Translation is in SVG pixels after applying the relative zoom factor.
-        const k = transform.k / start.k;
-        const dx = transform.x - k * start.x;
-        const dy = transform.y - k * start.y;
-        const change = identity$2.translate(dx, dy).scale(k);
-
-        if (axis !== "y") {
-          xScale.domain(change.rescaleX(xStart).domain());
-          xAxisGroup.call(xAxis);
-        }
-        if (axis !== "x") {
-          yScale.domain(change.rescaleY(yStart).domain());
-          yAxisGroup.call(yAxis);
-        }
-
-        plotArea.selectAll(".line, .mean-line").attr("d", (series) => line$1(series.data));
-        if (bandPath) {
-          plotArea.selectAll(".area").attr("d", (band) => bandPath(band.data));
-        }
-        this.cuts.forEach((cut) => this.setCutLinePosition(cut.dimensionName));
-      });
-      target.call(zoom);
-    };
-
-    this.zoomArea = plotArea;
-    bindZoom(plotArea, "both");
-    bindZoom(xAxisGroup, "x");
-    bindZoom(yAxisGroup, "y");
-
-    const showTip = (event, label) => {
-      select$1(`#${this.id}`).select(".tool-tip")
-        .style("opacity", 1)
-        .html(`<span>${label}</span>`)
-        .style("left", `${pointer$1(event)[0]}px`)
-        .style("top", `${pointer$1(event)[1]}px`);
-    };
-
-    const showSeries = (event, series) => {
-      plotArea.selectAll(".line").style("stroke", "#d3d3d3");
-      select$1(event.target)
-        .style("stroke", colours.series)
-        .style("stroke-width", "4px")
-        .each(raiseSeries);
-
-      showTip(event, series.label);
-      this.publishHighlight([series.itemId]);
-    };
-
-    const resetSeries = () => {
-      if (!layout.timeSync) {
-        plotArea.selectAll(".line")
-          .style("stroke", colours.series)
-          .style("stroke-width", "2.5px");
-      }
-      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
-      this.publishHighlight([]);
-    };
-
-    const showMean = (event, band) => {
-      plotArea.selectAll(".mean-line").style("stroke", "#d3d3d3");
-      const areas = plotArea.selectAll(".area");
-      areas.style("fill", "#d3d3d3");
-
-      const groupKey = band.c;
-      const targetLine = select$1(event.target);
-      areas.filter((area) => area.c == groupKey)
-        .style("fill", (area) => colours.group(area.c))
-        .style("opacity", 0.7)
-        .raise();
-      targetLine
-        .style("stroke", (mean) => colours.group(mean.c))
-        .style("stroke-width", "4px")
-        .raise();
-      showTip(event, band.c);
-    };
-
-    const resetMeans = () => {
-      plotArea.selectAll(".area")
-        .style("fill", (band) => colours.group(band.c))
-        .style("opacity", 0.5);
-      plotArea.selectAll(".mean-line")
-        .style("stroke", (band) => colours.group(band.c))
-        .style("stroke-width", "2.5px")
-        .raise();
-
-      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
-    };
-
-    plotArea.selectAll(".line")
-      .on("mouseover", enableTips ? showSeries : null)
-      .on("mouseout", enableTips ? resetSeries : null);
-    plotArea.selectAll(".mean-line")
-      .on("mouseover", enableTips ? showMean : null)
-      .on("mouseout", enableTips ? resetMeans : null);
-  }
-
-  releaseZoom() {
-    for (const zoom of Object.values(this.zoom)) {
-      zoom.on("start zoom", null);
-    }
-    if (this.zoomArea) {
-      this.zoomArea.on(".zoom", null);
-      this.zoomArea.selectAll(".axis-x, .axis-y").on(".zoom", null);
-      this.zoomArea = null;
-    }
-  }
-
-  remove() {
-    this.releaseZoom();
-    this.cuts = [];
-    super.remove();
-  }
-
-  highlightItems(highlightItemIds = this.highlightedItemIds) {
-    if (!this.highlightFilter) {
-      return;
-    }
-
-    const plotArea = this.plotAreaSel;
-    const lines = plotArea.selectAll(".line");
-    const colours = lineColours(this.layout, this.highlightFilter);
-
-    if (!highlightItemIds || highlightItemIds.length === 0) {
-      lines
-        .style("stroke-width", "2.5px")
-        .style("stroke", colours.series);
-      return;
-    }
-
-    lines
-      .style("stroke-width", "2.5px")
-      .style("stroke", "#d3d3d3");
-    highlightItemIds.forEach((itemId) => {
-      lines.filter((series) => series.itemId == itemId)
-        .style("stroke", colours.series)
-        .style("stroke-width", "4px")
-        .each(raiseSeries);
-    });
-  }
-
-  addCutLines() {
-    if (!this.cuts.length) {
-      return;
-    }
-
-    const publishCut = (dimensionName, cut) => {
-      const setDimension = this.contextEvents?.dimensions?.set;
-      if (setDimension) {
-        setDimension.state = {
-          name: dimensionName,
-          dimensionState: { value: cut.value, brushing: cut.brushing },
-        };
-      }
-      this.setCutLinePosition(dimensionName);
-    };
-
-    const cutLineDragStart = (dimensionName) => {
-      const cut = this.cuts.find((entry) => entry.dimensionName == dimensionName);
-      if (cut) {
-        cut.brushing = true;
-      }
-      this.setCutLinePosition(dimensionName);
-    };
-
-    const cutLineDragged = (event, dimensionName) => {
-      const cut = this.cuts.find((entry) => entry.dimensionName == dimensionName);
-      if (!cut) {
-        return;
-      }
-
-      // Convert the three-pixel inset to axis units at the current zoom.
-      const insetPx = 3;
-      const dx = Math.abs(this.xScale.invert(insetPx) - this.xScale.invert(0));
-      const dy = Math.abs(this.yScale.invert(insetPx) - this.yScale.invert(0));
-      if (cut.type == "x") {
-        const x = this.xScale.invert(event.x);
-        const fromLeft = max$1([x, this.xRange[0] + dx]);
-        cut.value = min$1([fromLeft, this.xRange[1] - dx]);
-      } else if (cut.type == "y") {
-        const y = this.yScale.invert(event.y);
-        const fromBottom = max$1([y, this.yRange[0] + dy]);
-        cut.value = min$1([fromBottom, this.yRange[1] - dy]);
-      }
-      publishCut(dimensionName, cut);
-    };
-
-    const cutLineDragEnd = (dimensionName) => {
-      const cut = this.cuts.find((entry) => entry.dimensionName == dimensionName);
-      if (!cut) {
-        return;
-      }
-      cut.brushing = false;
-      publishCut(dimensionName, cut);
-    };
-
-    const plotArea = this.plotAreaSel;
-    this.cuts.forEach((cut) => {
-      const dimensionName = cut.dimensionName;
-      if (!cut.line) {
-        const drag = drag$1()
-          .on("start", () => cutLineDragStart(dimensionName))
-          .on("drag", (event) => cutLineDragged(event, dimensionName))
-          .on("end", () => cutLineDragEnd(dimensionName));
-
-        cut.line = plotArea.append("path")
-          .attr("class", "cut-line")
-          .attr("id", `${dimensionName}-cut-line`)
-          .attr("fill", "none")
-          .attr("stroke", this.cutDefaultColor)
-          .attr("stroke-width", 3)
-          .style("opacity", 0.9)
-          .attr("d", "")
-          .attr("clip-path", `url(#${this.id}-clip)`)
-          .call(drag);
-      }
-      this.setCutLinePosition(dimensionName);
-    });
   }
 
   setCutLinePosition(dimensionName) {
-    const cut = this.cuts.find((entry) => entry.dimensionName == dimensionName);
-    if (!cut?.line) {
-      return;
-    }
-
-    const cutLine = cut.line;
-    let pathData;
-    if (cut.type == "x") {
-      const x = this.xScale(cut.value);
-      pathData = `M ${x} 0 L ${x} ${this.plotAreaHeight}`;
-    } else if (cut.type == "y") {
-      const y = this.yScale(cut.value);
-      pathData = `M 0 ${y} L ${this.plotAreaWidth} ${y}`;
-    }
-    cutLine.attr("d", pathData);
-
-    if (cut.brushing) {
-      cutLine.style("stroke", "#42d4f5");
-    } else {
-      cutLine.style("stroke", this.cutDefaultColor || "#d0d5db");
+    const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
+    if (cut) {
+      this.lineRenderer?.setCut(cut);
     }
   }
 
-  setRanges() {
-    let xMin;
-    let xMax;
-    let yMin;
-    let yMax;
-
-    if (!this.layout.segmentedLine) {
-      const series = this.data.series;
-      xMin = min$1(series, (profile) => min$1(profile.data, (point) => point.x));
-      xMax = max$1(series, (profile) => max$1(profile.data, (point) => point.x));
-      yMin = min$1(series, (profile) => min$1(profile.data, (point) => point.y));
-      yMax = max$1(series, (profile) => max$1(profile.data, (point) => point.y));
-    } else {
-      // An unordered mesh segment can have an extreme at either endpoint.
-      xMin = Infinity;
-      xMax = -Infinity;
-      yMin = Infinity;
-      yMax = -Infinity;
-      for (const series of this.data.series) {
-        for (const segment of series.data) {
-          for (const [x, y] of segment) {
-            xMin = Math.min(xMin, x);
-            xMax = Math.max(xMax, x);
-            yMin = Math.min(yMin, y);
-            yMax = Math.max(yMax, y);
-          }
-        }
-      }
-    }
-
-    // Cuts use the sample extents. Only the automatic axis limits include padding.
-    this.xDataRange = [xMin, xMax];
-    this.yDataRange = [yMin, yMax];
-
-    const xSpan = xMax - xMin;
-    xMin -= 0.05 * xSpan;
-    xMax += 0.05 * xSpan;
-
-    const ySpan = yMax - yMin;
-    yMin -= 0.05 * ySpan;
-    yMax += 0.05 * ySpan;
-
-    this.xRange = this.layout.xRange || [xMin, xMax];
-    this.yRange = this.layout.yRange || [yMin, yMax];
+  highlightItems(ids = this.highlightedItemIds) {
+    this.lineRenderer?.highlightItems(ids);
   }
 
-  setScales() {
-    // Explicit ranges retain the current zoom when the plot is resized.
-    if (!this.xScale || !this.layout.xRange) {
-      if (this.layout.xscale == "time") {
-        this.xScale = time();
-      } else {
-        this.xScale = linear$1();
-      }
-      this.xScale.domain(this.xRange);
-    }
-    this.xScale.range([0, this.plotAreaWidth]);
-
-    if (!this.yScale || !this.layout.yRange) {
-      this.yScale = linear$1().domain(this.yRange);
-    }
-    this.yScale.range([this.plotAreaHeight, 0]);
-  }
-}
-
-/** Use the same category order for drawing and restoring highlighted lines. */
-function lineColours(layout, highlightFilter) {
-  const palette = layout.colourMap === undefined ? Tableau10 : layout.colourMap;
-  const group = ordinal(palette);
-  if (Array.isArray(layout.cSet)) {
-    group.domain(layout.cSet);
-  } else if (layout.cSet !== undefined && highlightFilter) {
-    group.domain(highlightFilter.categoricalUniqueValues[layout.cSet]);
-  }
-
-  const series = (profile) => profile.cKey !== undefined ? group(profile.cKey) : "cornflowerblue";
-  return { group, series };
-}
-
-// Raise the enclosing series group so the highlighted path appears above its peers.
-function raiseSeries() {
-  const series = this.parentNode;
-  series.parentNode.appendChild(series);
-}
-
-/**
- * Within a colour group, profiles share sample indices. Each profile has equal
- * weight and the first supplies the coordinate along the other axis.
- */
-function appendMeanBands(bands, series, axis) {
-  const groups = group(series, (profile) => profile.cKey);
-  for (const [colourKey, profiles] of groups) {
-    const reference = profiles[0].data;
-    const points = [];
-    for (let i = 0; i < reference.length; i++) {
-      const values = profiles.map((profile) => profile.data[i][axis]);
-      // A single profile gets a zero-width band. D3 needs two samples for deviation.
-      if (values.length === 1) {
-        values.push(values[0]);
-      }
-      const mean = mean$1(values);
-      const deviation$1 = deviation(values);
-
-      if (axis === "x") {
-        points.push({
-          y: reference[i].y,
-          x: mean,
-          x0: mean - deviation$1,
-          x1: mean + deviation$1,
-        });
-      } else {
-        points.push({
-          x: reference[i].x,
-          y: mean,
-          y0: mean - deviation$1,
-          y1: mean + deviation$1,
-        });
-      }
-    }
-    bands.push({ c: colourKey, data: points });
+  remove() {
+    this.lineRenderer?.destroy();
+    this.lineRenderer = null;
+    this.cuts = [];
+    super.remove();
   }
 }
 
@@ -111972,18 +112873,19 @@ class DimensionSliders extends Plot {
   }
 }
 
-// Show category counts and publish selections to the dataset filter.
+// Connect the board's categorical filter to a horizontal bar chart.
 
 class MetaDataBarChart extends SvgPlotBase {
   static componentType = "MetaDataBarChart";
 
   constructor(options = {}) {
-    options.layout = options.layout || {};
-    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
-    options.layout.highlightItems = options.layout.highlightItems ?? true;
+    options.layout ??= {};
+    options.layout.margin = axisMargins({ left: 24, ...options.layout.margin });
+    options.layout.highlightItems ??= true;
     super(options);
     this.groupDimension = null;
     this.group = null;
+    this.barRenderer = null;
   }
 
   initBindings() {
@@ -111991,167 +112893,77 @@ class MetaDataBarChart extends SvgPlotBase {
     this.bindFilterFromData();
   }
 
-  updateContent() {
-    const plotArea = this.plotAreaSel;
-    const layout = this.layout;
-    const margin = layout.margin;
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-
-    const property = this.data?.property;
-    const dimId = this.filter?.categoricalProperties.indexOf(property);
-    const dimension = this.filter?.categoricalDims[dimId];
-    if (dimension !== this.groupDimension) {
-      // Two filters can use the same property index but own different Crossfilter groups.
-      this.group?.dispose();
-      this.groupDimension = dimension;
-      this.group = dimension?.group();
-      plotArea.selectAll("*").remove();
+  bindFilter(options) {
+    const previous = this.filter;
+    const filter = super.bindFilter(options);
+    if (previous !== filter) {
+      this.releaseGroup();
     }
-    if (!this.group || width <= 0 || height <= 0) {
-      plotArea.selectAll("*").remove();
-      return;
-    }
-
-    // Crossfilter groups count rows passing the other dimensions' filters.
-    // The selection on this dimension changes bar opacity and leaves those counts intact.
-    let categoryCounts = this.group.all();
-    const selectedKeys = this.filter.categoricalFilterSelected[dimId];
-    if (layout.removeZeroBar) {
-      categoryCounts = categoryCounts.filter((category) => category.value > 0);
-    }
-
-    // Avoid mapping zero to the middle of the axis when all counts are zero.
-    const maxCount = max$1(categoryCounts, (category) => category.value) || 1;
-    const x = linear$1().range([0, width]).domain([0, maxCount]);
-
-    const y = band()
-      .range([0, height])
-      .domain(categoryCounts.map((category) => category.key))
-      .padding([0.2])
-      .align([0.5]);
-
-    let colour;
-    if (layout.colourByProperty) {
-      colour = ordinal(layout.colourMap || Tableau10);
-    } else {
-      colour = ordinal([layout.colour || "cornflowerblue"]);
-    }
-    colour.domain(this.filter.categoricalUniqueValues[property]);
-
-    const bars = plotArea.selectAll("rect").data(categoryCounts, (category) => category.key);
-    const barsEnter = bars
-      .enter()
-      .append("rect")
-      .on("click", (event, category) => {
-        this.filter.requestSetCategoricalFilter.state = {
-          dimId,
-          value: category.key,
-          brushing: false,
-        };
-      })
-      .attr("height", y.bandwidth())
-      .attr("y", (category) => y(category.key))
-      .style("fill", (category) => colour(category.key))
-      .style("cursor", "pointer");
-
-    barsEnter.merge(bars)
-      .attr("width", (category) => x(category.value))
-      .attr("y", (category) => y(category.key))
-      .attr("height", y.bandwidth())
-      .attr("opacity", (category) => {
-        if (!selectedKeys || selectedKeys.length === 0) {
-          return 1;
-        }
-        return selectedKeys.indexOf(category.key) === -1 ? 0.2 : 1;
-      });
-
-    bars.exit().remove();
-
-    const xAxis = axisBottom(x);
-    if (layout.xTickNumber !== undefined) {
-      xAxis.ticks(layout.xTickNumber);
-    }
-    if (layout.xTickFormat !== undefined) {
-      xAxis.tickFormat(format(layout.xTickFormat));
-    }
-
-    const xAxisGroup = plotArea.select(".x-axis");
-    if (xAxisGroup.empty()) {
-      plotArea
-        .append("g")
-        .attr("transform", `translate(0, ${height})`)
-        .attr("class", "x-axis")
-        .call(xAxis)
-        .append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", width)
-        .attr("y", margin.bottom - 2)
-        .attr("text-anchor", "end")
-        .text("Number of Items");
-    } else {
-      xAxisGroup.attr("transform", `translate(0, ${height})`).call(xAxis);
-      xAxisGroup.select(".x-axis-text").attr("x", width);
-    }
-
-    const yAxisGroup = plotArea.select(".y-axis");
-    if (yAxisGroup.empty()) {
-      plotArea.append("g").attr("class", "y-axis").call(axisLeft(y).tickValues([]));
-    } else {
-      yAxisGroup.call(axisLeft(y).tickValues([]));
-    }
-
-    const keyLabels = plotArea.selectAll(".key-label")
-      .data(categoryCounts, (category) => category.key);
-    keyLabels
-      .enter()
-      .append("text")
-      .attr("class", "key-label")
-      .attr("x", 0)
-      .attr("y", (category) => y(category.key) + 0.5 * y.bandwidth())
-      .attr("dx", 5)
-      .attr("dy", ".35em")
-      .attr("text-anchor", "start")
-      .text((category) => category.key);
-
-    keyLabels
-      .attr("y", (category) => y(category.key) + 0.5 * y.bandwidth())
-      .text((category) => category.key);
-
-    keyLabels.exit().remove();
+    return filter;
   }
 
-  highlightItems(highlightItemIds = this.highlightedItemIds) {
-    if (!this.group || !this.data?.property) {
-      return;
+  updateContent() {
+    const property = this.data?.property;
+    const filter = this.filter;
+    const dimId = filter?.categoricalProperties.indexOf(property);
+    const dimension = filter?.categoricalDims?.[dimId];
+    if (dimension !== this.groupDimension) {
+      this.releaseGroup();
     }
-    const plotArea = this.plotAreaSel;
-    const bars = plotArea.selectAll("rect");
-    const property = this.data.property;
-    const dimension = this.groupDimension;
-
-    if (!highlightItemIds || highlightItemIds.length === 0) {
-      bars.style("stroke-width", "0px");
+    if (!dimension) {
       return;
     }
 
-    bars.style("stroke-width", "0px").style("stroke", "red");
-    highlightItemIds.forEach((itemId) => {
-      // Highlight only records passing every filter, including this category selection.
-      const filteredItems = dimension.top(Infinity);
-      const record = filteredItems.find((item) => item.itemId === itemId);
-      const categoryKey = record ? record[property] : undefined;
-      bars
-        .filter((category) => category.key === categoryKey)
-        .style("stroke-width", "4px");
+    if (!this.group) {
+      this.groupDimension = dimension;
+      this.group = dimension.group();
+      this.barRenderer = new BarChartRenderer({
+        element: this.plotAreaSel.node(),
+        onSelect: (value) => {
+          filter.requestSetCategoricalFilter.state = { dimId, value, brushing: false };
+        },
+      });
+    }
+
+    // The group ignores its own constraint. A click changes opacity while counts
+    // continue to reflect every other dimension's selection.
+    this.barRenderer.update({
+      bars: this.group.all(),
+      selectedKeys: filter.categoricalFilterSelected[dimId],
+      colourDomain: filter.categoricalUniqueValues[property],
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout: this.layout,
     });
   }
 
-  remove() {
+  highlightItems(ids = this.highlightedItemIds) {
+    if (!this.groupDimension) {
+      return;
+    }
+    // Unlike the counts, linked highlights include this dimension's constraint.
+    const highlighted = new Set(ids);
+    const keys = new Set();
+    if (highlighted.size) {
+      for (const row of this.groupDimension.top(Infinity)) {
+        if (highlighted.has(row.itemId)) {
+          keys.add(row[this.data.property]);
+        }
+      }
+    }
+    this.barRenderer.highlightItems(keys);
+  }
+
+  releaseGroup() {
+    this.barRenderer?.destroy();
+    this.barRenderer = null;
     this.group?.dispose();
     this.group = null;
     this.groupDimension = null;
+  }
+
+  remove() {
+    this.releaseGroup();
     super.remove();
   }
 }
@@ -112440,11 +113252,11 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
   static componentType = "MetaDataRankCorrBarChart";
 
   constructor(options = {}) {
-    options.layout = options.layout || {};
-    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 20 };
+    options.layout ??= {};
+    options.layout.margin = axisMargins({ left: 24, ...options.layout.margin });
     super(options);
-
     this.dimId = null;
+    this.barRenderer = null;
   }
 
   initBindings() {
@@ -112453,146 +113265,58 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
   }
 
   updateContent() {
-    const plotArea = this.plotAreaSel;
-    const layout = this.layout;
-    const margin = layout.margin;
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-
-    this.dimId = this.filter?.continuousProperties.indexOf(this.data?.outputProperty);
-    const outputDimension = this.filter?.continuousDims[this.dimId];
-    if (!outputDimension || !this.data?.inputProperties?.length || width <= 0 || height <= 0) {
-      plotArea.selectAll("*").remove();
-      return;
-    }
+    const { inputProperties, outputProperty } = this.data ?? {};
+    this.dimId = this.filter?.continuousProperties.indexOf(outputProperty);
+    const dimension = this.filter?.continuousDims?.[this.dimId];
+    const rows = dimension?.top(Infinity);
 
     // A sample rank correlation requires at least two selected observations.
-    const selectedRows = outputDimension.top(Infinity);
-    if (selectedRows.length < 2) {
-      plotArea.selectAll("*").remove();
+    if (!inputProperties?.length || !rows || rows.length < 2) {
+      this.barRenderer?.destroy();
+      this.barRenderer = null;
       return;
     }
 
-    // Pair every input with the same rows in descending output order.
-    // The installed sampleRankCorrelation uses row order to break ties.
-    const inputProperties = this.data.inputProperties;
-    const outputProperty = this.data.outputProperty;
-    const outputValues = selectedRows.map((row) => row[outputProperty]);
-    let correlations = inputProperties.map((name) => {
-      const inputValues = selectedRows.map((row) => row[name]);
-      const rankCorr = sampleRankCorrelation(inputValues, outputValues);
-      return { name, rankCorr };
+    // Keep descending output order. The installed sampleRankCorrelation breaks
+    // ties by row order, and equal magnitudes retain the declared input order.
+    const output = rows.map((row) => row[outputProperty]);
+    const bars = inputProperties.map((key) => {
+      const input = rows.map((row) => row[key]);
+      return { key, value: sampleRankCorrelation(input, output) };
     });
+    bars.sort((a, b) => Math.abs(a.value) - Math.abs(b.value));
 
-    correlations.sort((a, b) =>
-      ascending$2(Math.abs(a.rankCorr), Math.abs(b.rankCorr))
-    );
+    this.barRenderer ??= new BarChartRenderer({ element: this.plotAreaSel.node() });
+    this.barRenderer.update({
+      mode: "correlation",
+      bars,
+      colourDomain: inputProperties,
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout: this.layout,
+    });
+  }
 
-    const removeZeroBar = layout.removeZeroBar ?? false;
-    if (removeZeroBar) {
-      correlations = correlations.filter((item) => Math.abs(item.rankCorr) > 0);
-    }
-
-    const correlationScale = linear$1().range([0, width]).domain([-1, 1]);
-    const propertyScale = band()
-      .range([0, height])
-      .domain(correlations.map((d) => d.name))
-      .padding([0.2])
-      .align([0.5]);
-
-    // Keep colours tied to the declared input order as filtering changes the bar order.
-    const colour = layout.colourMap === undefined
-      ? ordinal().range(["cornflowerblue"])
-      : ordinal(layout.colourMap);
-    colour.domain(inputProperties);
-
-    const bars = plotArea.selectAll("rect").data(correlations, (d) => d.name);
-    bars
-      .enter()
-      .append("rect")
-      .attr("height", propertyScale.bandwidth())
-      .attr("y", (d) => propertyScale(d.name))
-      .attr("x", (d) => correlationScale(Math.min(d.rankCorr, 0)))
-      .style("fill", (d) => colour(d.name))
-      .merge(bars)
-      .attr("x", (d) => correlationScale(Math.min(d.rankCorr, 0)))
-      .attr("width", (d) => Math.abs(correlationScale(d.rankCorr) - correlationScale(0)))
-      .attr("y", (d) => propertyScale(d.name))
-      .attr("height", propertyScale.bandwidth());
-
-    bars.exit().remove();
-
-    const xAxisGroup = plotArea.select(".x-axis");
-    if (xAxisGroup.empty()) {
-      plotArea
-        .append("g")
-        .attr("transform", `translate(0,${height})`)
-        .attr("class", "x-axis")
-        .call(axisBottom(correlationScale))
-        .append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", width)
-        .attr("y", margin.bottom - 2)
-        .attr("text-anchor", "end")
-        .text("Rank correlation");
-    } else {
-      xAxisGroup
-        .attr("transform", `translate(0,${height})`)
-        .call(axisBottom(correlationScale));
-      xAxisGroup.select(".x-axis-text").attr("x", width);
-    }
-
-    // The vertical axis marks zero. Labels sit at the left edge of the plot.
-    const yAxisGroup = plotArea.select(".y-axis");
-    if (yAxisGroup.empty()) {
-      plotArea
-        .append("g")
-        .attr("class", "y-axis")
-        .attr("transform", `translate(${correlationScale(0)},0)`)
-        .call(axisLeft(propertyScale).tickValues([]));
-    } else {
-      yAxisGroup
-        .attr("transform", `translate(${correlationScale(0)},0)`)
-        .call(axisLeft(propertyScale).tickValues([]));
-    }
-
-    const propertyLabels = plotArea.selectAll(".keyLabel").data(correlations, (d) => d.name);
-    propertyLabels
-      .enter()
-      .append("text")
-      .attr("class", "keyLabel")
-      .attr("x", 0)
-      .attr("y", (d) => propertyScale(d.name) + 0.5 * propertyScale.bandwidth())
-      .attr("dx", 5)
-      .attr("dy", ".35em")
-      .attr("text-anchor", "start")
-      .attr("font-size", "0.8em")
-      .text((d) => d.name);
-
-    propertyLabels
-      .attr("y", (d) => propertyScale(d.name) + 0.5 * propertyScale.bandwidth())
-      .text((d) => d.name);
-
-    propertyLabels.exit().remove();
+  remove() {
+    this.barRenderer?.destroy();
+    this.barRenderer = null;
+    super.remove();
   }
 }
 
-// Compare two continuous properties for the items in the current filter.
+// Connect the current filter population to an SVG scatter plot.
 
 class MetaDataScatter extends SvgPlotBase {
   static componentType = "MetaDataScatter";
 
   constructor(options = {}) {
-    options.layout = options.layout || {};
-    options.layout.margin = options.layout.margin || { top: 5, right: 20, bottom: 30, left: 53 };
-    options.layout.highlightItems = options.layout.highlightItems ?? true;
-    options.layout.xTickNumber = options.layout.xTickNumber || 5;
-    options.layout.yTickNumber = options.layout.yTickNumber || 5;
+    options.layout ??= {};
+    options.layout.margin = axisMargins(options.layout.margin);
+    options.layout.highlightItems ??= true;
     super(options);
-
-    this.zoom = zoom$1().scaleExtent([0.01, Infinity]);
     this.dimId = null;
+    this.scatterRenderer = null;
+    this.boundFilter = null;
   }
 
   initBindings() {
@@ -112601,316 +113325,72 @@ class MetaDataScatter extends SvgPlotBase {
   }
 
   updateContent() {
-    const plotArea = this.plotAreaSel;
-    const layout = this.layout;
-    const margin = layout.margin;
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-
     const { xProperty, yProperty, cProperty } = this.data ?? {};
-    this.dimId = this.filter?.continuousProperties.indexOf(xProperty);
-    const xDimension = this.filter?.continuousDims[this.dimId];
-    const selectedRows = xDimension?.top(Infinity);
-    if (width <= 0 || height <= 0 || !selectedRows?.length || !xProperty || !yProperty) {
-      this.releaseZoom();
-      plotArea.selectAll("*").remove();
-      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0);
+    const filter = this.filter;
+    this.dimId = filter?.continuousProperties.indexOf(xProperty);
+    const dimension = filter?.continuousDims?.[this.dimId];
+
+    if (this.boundFilter !== filter) {
+      this.scatterRenderer?.destroy();
+      this.scatterRenderer = null;
+      this.boundFilter = filter;
+    }
+    if (!filter) {
       return;
     }
 
-    // Explicit axis ranges take precedence. Otherwise pad the selected extent
-    // by 10% on each side, or use the full dataset extent with the same padding.
-    const paddedRange = (property) => {
-      let min;
-      let max;
-      if (layout.noAxesAutoScale) {
-        const fullExtent = this.filter.continuousExtents[property];
-        min = fullExtent[0];
-        max = fullExtent[1];
-      } else {
-        min = min$1(selectedRows, (row) => row[property]);
-        max = max$1(selectedRows, (row) => row[property]);
-      }
-
-      const span = max - min;
-      return [min - 0.1 * span, max + 0.1 * span];
-    };
-    const xRange = layout.xRange || paddedRange(xProperty);
-    const yRange = layout.yRange || paddedRange(yProperty);
-
-    // Map property values to SVG pixels. The base scales retain the original
-    // domains while zoom changes the scales used by the points, lines and axes.
-    const xScale = linear$1().range([0, width]).domain(xRange);
-    const baseXScale = linear$1().range([0, width]).domain(xRange);
-    const yScale = linear$1().range([height, 0]).domain(yRange);
-    const baseYScale = linear$1().range([height, 0]).domain(yRange);
-
-    const colour = layout.colourMap === undefined
-      ? ordinal(Tableau10)
-      : ordinal(layout.colourMap);
-    colour.domain(this.filter.categoricalUniqueValues[cProperty] ?? []);
-    const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
-
-    const clipId = `${this.id}-clip`;
-    const clipRect = plotArea.select(".clip-rect");
-    if (clipRect.empty()) {
-      plotArea
-        .append("defs")
-        .append("clipPath")
-        .attr("id", clipId)
-        .append("rect")
-        .attr("class", "clip-rect")
-        .attr("width", width)
-        .attr("height", height);
-    } else {
-      clipRect.attr("width", width).attr("height", height);
-    }
-
-    const focus = plotArea.select(".focus");
-    if (focus.empty()) {
-      plotArea
-        .append("circle")
-        .attr("class", "focus")
-        .attr("fill", "none")
-        .attr("r", 1);
-    }
-
-    const points = plotArea.selectAll(".point").data(selectedRows);
-    const markers = points
-      .enter()
-      .append("circle")
-      .attr("class", "point")
-      .attr("clip-path", `url(#${clipId})`)
-      .merge(points)
-      .attr("r", 5)
-      .attr("cx", (row) => xScale(row[xProperty]))
-      .attr("cy", (row) => yScale(row[yProperty]))
-      .style("fill", (row) => colour(row[cProperty]))
-      .style("opacity", opacity)
-      .attr("item-id", (row) => row.itemId);
-
-    points.exit().remove();
-
-    const line$1 = line()
-      .x((row) => xScale(row[xProperty]))
-      .y((row) => yScale(row[yProperty]));
-
-    if (layout.groupBy !== undefined) {
-      const keys = layout.groupBy.map((property) => (row) => row[property]);
-      const groups = group(selectedRows, ...keys);
-      const joiningLines = getLines(groups);
-      const orderBy = layout.orderBy !== undefined ? layout.orderBy : xProperty;
-      const sortedJoiningLines = joiningLines.map((rows) => sort(rows, (row) => row[orderBy]));
-
-      plotArea
-        .selectAll(".joining-line")
-        .data(sortedJoiningLines)
-        .join("path")
-        .attr("class", "joining-line")
-        .attr("d", (rows) => line$1(rows))
-        .style("stroke", "#848484")
-        .style("fill", "none")
-        .style("stroke-width", "2.5px")
-        .attr("clip-path", `url(#${clipId})`)
-        .lower();
-    } else {
-      plotArea.selectAll(".joining-line").remove();
-    }
-
-    const xAxis = axisBottom(xScale);
-    xAxis.ticks(layout.xTickNumber);
-    if (layout.xTickFormat) {
-      xAxis.tickFormat(format(layout.xTickFormat));
-    }
-
-    const yAxis = axisLeft(yScale);
-    yAxis.ticks(layout.yTickNumber);
-    if (layout.yTickFormat) {
-      yAxis.tickFormat(format(layout.yTickFormat));
-    }
-
-    let xAxisGroup = plotArea.select(".axis-x");
-    if (xAxisGroup.empty()) {
-      xAxisGroup = plotArea
-        .append("g")
-        .attr("transform", `translate(0,${height})`)
-        .attr("class", "axis-x")
-        .call(xAxis);
-      xAxisGroup
-        .append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", width)
-        .attr("y", margin.bottom - 2)
-        .attr("text-anchor", "end")
-        .text(xProperty);
-    } else {
-      xAxisGroup.attr("transform", `translate(0,${height})`);
-      xAxisGroup.call(xAxis);
-      xAxisGroup.select(".x-axis-text").attr("x", width);
-    }
-
-    let yAxisGroup = plotArea.select(".axis-y");
-    if (yAxisGroup.empty()) {
-      yAxisGroup = plotArea
-        .append("g")
-        .attr("class", "axis-y")
-        .call(yAxis);
-      yAxisGroup
-        .append("text")
-        .attr("fill", "#000")
-        .attr("transform", "rotate(-90)")
-        .attr("x", 0)
-        .attr("y", -margin.left + 15)
-        .attr("text-anchor", "end")
-        .text(yProperty);
-    } else {
-      yAxisGroup.call(yAxis);
-    }
-
-    const zoomed = (event) => {
-      const transform = event.transform;
-      xScale.domain(transform.rescaleX(baseXScale).domain());
-      yScale.domain(transform.rescaleY(baseYScale).domain());
-      xAxisGroup.call(xAxis);
-      yAxisGroup.call(yAxis);
-
-      plotArea
-        .selectAll(".point")
-        .attr("cx", (row) => xScale(row[xProperty]))
-        .attr("cy", (row) => yScale(row[yProperty]));
-      plotArea.selectAll(".joining-line").attr("d", (rows) => line$1(rows));
-    };
-
-    const tipOn = (event, row) => {
-      plotArea.selectAll(".point").style("opacity", 0.2);
-      const target = select$1(event.target);
-      target
-        .style("opacity", 1.0)
-        .attr("r", 7);
-
-      let toolTipText;
-      const xValue = layout.toolTipXFormat === undefined
-        ? row[xProperty]
-        : format(layout.toolTipXFormat)(row[xProperty]);
-      const yValue = layout.toolTipYFormat === undefined
-        ? row[yProperty]
-        : format(layout.toolTipYFormat)(row[yProperty]);
-      const valuesText = `${xProperty}=${xValue}, ${yProperty}=${yValue}`;
-
-      if (layout.toolTipProperties === undefined) {
-        toolTipText = `${row.label}: ${valuesText}`;
-      } else {
-        const propertyValues = layout.toolTipProperties.map((property) => row[property]);
-        toolTipText = propertyValues.join("; ");
-        toolTipText += `: ${valuesText}`;
-      }
-
-      const container = select$1(`#${this.id}`);
-      container
-        .select(".tool-tip")
-        .style("opacity", 1.0)
-        .html(`<span>${toolTipText}</span>`)
-        .style("left", target.attr("cx") + "px")
-        .style("top", target.attr("cy") - 30 + "px");
-
-      this.publishHighlight([row.itemId]);
-    };
-
-    const tipOff = (event) => {
-      plotArea.selectAll(".point").style("opacity", opacity);
-      select$1(event.target).attr("r", 5);
-      select$1(`#${this.id}`).select(".tool-tip").style("opacity", 0.0);
-
-      this.publishHighlight([]);
-    };
-
-    markers.on("mouseover", tipOn).on("mouseout", tipOff);
-
-    // D3 dispatches the initial zoom synchronously, so both axes must already exist.
-    this.zoomArea = plotArea;
-    this.zoom.on("zoom", zoomed);
-    plotArea.call(this.zoom).call(this.zoom.transform, identity$2);
-
-    // Each grouping property adds a Map level. A line needs at least two rows
-    // in the same leaf group.
-    function getLines(map) {
-      let lines = [];
-      map.forEach((group) => {
-        if (group instanceof Map) {
-          lines = [...lines, ...getLines(group)];
-        } else if (group.length > 1) {
-          lines.push(group);
-        }
+    if (!this.scatterRenderer) {
+      const element = this.plotAreaSel.node();
+      this.scatterRenderer = new ScatterRenderer({
+        element,
+        tooltip: element.parentElement.querySelector(".tool-tip"),
+        onHighlight: (ids) => {
+          if (filter === this.filter) {
+            this.publishHighlight(ids);
+          }
+        },
       });
-      return lines;
     }
+
+    this.scatterRenderer.update({
+      items: dimension?.top(Infinity) ?? [],
+      xProperty,
+      yProperty,
+      cProperty,
+      fullExtents: filter.continuousExtents,
+      colourDomain: filter.categoricalUniqueValues[cProperty],
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout: this.layout,
+    });
   }
 
-  releaseZoom() {
-    this.zoom.on("zoom", null);
-    this.zoomArea?.on(".zoom", null);
-    this.zoomArea = null;
+  highlightItems(ids = this.highlightedItemIds) {
+    this.scatterRenderer?.highlightItems(ids);
   }
 
   remove() {
-    this.releaseZoom();
+    this.scatterRenderer?.destroy();
+    this.scatterRenderer = null;
+    this.boundFilter = null;
     super.remove();
-  }
-
-  highlightItems(highlightItemIds = this.highlightedItemIds) {
-    if (!this.filter || !this.data) {
-      return;
-    }
-
-    const layout = this.layout;
-    const plotArea = this.plotAreaSel;
-    const opacity = layout.opacity === undefined ? 1.0 : layout.opacity;
-    const cProperty = this.data.cProperty;
-    const colour = layout.colourMap === undefined
-      ? ordinal(Tableau10)
-      : ordinal(layout.colourMap);
-    colour.domain(this.filter.categoricalUniqueValues[cProperty] ?? []);
-    const points = plotArea.selectAll(".point");
-
-    if (!highlightItemIds || highlightItemIds.length === 0) {
-      points
-        .style("opacity", opacity)
-        .style("stroke-width", "0px")
-        .style("fill", (row) => colour(row[cProperty]));
-    } else {
-      points
-        .style("opacity", 0.2)
-        .style("fill", "#d3d3d3")
-        .style("stroke-width", "0px");
-      highlightItemIds.forEach((itemId) => {
-        points
-          .filter((row) => row.itemId == itemId)
-          .style("fill", (row) => colour(row[cProperty]))
-          .style("opacity", opacity)
-          .style("stroke", "red")
-          .style("stroke-width", "2px")
-          .raise();
-      });
-    }
   }
 }
 
-// Bin the current filter population and let the user select a continuous range.
+// Connect a board's current filter to a histogram.
 
 class MetaDataHistogram extends SvgPlotBase {
   static componentType = "MetaDataHistogram";
 
   constructor(options = {}) {
     options.layout ??= {};
-    options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 53 };
+    options.layout.margin = axisMargins(options.layout.margin);
     options.layout.highlightItems ??= true;
-    options.layout.xTickNumber ??= 5;
     super(options);
     this.dimId = null;
     this.dimension = null;
-    this.brushing = false;
-    this.xDomain = null;
+    this.histogramRenderer = null;
+    this.preview = null;
   }
 
   initBindings() {
@@ -112918,162 +113398,85 @@ class MetaDataHistogram extends SvgPlotBase {
     this.bindFilterFromData();
   }
 
-  updateContent() {
-    const plotArea = this.plotAreaSel;
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-
-    const property = this.data?.property;
-    const dimId = this.filter?.continuousProperties.indexOf(property);
-    const dimension = this.filter?.continuousDims?.[dimId];
-    if (dimension !== this.dimension) {
-      this.dimension = dimension;
-      this.dimId = dimId;
-      this.xDomain = null;
-      this.brushing = false;
+  bindFilter(options) {
+    const previous = this.filter;
+    const filter = super.bindFilter(options);
+    // A mouseup can arrive before the next scheduled draw.
+    if (previous !== filter) {
+      this.releaseDimension();
     }
-    const fullExtent = this.filter?.continuousExtents?.[property];
-    if (!dimension || fullExtent?.[0] == null || width <= 0 || height <= 0) {
-      plotArea.selectAll("*").remove();
+    return filter;
+  }
+
+  updateContent() {
+    const property = this.data?.property;
+    const filter = this.filter;
+    const dimId = filter?.continuousProperties.indexOf(property);
+    const dimension = filter?.continuousDims?.[dimId];
+    const fullExtent = filter?.continuousExtents?.[property];
+    if (dimension !== this.dimension) {
+      this.releaseDimension();
+    }
+    if (!dimension || fullExtent?.[0] == null) {
       return;
     }
 
-    // Count rows passing every filter, including this histogram's brush.
-    const filteredItems = dimension.top(Infinity);
-
-    // During a gesture, retain the domain used to convert pointer pixels to values.
-    if (!this.xDomain || !this.brushing) {
-      let bounds = fullExtent;
-      if (this.xDomain && this.layout.reBin && filteredItems.length) {
-        const selectedExtent = extent(filteredItems, (item) => item[property]);
-        if (selectedExtent[0] < selectedExtent[1]) {
-          bounds = selectedExtent;
-        }
-      }
-
-      // A constant property still needs a visible interval, including at zero.
-      const [min, max] = bounds;
-      const span = max - min || Math.abs(min) || 1;
-      this.xDomain = [min - 0.05 * span, max + 0.05 * span];
-    }
-
-    const x = linear$1().domain(this.xDomain).range([0, width]);
-    const binItems = bin()
-      .value((item) => item[property])
-      .domain(x.domain())
-      .thresholds(x.ticks(20));
-    const bins = binItems(filteredItems);
-
-    // A [0, 0] domain would make every zero-count bar appear half full.
-    const maxCount = max$1(bins, (bin) => bin.length) || 1;
-    const y = linear$1().domain([0, maxCount]).range([height, 0]);
-
-    this.drawAxes(x, y);
-
-    let bars = plotArea.select(".gbars");
-    if (bars.empty()) {
-      bars = plotArea.append("g").attr("class", "gbars");
-    }
-    const gapPx = 1;
-    bars.selectAll(".bar")
-      .data(bins)
-      .join("rect")
-      .attr("class", "bar")
-      .attr("x", (bin) => x(bin.x0) + gapPx)
-      .attr("y", (bin) => y(bin.length))
-      .attr("width", (bin) => Math.max(0, x(bin.x1) - x(bin.x0) - gapPx))
-      .attr("height", (bin) => height - y(bin.length))
-      .style("fill", this.layout.colour ?? "cornflowerblue");
-
-    if (!this.brushing) {
-      this.drawBrush(x);
-    }
-  }
-
-  drawBrush(x) {
-    const width = this.plotAreaWidth;
-    const height = this.plotAreaHeight;
-    const dimId = this.dimId;
-    const brush = brushX()
-      .extent([[0, 0], [width, height]])
-      .on("start brush end", (event) => {
-        // D3 also fires these events for brush.move during setup and resize.
-        if (!event.sourceEvent || this.removed) {
-          return;
-        }
-        event.sourceEvent.stopPropagation();
-        this.brushing = event.type !== "end";
-        const valueRange = event.selection ? event.selection.map(x.invert) : [];
-        this.filter.requestSetContinuousFilterRange.state = {
-          dimId,
-          range: valueRange,
-          brushing: this.brushing,
-        };
+    if (!this.histogramRenderer) {
+      this.dimension = dimension;
+      this.dimId = dimId;
+      this.histogramRenderer = new HistogramRenderer({
+        element: this.plotAreaSel.node(),
+        onBrush: (event) => this.handleBrush(event),
       });
-
-    let group = this.plotAreaSel.select(".gbrush");
-    if (group.empty()) {
-      group = this.plotAreaSel.append("g").attr("class", "gbrush");
     }
 
-    const valueRange = this.filter.continuousFilterSelectedRanges[dimId];
-    const toPixel = x.copy().clamp(true);
-    const pixelRange = valueRange?.length ? valueRange.map(toPixel) : null;
-    group.call(brush).call(brush.move, pixelRange);
+    // Include this dimension's own constraint when counting the visible rows.
+    this.histogramRenderer.update({
+      items: dimension.top(Infinity),
+      property,
+      fullExtent,
+      range: filter.continuousFilterSelectedRanges[dimId],
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout: this.layout,
+    });
   }
 
-  drawAxes(x, y) {
-    const plotArea = this.plotAreaSel;
-    const { margin, xTickNumber, xTickFormat, yTickNumber, yTickFormat } = this.layout;
-    const xAxis = axisBottom(x).ticks(xTickNumber);
-    const yAxis = axisLeft(y);
-    if (xTickFormat !== undefined) {
-      xAxis.tickFormat(format(xTickFormat));
+  handleBrush({ range, brushing }) {
+    const filter = this.filter;
+    const dimId = this.dimId;
+    if (brushing && !this.preview) {
+      const committed = filter.continuousFilterSelectedRanges[dimId] ?? [];
+      this.preview = { filter, dimId, range: committed.slice() };
     }
-    if (yTickNumber !== undefined) {
-      yAxis.ticks(yTickNumber);
+    if (!brushing) {
+      this.preview = null;
     }
-    if (yTickFormat !== undefined) {
-      yAxis.tickFormat(format(yTickFormat));
-    }
-
-    let xAxisGroup = plotArea.select(".x-axis");
-    if (xAxisGroup.empty()) {
-      xAxisGroup = plotArea.append("g").attr("class", "x-axis");
-      xAxisGroup.append("text")
-        .attr("class", "x-axis-label")
-        .attr("fill", "#000")
-        .attr("text-anchor", "end");
-    }
-    xAxisGroup.attr("transform", `translate(0,${this.plotAreaHeight})`).call(xAxis);
-    xAxisGroup.select(".x-axis-label")
-      .attr("x", this.plotAreaWidth)
-      .attr("y", margin.bottom - 2)
-      .text(this.data.property);
-
-    let yAxisGroup = plotArea.select(".y-axis");
-    if (yAxisGroup.empty()) {
-      yAxisGroup = plotArea.append("g").attr("class", "y-axis");
-      yAxisGroup.append("text")
-        .attr("class", "y-axis-label")
-        .attr("fill", "#000")
-        .attr("transform", "rotate(-90)")
-        .attr("x", 0)
-        .attr("y", -margin.left + 15)
-        .attr("text-anchor", "end")
-        .text("Number of Items");
-    }
-    yAxisGroup.call(yAxis);
+    filter.requestSetContinuousFilterRange.state = { dimId, range, brushing };
   }
 
   highlightItems(ids = this.highlightedItemIds) {
-    const highlighted = new Set(ids);
-    this.plotAreaSel.selectAll(".bar")
-      .style("stroke", "red")
-      .style("stroke-width", (bin) => {
-        const containsHighlight = bin.some((item) => highlighted.has(item.itemId));
-        return containsHighlight ? "4px" : "0px";
-      });
+    this.histogramRenderer?.highlightItems(ids);
+  }
+
+  releaseDimension() {
+    this.histogramRenderer?.destroy();
+    this.histogramRenderer = null;
+    this.dimension = null;
+    this.dimId = null;
+
+    // Roll back an interrupted preview on the original filter. Publish a
+    // completed selection so linked views that ignore previews agree again.
+    if (this.preview) {
+      const { filter, dimId, range } = this.preview;
+      this.preview = null;
+      filter.requestSetContinuousFilterRange.state = { dimId, range, brushing: false };
+    }
+  }
+
+  remove() {
+    this.releaseDimension();
+    super.remove();
   }
 }
 
@@ -117124,7 +117527,8 @@ class Filter {
         dimension.filterAll();
         if (selectedRange.length !== 0) {
           const [lower, upper] = selectedRange;
-          dimension.filter((value) => value >= lower && value <= upper);
+          // Missing measurements are not zero, even when the interval includes zero.
+          dimension.filter((value) => value != null && value >= lower && value <= upper);
         }
       });
 
@@ -117363,4 +117767,4 @@ class Dataset {
   }
 }
 
-export { Board, Box, Context, Dataset, Filter, LineSeries, LineSeriesGL, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, TriMesh3D, getDataFilterFunc };
+export { BarChartRenderer, Board, Box, Context, Dataset, Filter, HistogramRenderer, LineSeries, LineSeriesGL, LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, ScatterRenderer, TriMesh3D, getDataFilterFunc, svgToPng };

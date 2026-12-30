@@ -1,0 +1,132 @@
+// Draw a histogram in an SVG element or a translated group.
+//
+// HistogramRenderer bins the supplied rows. Its optional brush reports an
+// inclusive range in data coordinates so the host can select the next rows.
+
+import * as d3 from "d3v7";
+import { captureMouseDrag } from "./captureMouseDrag.js";
+import { drawAxes } from "./svgAxes.js";
+
+export class HistogramRenderer {
+  constructor({ element, onBrush }) {
+    this.root = d3.select(element).append("g").attr("class", "histogram");
+    this.axes = this.root.append("g").attr("class", "axes");
+    this.bars = this.root.append("g").attr("class", "gbars");
+    this.highlights = new Set();
+    this.brushing = false;
+
+    if (onBrush) {
+      this.brushArea = this.root.append("g").attr("class", "gbrush");
+      this.brush = d3.brushX().on("start brush end", (event) => {
+        // D3 also dispatches events when restoring the range after layout.
+        const source = event.sourceEvent;
+        if (!source) {
+          return;
+        }
+        source.stopPropagation();
+        if (event.type === "start" && source.type === "mousedown") {
+          this.cancelDrag = captureMouseDrag(source, "brush");
+        }
+        this.brushing = event.type !== "end";
+        if (!this.brushing) {
+          this.cancelDrag = null;
+        }
+        const range = event.selection ? event.selection.map(this.brushScale.invert) : [];
+        onBrush({ range, brushing: this.brushing });
+      });
+    }
+  }
+
+  update({ items, property, fullExtent, range = [], width, height, layout = {} }) {
+    if (!this.root) {
+      return;
+    }
+    if (width <= 0 || height <= 0 || fullExtent?.[0] == null) {
+      this.root.attr("display", "none");
+      return;
+    }
+    this.root.attr("display", null);
+
+    // The first frame uses the original population. During a drag keep the
+    // domain fixed even as the host supplies progressively smaller subsets.
+    if (!this.brushing) {
+      let bounds = fullExtent;
+      if (this.property === property && layout.reBin && items.length) {
+        const extent = d3.extent(items, (item) => item[property]);
+        if (extent[0] < extent[1]) {
+          bounds = extent;
+        }
+      }
+      this.property = property;
+      const [min, max] = bounds;
+      // Constant values still need a visible interval, including at zero.
+      const span = max - min || Math.abs(min) || 1;
+      this.xDomain = [min - 0.05 * span, max + 0.05 * span];
+    }
+
+    const x = d3.scaleLinear().domain(this.xDomain).range([0, width]);
+    // Tick labels and bin thresholds are independent. Keep the original rows
+    // in each bin for linked highlighting, even when values coincide.
+    const binItems = d3.bin()
+      .value((item) => item[property])
+      .domain(x.domain())
+      .thresholds(x.ticks(20));
+    const bins = binItems(items);
+    const maxCount = d3.max(bins, (bin) => bin.length) || 1;
+    const y = d3.scaleLinear().domain([0, maxCount]).range([height, 0]);
+    drawAxes(this.axes, { x, y, xLabel: property, yLabel: "Count", layout, counts: true });
+
+    const gapPx = 1;
+    this.bars.selectAll(".bar")
+      .data(bins)
+      .join("rect")
+      .attr("class", "bar")
+      .attr("x", (bin) => x(bin.x0) + gapPx)
+      .attr("y", (bin) => y(bin.length))
+      .attr("width", (bin) => Math.max(0, x(bin.x1) - x(bin.x0) - gapPx))
+      .attr("height", (bin) => height - y(bin.length))
+      .style("fill", layout.colour ?? "#4682b4")
+      .attr("fill-opacity", layout.fillOpacity ?? 0.7);
+    if (this.highlights.size) {
+      this.drawHighlights();
+    }
+
+    if (this.brush && !this.brushing) {
+      this.brushScale = x;
+      this.brush.extent([[0, 0], [width, height]]);
+      const toPixel = x.copy().clamp(true);
+      const pixelRange = range?.length ? range.map(toPixel) : null;
+      this.brushArea.call(this.brush).call(this.brush.move, pixelRange);
+      this.brushArea.select(".selection")
+        .attr("fill", "#4682b4").attr("fill-opacity", 0.14).attr("stroke", "#326389");
+      this.brushArea.selectAll(".handle").attr("fill", "#326389").attr("fill-opacity", 0.65);
+    }
+  }
+
+  highlightItems(ids) {
+    this.highlights = new Set(ids);
+    this.drawHighlights();
+  }
+
+  drawHighlights() {
+    this.bars?.selectAll(".bar")
+      .style("stroke", "red")
+      .style("stroke-width", (bin) => {
+        const selected = bin.some((item) => this.highlights.has(item.itemId));
+        return selected ? "4px" : "0px";
+      });
+  }
+
+  destroy() {
+    this.cancelDrag?.();
+    this.cancelDrag = null;
+    this.brush?.on("start brush end", null);
+    this.brushArea?.on(".brush", null);
+    this.root?.remove();
+    this.root = null;
+    this.brushArea = null;
+    this.axes = null;
+    this.bars = null;
+    this.highlights.clear();
+  }
+}

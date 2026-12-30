@@ -1,4 +1,7 @@
 export { getDataFilterFunc } from './filters/getDataFilterFunc.js';
+export {
+  BarChartRenderer, HistogramRenderer, LineSeriesRenderer, ScatterRenderer, svgToPng,
+} from './renderers/index.js';
 export { Plot } from './plot/Plot.js';
 export { PlotGroup } from './plot/PlotGroup.js';
 export { Box } from './core/Box.js';

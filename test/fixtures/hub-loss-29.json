@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "id": "hub-loss-29",
+  "type": "MetaDataHistogram",
+  "property": "Yp_hub",
+  "layout": {
+    "colour": "#16766e",
+    "xTickNumber": 7,
+    "yTickNumber": 4
+  },
+  "items": [
+    {"itemId": "run_190", "Yp_hub": 0.03954002},
+    {"itemId": "run_191", "Yp_hub": 0.03726284},
+    {"itemId": "run_192", "Yp_hub": 0.03510578},
+    {"itemId": "run_193", "Yp_hub": 0.03404296},
+    {"itemId": "run_194", "Yp_hub": 0.03307509},
+    {"itemId": "run_195", "Yp_hub": 0.03353695},
+    {"itemId": "run_196", "Yp_hub": 0.03349691},
+    {"itemId": "run_197", "Yp_hub": 0.03170286},
+    {"itemId": "run_198", "Yp_hub": 0.03068237},
+    {"itemId": "run_199", "Yp_hub": 0.02980259},
+    {"itemId": "run_200", "Yp_hub": 0.02919667},
+    {"itemId": "run_201", "Yp_hub": 0.02859361},
+    {"itemId": "run_202", "Yp_hub": 0.02882012},
+    {"itemId": "run_203", "Yp_hub": 0.02964861},
+    {"itemId": "run_204", "Yp_hub": 0.02751888},
+    {"itemId": "run_205", "Yp_hub": 0.02127637},
+    {"itemId": "run_525", "Yp_hub": 0.05448031},
+    {"itemId": "run_527", "Yp_hub": 0.05357675},
+    {"itemId": "run_529", "Yp_hub": 0.05426854},
+    {"itemId": "run_531", "Yp_hub": 0.05466209},
+    {"itemId": "run_533", "Yp_hub": 0.05309817},
+    {"itemId": "run_535", "Yp_hub": 0.05282945},
+    {"itemId": "run_537", "Yp_hub": 0.05200598},
+    {"itemId": "run_539", "Yp_hub": 0.05193039},
+    {"itemId": "run_541", "Yp_hub": 0.05144545},
+    {"itemId": "run_543", "Yp_hub": 0.05032759},
+    {"itemId": "run_545", "Yp_hub": 0.05006133},
+    {"itemId": "run_547", "Yp_hub": 0.0492235},
+    {"itemId": "run_549", "Yp_hub": 0.04938152}
+  ]
+}

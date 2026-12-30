@@ -1,6 +1,6 @@
-// Exercise the checked-in boards in Chrome using local assets and a fresh page per test.
+// Exercise the checked-in pages in Chrome using local assets and a fresh page per test.
 //
-// openBoard serves fixtures without a listening server and reports startup and runtime errors.
+// openPage serves fixtures without a listening server. openBoard also waits for board startup.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, before } from "node:test";
@@ -25,7 +25,7 @@ after(async () => {
   await browser?.close();
 });
 
-export async function openBoard(t, path = mixed, deviceScaleFactor = 1) {
+export async function openPage(t, path, deviceScaleFactor = 1) {
   const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, deviceScaleFactor });
   const errors = [];
   t.after(async () => {
@@ -56,6 +56,11 @@ export async function openBoard(t, path = mixed, deviceScaleFactor = 1) {
   });
 
   await page.goto(origin + path);
+  return page;
+}
+
+export async function openBoard(t, path = mixed, deviceScaleFactor = 1) {
+  const page = await openPage(t, path, deviceScaleFactor);
   await page.waitForFunction(() => window.testBoard);
   return page;
 }

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hub loss and compound lean · dbslice</title>
+  <link rel="stylesheet" href="./study.css">
+</head>
+<body>
+  <main>
+    <header>
+      <strong>dbslice</strong>
+      <span>Standalone SVG</span>
+      <a href="./board.html">Open linked board ↗</a>
+    </header>
+    <p class="study">Axial compressor stator study</p>
+    <h1>Hub loss and compound lean</h1>
+    <p>Explore 29 cases at two lean angles. Brush the histogram or select a separation
+      category to update all five plots.</p>
+
+    <section class="controls" aria-label="Hub loss selection">
+      <div role="group" aria-label="Example ranges">
+        <button data-preset="lower">Lower group</button>
+        <button data-preset="wide">Widen</button>
+        <button data-preset="gap">Gap</button>
+        <button data-preset="clear">Clear brush</button>
+      </div>
+      <output id="selection" aria-live="polite">Loading cases…</output>
+    </section>
+
+    <div class="plots">
+      <figure>
+        <h2>Distribution of hub loss</h2>
+        <svg id="histogram" role="img" aria-label="Histogram of selected hub loss coefficients">
+          <g></g>
+        </svg>
+      </figure>
+      <figure>
+        <h2>Hub loss by lean angle</h2>
+        <svg id="scatter" role="img" aria-label="Hub loss coefficient against compound lean in degrees">
+          <g></g>
+        </svg>
+        <div id="empty" class="empty" hidden>No matching cases</div>
+      </figure>
+      <figure class="bars">
+        <h2>Separation by location</h2>
+        <svg id="separation" role="group" aria-label="Filter by separation location"><g></g></svg>
+      </figure>
+      <figure class="bars">
+        <h2>Rank correlation with hub loss</h2>
+        <svg id="correlation" role="img" aria-label="Rank correlations with hub loss"><g></g></svg>
+        <div class="empty" id="no-ranks" hidden>Select at least two cases</div>
+      </figure>
+      <figure class="profiles">
+        <h2>Loss at the stator exit</h2>
+        <svg id="profiles" role="img" aria-label="Exit loss versus span fraction"><g></g></svg>
+        <div class="empty" id="no-profiles" hidden>No matching cases</div>
+      </figure>
+    </div>
+
+    <section class="cases">
+      <h2>Selected cases</h2>
+      <p id="detail">Choose a case to see its measurements.</p>
+      <div id="ids"></div>
+    </section>
+    <footer>
+      <b>Source</b> &nbsp; 29 of 590 cases from the Axial Compressor Stator Study,
+      selected at 100 blades with lean above 16°
+      or within 1° of zero. Hub loss (Yp_hub) is dimensionless and rounded to eight
+      decimal places. The gap in this selection need not persist at other lean angles.
+    </footer>
+  </main>
+  <script type="module" src="./standalone.js"></script>
+</body>
+</html>

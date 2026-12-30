@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Linked stator board · dbslice</title>
+  <link rel="stylesheet" href="../../../src/style/dbslice.css">
+  <link rel="stylesheet" href="./study.css">
+</head>
+<body>
+  <main>
+    <header>
+      <strong>dbslice</strong>
+      <span>Linked board</span>
+      <a href="./index.html">Open standalone plots ↗</a>
+    </header>
+    <p class="study">Axial compressor stator study</p>
+    <h1>Hub loss and compound lean</h1>
+    <p>Brush the histogram or select a separation category to filter the study.
+      Hover over a profile or point to highlight its case.</p>
+    <output id="selection"></output>
+    <div id="board-root"></div>
+  </main>
+  <script type="module">
+    import { Context, Dataset } from "../../../build/dbslice.js";
+    import {
+      rows, property, layout, axes, scatterLayout, countsLayout, rankLayout,
+      inputs, profiles, profileLayout,
+    } from "./stator.js";
+
+    const context = new Context();
+    const dataset = new Dataset({ data: rows });
+    dataset.applyOptions();
+    context.addDataset(dataset);
+    const filter = dataset.createFilter();
+    context.addFilter(filter);
+
+    const width = document.querySelector("#board-root").clientWidth;
+    const stacked = width < 720;
+    const panelWidth = stacked ? width : width / 2;
+    const board = context.addBoardFromJson({
+      position: { targetId: "board-root", width, height: stacked ? 1580 : 860 },
+      boxes: [
+        {
+          position: { x: 0, y: 0, width: panelWidth, height: 360 },
+          component: {
+            type: "MetaDataHistogram",
+            data: { filterId: filter.id, property },
+            layout: { ...layout, title: "Distribution of hub loss" },
+          },
+        },
+        {
+          position: { x: stacked ? 0 : panelWidth, y: stacked ? 360 : 0, width: panelWidth, height: 360 },
+          component: {
+            type: "MetaDataScatter",
+            data: { ...axes, filterId: filter.id },
+            layout: { ...scatterLayout, title: "Hub loss by lean angle" },
+          },
+        },
+        {
+          position: { x: 0, y: stacked ? 720 : 360, width: panelWidth, height: 250 },
+          component: {
+            type: "MetaDataBarChart",
+            data: { filterId: filter.id, property: "Separation" },
+            layout: { ...countsLayout, title: "Separation by location" },
+          },
+        },
+        {
+          position: { x: 0, y: stacked ? 970 : 610, width: panelWidth, height: 250 },
+          component: {
+            type: "MetaDataRankCorrBarChart",
+            data: { filterId: filter.id, outputProperty: property, inputProperties: inputs },
+            layout: { ...rankLayout, title: "Rank correlation with hub loss" },
+          },
+        },
+        {
+          position: {
+            x: stacked ? 0 : panelWidth, y: stacked ? 1220 : 360,
+            width: panelWidth, height: stacked ? 360 : 500,
+          },
+          component: {
+            type: "LineSeries",
+            data: { series: profiles(rows) },
+            layout: { ...profileLayout, filterId: filter.id, title: "Loss at the stator exit" },
+          },
+        },
+      ],
+    });
+    board.make();
+
+    // The study has already loaded the profiles. Supply the selected rows
+    // directly, keeping the same filter for highlighting and the other views.
+    const lines = board.boxes[4].component;
+    const selection = document.querySelector("#selection");
+    selection.textContent = `${rows.length} of ${rows.length} cases`;
+    filter.itemIdsInFilter.subscribe(({ itemIds }) => {
+      const selected = new Set(itemIds);
+      lines.data = { series: profiles(rows.filter((row) => selected.has(row.itemId))) };
+      lines.requestUpdate();
+      selection.textContent = `${selected.size} of ${rows.length} cases`;
+    });
+    window.testBoard = board;
+    window.testContext = context;
+  </script>
+</body>
+</html>
