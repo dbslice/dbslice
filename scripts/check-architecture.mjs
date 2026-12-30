@@ -119,14 +119,23 @@ function checkImportBoundaries(relativePath, ast, report) {
     const target = source.startsWith(".")
       ? path.join(path.dirname(relativePath), source)
       : source;
-    if (relativePath.startsWith("src/renderers/") && (
-      target === "src/index.js" || target.startsWith("src/core/") || target.startsWith("src/plot/")
-      || /^(board-box|dbslice)(\/|$)/.test(target)
-    )) {
+    const hostImport = target === "src/index.js" || target.startsWith("src/core/")
+      || target.startsWith("src/plot/") || target.startsWith("integrations/")
+      || /^(board-box|dbslice|obsidian|markdown-it)(\/|$)/.test(target);
+    if (relativePath.startsWith("src/renderers/") &&
+      (hostImport || target.startsWith("src/figures/"))) {
       report(
         node.source,
         "standalone-renderer-imports",
-        "Keep standalone renderers independent of board components and application entry points.",
+        "Keep standalone renderers independent of board, figure and application hosts.",
+      );
+    }
+
+    if (relativePath.startsWith("src/figures/") && hostImport) {
+      report(
+        node.source,
+        "figure-imports",
+        "Keep portable figures independent of boards, document formats and editors.",
       );
     }
 
@@ -139,11 +148,11 @@ function checkImportBoundaries(relativePath, ast, report) {
     }
 
     if (relativePath.startsWith("src/filters/") &&
-      (isPlotImport(source) || target.startsWith("src/renderers/"))) {
+      (isPlotImport(source) || target.startsWith("src/renderers/") || target.startsWith("src/figures/"))) {
       report(
         node.source,
         "filters-no-plot-import",
-        "Filter modules must not import plots or renderers.",
+        "Filter modules must not import plots, renderers or figures.",
       );
     }
   });
@@ -165,7 +174,7 @@ function checkAwaitRequestUpdate(relativePath, ast, report) {
 }
 
 function checkRawRequestAnimationFrame(relativePath, ast, report) {
-  if (!relativePath.startsWith("src/plot/") && !relativePath.startsWith("src/renderers/")) return;
+  if (!/^src\/(plot|renderers|figures)\//.test(relativePath)) return;
   walkAst(ast, (node) => {
     if (node.type !== "CallExpression") return;
     if (getCalleeName(node.callee) !== "requestAnimationFrame") return;

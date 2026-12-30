@@ -1,8 +1,27 @@
+import { readFileSync } from "node:fs";
 import resolve from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
 import replace from "@rollup/plugin-replace";
 import nodePolyfills from "rollup-plugin-polyfill-node";
 import postcss from "rollup-plugin-postcss";
+import { figureDocument } from "./integrations/markdown/figure-document.js";
+
+// Inline the reader, local example and styles so the editor works on file://.
+const offlineViewer = {
+  name: "markdown-viewer",
+  buildStart() {
+    this.addWatchFile("test/plot-tests/markdown/stator.md");
+    this.addWatchFile("integrations/markdown/reader.css");
+    this.addWatchFile("integrations/markdown/toolbar.html");
+  },
+  generateBundle(options, bundle) {
+    const note = readFileSync("test/plot-tests/markdown/stator.md", "utf8");
+    const css = readFileSync("integrations/markdown/reader.css", "utf8");
+    const toolbar = readFileSync("integrations/markdown/toolbar.html", "utf8");
+    const source = figureDocument(note, bundle["markdown.js"].code, css, toolbar);
+    this.emitFile({ type: "asset", fileName: "markdown-viewer.html", source });
+  },
+};
 
 // Build independent ES modules so a renderer-only page needs no board chunks.
 export default [
@@ -21,6 +40,29 @@ export default [
     input: "src/renderers/index.js",
     output: { file: "build/renderers.js", format: "esm" },
     plugins: [resolve()],
+  },
+  {
+    input: "src/figures/index.js",
+    output: { file: "build/figures.js", format: "esm" },
+    plugins: [resolve()],
+  },
+  {
+    input: "integrations/markdown/viewer.js",
+    output: { file: "build/markdown.js", format: "iife" },
+    plugins: [resolve({ browser: true }), commonjs(), offlineViewer],
+  },
+  {
+    input: "integrations/obsidian/main.js",
+    external: ["obsidian"],
+    output: { file: "build/obsidian/main.js", format: "cjs", exports: "default" },
+    plugins: [resolve(), {
+      name: "obsidian-manifest",
+      buildStart() {
+        const manifest = "integrations/obsidian/manifest.json";
+        this.addWatchFile(manifest);
+        this.emitFile({ type: "asset", fileName: "manifest.json", source: readFileSync(manifest) });
+      },
+    }],
   },
 ];
 

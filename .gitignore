@@ -1,2 +1,5 @@
 node_modules/
 dev_notes/
+build/obsidian/
+build/markdown.js
+build/markdown-viewer.html

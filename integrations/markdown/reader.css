@@ -1,0 +1,102 @@
+/* Shared note typography for the editable viewer and the exported document. */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #fdfcf9;
+  color: #172e39;
+  font: 17px/1.6 system-ui, sans-serif;
+}
+
+.toolbar, .offline, #status, #source, #main {
+  margin-inline: auto;
+  width: min(800px, 91%);
+}
+
+.toolbar, .offline, .metadata, .actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar, .offline {
+  color: #496369;
+  border-bottom: 1px solid #c4d1d0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 22px 0 16px;
+  font-size: 14px;
+  gap: 12px;
+}
+
+.toolbar strong, .offline strong {
+  color: #11655f;
+  font-size: 21px;
+  letter-spacing: -.05em;
+}
+
+.metadata { min-width: 0; flex: 1 1 180px; gap: 16px; }
+#filename { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.actions { flex-wrap: wrap; }
+
+.actions button {
+  color: #154b49;
+  background: white;
+  border: 1px solid #c5d5d2;
+  border-radius: 6px;
+  font: 550 13px/1.55 system-ui, sans-serif;
+  cursor: pointer;
+  padding: 7px 12px;
+}
+
+.actions button:hover { background: #edf5f3; border-color: #16766e; }
+#export { color: white; border-color: #11655f; background: #11655f; }
+#export:hover { background: #0e504b; }
+.actions button:disabled { opacity: .55; cursor: wait; }
+:focus-visible { outline: 2px solid #236b9f; outline-offset: 3px; }
+#status { font-size: 15px; color: #97472b; overflow-wrap: anywhere; }
+#status:empty { display: none; }
+
+#source {
+  display: block;
+  background: white;
+  color: #172e39;
+  font: 14px/1.55 ui-monospace, monospace;
+  resize: vertical;
+  margin-block: 24px;
+  padding: 18px;
+  height: max(320px, 76vh);
+  border: 1px solid #b1c6c2;
+  border-radius: 6px;
+}
+
+#source[hidden] { display: none; }
+#main { margin-block: 34px 80px; overflow-wrap: anywhere; }
+#main > h1, #main > h2, #main > h3 {
+  font: normal 29px/1.15 Georgia, serif;
+  letter-spacing: -.025em;
+  margin: 38px 0 12px;
+}
+
+#main > h1 { font-size: clamp(32px, 5vw, 46px); margin-top: 0; }
+#main > h3 { font-size: 23px; }
+#main > p { margin: 12px 0 18px; }
+#main > h1 + p { font-size: 1.07em; }
+#main > .dbslice-figure + p { font-size: .92em; color: #465d65; }
+#main a { color: #11655f; text-underline-offset: 3px; }
+#main pre { font: 13px/1.6 ui-monospace, monospace; white-space: pre-wrap; }
+#main > pre { background: #eff4f3; padding: 16px; }
+#main code { font-size: .9em; }
+#main pre code { font-size: inherit; }
+#main blockquote { margin: 16px 0; padding-left: 20px; border-left: 3px solid #619892; }
+#main table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+#main th, #main td { padding: 7px 12px; border-bottom: 1px solid #c4d1d0; }
+#main hr { border: 0; border-top: 1px solid #c4d1d0; margin: 32px 0; }
+
+@media (max-width: 580px) {
+  body { font-size: 16px; }
+  .toolbar, .offline { padding-top: 10px; }
+  .actions { display: grid; grid-template-columns: repeat(2, 1fr); width: 100%; }
+  .actions button { padding-inline: 6px; }
+  #main { margin-block: 22px 48px; }
+  #source { font-size: 16px; padding: 12px; height: max(280px, 65vh); }
+}

@@ -14,8 +14,8 @@ Dbslice v3 is under active development. Please visit <a href="https://www.dbslic
 
 Use Node.js 22 and a local Chrome installation. Set `CHROME_PATH` to a Chromium executable
 to override the browser choice. Run `npm ci`, then `npm test`. The suite checks the
-architecture, builds both ES modules, runs unit tests and opens the board and
-standalone examples in isolated browser contexts. Browser requests use repository
+architecture, builds the library and integrations, runs unit tests and opens the board,
+standalone plots and Markdown examples in isolated browser contexts. Browser requests use repository
 files and require no running server.
 
 With Python 3 and NumPy available, `npm test` also converts temporary VTK files and
@@ -24,6 +24,53 @@ The converter test reports a skip if the interpreter or NumPy is missing.
 
 Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
 manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
+
+## Interactive figures in Markdown
+
+Run `npm run build` after installing the dependencies. Open
+[`build/markdown-viewer.html`](build/markdown-viewer.html) directly in a browser.
+The editor and its [sample investigation](test/plot-tests/markdown/stator.md)
+work offline. The same note opens in [Obsidian with the local plugin](integrations/obsidian/README.md).
+
+1. Choose **All cases** to reveal the second group in the histogram. Drag across
+   the gap, then choose **Saved range** to recover the author's 16 cases.
+2. Select a category or zoom a profile. Each figure is independent.
+3. Choose **Edit Markdown** to change the prose or a figure's opening state.
+   Use **Preview** to check the result. **Save Markdown** downloads a copy you
+   can reopen with **Open**.
+4. **Export HTML** downloads a single interactive file with the current Markdown,
+   drawing code and styles. The reader needs only a browser. Temporary selections
+   and zoom changes leave the source and both downloads unchanged.
+
+To export from the repository root after building, run
+`npm run export:html -- test/plot-tests/markdown/stator.md stator.html`.
+The viewer renders Markdown with raw HTML and image loading disabled.
+Both files contain **all embedded measurements**, including deselected cases.
+
+### Using the figure reader
+
+A fenced code block with the language identifier `dbslice` contains one
+[version 1 JSON definition](docs/FIGURE_FORMAT.md). A regular Markdown reader
+shows the JSON. A compatible host checks IDs across the document and passes
+each fence body to the reader.
+
+```js
+import { readFigure, mountFigure } from "dbslice/figures";
+
+const definition = readFigure(text);
+const view = mountFigure(element, definition);
+// Restore the opening selection or zoom.
+view.reset();
+// Release the drawing and resize observer when the host closes.
+view.destroy();
+```
+
+Use `validateFigure(object)` for parsed JSON. The
+[schema](src/figures/figure-v1.schema.json) is available at
+`dbslice/figure-v1.schema.json`. The reader also checks the supplied data
+against the requested columns and selections. For direct browser imports,
+use `build/figures.js`. It includes the SVG renderers and needs no board,
+Markdown parser or editor.
 
 ## Standalone SVG plots
 

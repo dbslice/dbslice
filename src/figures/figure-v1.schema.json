@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "dbslice embedded figure, version 1",
+  "description": "Structure of a single dbslice block. Use validateFigure for field references, finite values, ID uniqueness, selection membership and numerical checks.",
+  "type": "object",
+  "required": ["version", "id", "type", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "id": { "$ref": "#/$defs/name" },
+    "type": { "type": "string" },
+    "data": { "type": "object" },
+    "layout": { "type": "object" },
+    "state": { "type": "object" }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "type": { "const": "MetaDataHistogram" },
+        "data": {
+          "type": "object",
+          "required": ["property", "items"],
+          "additionalProperties": false,
+          "properties": {
+            "property": { "$ref": "#/$defs/property" },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/numericRow",
+                "minProperties": 2,
+                "maxProperties": 2
+              }
+            }
+          }
+        },
+        "layout": { "$ref": "#/$defs/axes", "unevaluatedProperties": false },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "range": {
+              "oneOf": [
+                { "type": "array", "maxItems": 0 },
+                { "$ref": "#/$defs/pair" }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "MetaDataScatter" },
+        "data": {
+          "type": "object",
+          "required": ["xProperty", "yProperty", "items"],
+          "additionalProperties": false,
+          "properties": {
+            "xProperty": { "$ref": "#/$defs/property" },
+            "yProperty": { "$ref": "#/$defs/property" },
+            "cProperty": { "$ref": "#/$defs/property" },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["itemId"],
+                "minProperties": 2,
+                "maxProperties": 5,
+                "properties": {
+                  "itemId": { "$ref": "#/$defs/itemId" },
+                  "label": { "type": "string" }
+                },
+                "additionalProperties": { "$ref": "#/$defs/category" }
+              }
+            }
+          }
+        },
+        "layout": { "$ref": "#/$defs/curves", "unevaluatedProperties": false },
+        "state": { "type": "object", "maxProperties": 0 }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "MetaDataBarChart" },
+        "data": {
+          "type": "object",
+          "required": ["property", "items"],
+          "additionalProperties": false,
+          "properties": {
+            "property": { "$ref": "#/$defs/property" },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["itemId"],
+                "minProperties": 2,
+                "maxProperties": 2,
+                "properties": { "itemId": { "$ref": "#/$defs/itemId" } },
+                "additionalProperties": { "$ref": "#/$defs/category" }
+              }
+            }
+          }
+        },
+        "layout": { "$ref": "#/$defs/bars", "unevaluatedProperties": false },
+        "state": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "selectedKeys": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/category" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "MetaDataRankCorrBarChart" },
+        "data": {
+          "type": "object",
+          "required": ["inputProperties", "outputProperty", "items"],
+          "additionalProperties": false,
+          "properties": {
+            "inputProperties": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/property" }
+            },
+            "outputProperty": { "$ref": "#/$defs/property" },
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "items": { "$ref": "#/$defs/numericRow", "minProperties": 3 }
+            }
+          }
+        },
+        "layout": { "$ref": "#/$defs/bars", "unevaluatedProperties": false },
+        "state": { "type": "object", "maxProperties": 0 }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "LineSeries" },
+        "data": {
+          "type": "object",
+          "required": ["series"],
+          "additionalProperties": false,
+          "properties": {
+            "series": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["itemId", "data"],
+                "additionalProperties": false,
+                "properties": {
+                  "itemId": { "$ref": "#/$defs/itemId" },
+                  "label": { "type": "string" },
+                  "cKey": { "$ref": "#/$defs/category" },
+                  "data": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["x", "y"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "x": { "type": "number" },
+                        "y": { "type": "number" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "layout": {
+          "$ref": "#/$defs/curves",
+          "type": "object",
+          "properties": { "lineWidth": { "type": "number", "exclusiveMinimum": 0 } },
+          "unevaluatedProperties": false
+        },
+        "state": { "type": "object", "maxProperties": 0 }
+      }
+    }
+  ],
+  "$defs": {
+    "name": { "type": "string", "pattern": "\\S" },
+    "property": { "$ref": "#/$defs/name", "not": { "const": "itemId" } },
+    "itemId": {
+      "oneOf": [
+        { "$ref": "#/$defs/name" },
+        { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 }
+      ]
+    },
+    "numericRow": {
+      "type": "object",
+      "required": ["itemId"],
+      "properties": { "itemId": { "$ref": "#/$defs/itemId" } },
+      "additionalProperties": { "type": "number" }
+    },
+    "category": { "type": ["number", "string"] },
+    "pair": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number" }
+    },
+    "limits": { "$ref": "#/$defs/pair", "uniqueItems": true },
+    "colour": { "type": "string", "pattern": "^#[a-fA-F0-9]{6}$", "maxLength": 7 },
+    "ticks": { "type": "integer", "minimum": 1, "maximum": 50 },
+    "bars": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "xLabel": { "type": "string" },
+        "xTickNumber": { "$ref": "#/$defs/ticks" },
+        "colour": { "$ref": "#/$defs/colour" },
+        "grid": { "type": "boolean" }
+      }
+    },
+    "axes": {
+      "$ref": "#/$defs/bars",
+      "type": "object",
+      "properties": {
+        "yLabel": { "type": "string" },
+        "yTickNumber": { "$ref": "#/$defs/ticks" }
+      }
+    },
+    "curves": {
+      "$ref": "#/$defs/axes",
+      "type": "object",
+      "properties": {
+        "xRange": { "$ref": "#/$defs/limits" },
+        "yRange": { "$ref": "#/$defs/limits" },
+        "legend": { "type": "boolean" },
+        "legendTitle": { "type": "string" },
+        "legendFormat": { "type": "string", "pattern": "^\\.[0-9]f$", "maxLength": 3 },
+        "colourMap": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/colour" }
+        }
+      }
+    }
+  }
+}

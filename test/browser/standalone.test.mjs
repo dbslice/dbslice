@@ -3,6 +3,7 @@
 // Read the rows attached to each bin so matching totals cannot mask a case mix-up.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { openBoard, openPage } from "./fixtures.mjs";
 
@@ -111,6 +112,56 @@ test("a standalone page and a linked board show the same bins, ranges and cases"
         assert.ok(Math.abs(min + end * span - range[1]) < 1e-8);
       }
     }
+  }
+});
+
+test("an embedded figure beside a board restores the same bins and typed IDs", async t => {
+  const page = await openBoard(t, example + "board.html");
+  const board = page.locator(".board");
+  const figure = page.locator(".dbslice-figure");
+  const markdown = readFileSync("test/plot-tests/markdown/stator.md", "utf8");
+  const json = markdown.match(/^```dbslice\r?\n([\s\S]*?)^```/m)[1];
+
+  for (const [range, count] of [
+    [[], 29],
+    [[0.020, 0.040], 16],
+    [[0.020, 0.055], 29],
+    [[0.041, 0.047], 0],
+    [[], 29],
+    [[0.03307509, 0.040], 7],
+  ]) {
+    const view = await page.evaluateHandle(async ({ json, range }) => {
+      const { mountFigure, readFigure } = await import("/build/figures.js");
+      const definition = readFigure(json);
+      definition.state = { range };
+      const plot = window.testBoard.boxes[0].component;
+      plot.filter.requestSetContinuousFilterRange.state = {
+        dimId: plot.dimId, range, brushing: false,
+      };
+      await new Promise(requestAnimationFrame);
+      return mountFigure(document.querySelector("main"), definition);
+    }, { json, range });
+
+    const expected = await bins(board);
+    assert.equal(expected.length, 20);
+    assert.deepEqual(await bins(figure), expected);
+    assert.equal(await figure.locator("output").textContent(), count + " of 29 cases");
+    assert.equal(await figure.locator(".gbrush .selection").isVisible(), !!range.length);
+    if (count === 7) {
+      assert.match(await figure.locator(".figure-ids").textContent(), /run_194/);
+    }
+
+    await figure.getByText("All cases", { exact: true }).click();
+    assert.equal(await figure.locator("output").textContent(), "29 of 29 cases");
+    await view.evaluate(mount => mount.reset());
+    assert.deepEqual(await bins(figure), expected);
+    await view.evaluate(mount => {
+      mount.destroy();
+      mount.destroy();
+    });
+    await view.dispose();
+    assert.equal(await figure.count(), 0);
+    assert.deepEqual(await bins(board), expected);
   }
 });
 

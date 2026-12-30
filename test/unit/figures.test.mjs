@@ -1,0 +1,212 @@
+// Exercise the portable JSON boundary without starting a document viewer or a board.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { readFigure, validateFigure } from "../../src/figures/readFigure.js";
+
+const histogram = {
+  version: 1,
+  id: "loss",
+  type: "MetaDataHistogram",
+  data: {
+    property: "Hub loss",
+    items: [{ itemId: 7, "Hub loss": 0 }, { itemId: "7", "Hub loss": 0.05 }],
+  },
+  layout: { colour: "#16766e", xTickNumber: 7, yTickNumber: 4, grid: false },
+  state: { range: [0, 0.04] },
+};
+const scatter = {
+  version: 1,
+  id: "lean",
+  type: "MetaDataScatter",
+  data: {
+    xProperty: "angle",
+    yProperty: "loss",
+    cProperty: "angle",
+    items: [{ itemId: 0, angle: 2, loss: 0.01, label: "Design A" }],
+  },
+  layout: {
+    title: "Loss < 0.02",
+    xLabel: "Lean (°)",
+    yLabel: "Loss",
+    legend: true,
+    legendTitle: "Lean",
+    legendFormat: ".3f",
+    colourMap: ["#236b9F", "#bf5727"],
+    xRange: [-5, 5],
+    yRange: [1, 0],
+  },
+};
+const bars = {
+  version: 1,
+  id: "groups",
+  type: "MetaDataBarChart",
+  data: {
+    property: "group",
+    items: [{ itemId: 0, group: 7 }, { itemId: 1, group: "7" }],
+  },
+  state: { selectedKeys: [7, "7"] },
+};
+const ranks = {
+  version: 1,
+  id: "rank",
+  type: "MetaDataRankCorrBarChart",
+  data: {
+    inputProperties: ["a", "b"],
+    outputProperty: "loss",
+    items: [
+      { itemId: "A", a: 0, b: 10, loss: 0.05 },
+      { itemId: "B", a: 1, b: 10, loss: 0.02 },
+      { itemId: "C", a: 1, b: 12, loss: 0.02 },
+    ],
+  },
+};
+const profile = {
+  itemId: 7,
+  label: "Exit profile",
+  cKey: "revised",
+  data: [{ x: 2, y: 1 }, { x: 0, y: 2 }],
+};
+const lines = {
+  version: 1,
+  id: "exit",
+  type: "LineSeries",
+  data: { series: [profile, { itemId: "7", data: [{ x: 0, y: 1 }] }] },
+  layout: { lineWidth: 1.5 },
+};
+
+test("readFigure preserves typed IDs, row order and optional settings across types", () => {
+  const schema = new URL("../../src/figures/figure-v1.schema.json", import.meta.url);
+  const { oneOf } = JSON.parse(readFileSync(schema, "utf8"));
+  const types = oneOf.map((rule) => rule.properties.type.const);
+  const figures = [histogram, scatter, bars, ranks, lines];
+  assert.deepEqual(types.sort(), figures.map(figure => figure.type).sort());
+  for (const figure of figures) {
+    const copy = readFigure(JSON.stringify(figure));
+    assert.equal(validateFigure(copy), copy);
+    assert.deepEqual(copy, figure);
+  }
+});
+
+test("read the published example without network access or a board", () => {
+  const path = new URL("../../docs/FIGURE_FORMAT.md", import.meta.url);
+  const json = readFileSync(path, "utf8").match(/^```dbslice\r?\n([\s\S]*?)^```/m)[1];
+  const figure = readFigure(json);
+  const [min, max] = figure.state.range;
+  const { property, items } = figure.data;
+  assert.equal(items.length, 3);
+  const selected = items.filter((row) => min <= row[property] && row[property] <= max);
+  assert.deepEqual(selected.map((row) => row.itemId), ["run_190", "run_205"]);
+});
+
+test("reject malformed input, unknown fields, unsupported versions and unsupported types", () => {
+  assert.throws(() => readFigure(histogram), /text/);
+  assert.throws(() => readFigure("{bad"), SyntaxError);
+  assert.throws(() => readFigure("null"), /object/);
+  assert.throws(() => readFigure("[]"), /object/);
+  assert.throws(() => readFigure('{"figureRef":"url"}'), /figureRef/);
+  for (const change of [
+    { version: "1" }, { version: 2 }, { id: " " }, { id: 7 }, { type: "toString" },
+    { data: null }, { data: [] }, { layout: null }, { state: null },
+    { fetchData: {} }, { onBrush: () => {} }, { property: "x" }, { state: { zoom: 2 } },
+  ]) {
+    assert.throws(() => validateFigure({ ...histogram, ...change }), TypeError);
+  }
+});
+
+test("require one complete row per typed ID and finite measurements including zero", () => {
+  const { data } = histogram;
+  const withRows = items => validateFigure({ ...histogram, data: { ...data, items } });
+  assert.throws(() => withRows([]), /data.items/);
+  assert.throws(() => withRows([data.items[0], data.items[0]]), /Duplicate itemId/);
+  for (const itemId of [null, "", " ", false, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => withRows([{ itemId, "Hub loss": 0 }]), /itemId/);
+  }
+  for (const value of [null, undefined, "0", NaN, Infinity]) {
+    assert.throws(() => withRows([{ itemId: 1, "Hub loss": value }]), /data.items\[0\].Hub loss/);
+  }
+  assert.throws(() => withRows([{ itemId: 1 }]), /Hub loss/);
+  assert.throws(() => withRows([{ ...data.items[0], private: 5 }]), /private/);
+  assert.throws(() => readFigure(JSON.stringify(histogram).replace("0.05", "1e999")), /finite/);
+  for (const property of ["", "itemId", null]) {
+    assert.throws(() => validateFigure({ ...histogram, data: { ...data, property } }), /property/);
+  }
+});
+
+test("keep empty, exact and zero-match ranges distinct", () => {
+  for (const range of [[], [0, 0], [0.01, 0.02]]) {
+    const result = validateFigure({ ...histogram, state: { range } });
+    assert.deepEqual(result.state.range, range);
+    assert.equal(result.data.items.length, 2);
+  }
+  for (const range of [null, 1, [0], [0, 1, 2], [1, 0], [0, "1"], [NaN, 1]]) {
+    assert.throws(() => validateFigure({ ...histogram, state: { range } }), /state.range/);
+  }
+});
+
+test("only allow fields and display values supported by the selected type", () => {
+  const callback = {
+    get title() {
+      assert.fail("Getter ran during figure validation.");
+    },
+  };
+  assert.throws(() => validateFigure({ ...histogram, layout: callback }), /JSON value/);
+  for (const layout of [
+    { colour: "url(example)" }, { xTickNumber: 0 }, { yTickNumber: 51 }, { grid: "yes" },
+    { legend: true }, { xLabel: 1 }, { title: () => "chart" }, { margin: {} },
+  ]) {
+    assert.throws(() => validateFigure({ ...histogram, layout }), /layout/);
+  }
+  for (const layout of [
+    { xRange: [1, 1] }, { yRange: [0, Infinity] }, { lineWidth: 1 }, { legendFormat: "1000f" },
+    { legendTitle: {} }, { colourMap: [] }, { colourMap: ["#000000", "red"] },
+    { colourMap: new Array(1) },
+  ]) {
+    assert.throws(() => validateFigure({ ...scatter, layout }), /layout/);
+  }
+  assert.throws(() => validateFigure({ ...bars, layout: { yLabel: "Count" } }), /yLabel/);
+  assert.throws(() => validateFigure({ ...lines, layout: { lineWidth: 0 } }), /lineWidth/);
+});
+
+test("scatter allows a category measured on an axis and validates separate colour keys", () => {
+  const items = [{ ...scatter.data.items[0], group: "A" }];
+  const data = { ...scatter.data, cProperty: "group", items };
+  validateFigure({ ...scatter, data, layout: {} });
+  assert.throws(() => validateFigure({ ...scatter, data }), /numeric key/);
+  assert.throws(() => validateFigure({ ...scatter, data: { ...data, items: scatter.data.items } }),
+    /group/);
+  assert.throws(() => validateFigure({ ...scatter, state: { range: [] } }), /range/);
+});
+
+test("category selections preserve key types and reject absent or repeated keys", () => {
+  const data = { ...bars.data, items: [bars.data.items[0]] };
+  validateFigure({ ...bars, data, state: { selectedKeys: [] } });
+  for (const selectedKeys of ["7", ["7"], [7, 7], [null]]) {
+    const state = { selectedKeys };
+    assert.throws(() => validateFigure({ ...bars, data, state }), /selectedKeys/);
+  }
+});
+
+test("rank correlations require distinct columns with variation and two or more cases", () => {
+  const { items } = ranks.data;
+  for (const change of [
+    { inputProperties: [] }, { inputProperties: ["a", "a"] }, { outputProperty: "a" },
+    { items: [items[0]] }, { items: items.slice(0, 2) }, { items: items.slice(1) },
+    { items: items.map(row => ({ ...row, a: "1" })) },
+  ]) {
+    const data = { ...ranks.data, ...change };
+    assert.throws(() => validateFigure({ ...ranks, data }), TypeError);
+  }
+});
+
+test("profiles carry typed IDs, optional labels and colour keys, and finite x,y pairs", () => {
+  const withSeries = series => validateFigure({ ...lines, data: { series } });
+  assert.throws(() => withSeries([profile, profile]), /Duplicate itemId/);
+  for (const change of [
+    { cKey: false }, { label: 1 }, { data: [] }, { data: [{ x: 1 }] },
+    { data: [{ x: null, y: 2 }] }, { data: [{ x: 1, y: 2, z: 3 }] },
+  ]) {
+    assert.throws(() => withSeries([{ ...profile, ...change }]), /data.series\[0\]/);
+  }
+});

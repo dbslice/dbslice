@@ -3,7 +3,7 @@
 // MetaDataRankCorrBarChart computes sample rank correlations on the board.
 // The renderer receives signed values ordered by increasing magnitude.
 
-import { sampleRankCorrelation } from "simple-statistics";
+import { rankCorrelations } from "../filters/rankCorrelations.js";
 import { BarChartRenderer } from "../renderers/BarChartRenderer.js";
 import { axisMargins } from "../renderers/svgAxes.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
@@ -37,14 +37,7 @@ export class MetaDataRankCorrBarChart extends SvgPlotBase {
       return;
     }
 
-    // Keep descending output order. The installed sampleRankCorrelation breaks
-    // ties by row order, and equal magnitudes retain the declared input order.
-    const output = rows.map((row) => row[outputProperty]);
-    const bars = inputProperties.map((key) => {
-      const input = rows.map((row) => row[key]);
-      return { key, value: sampleRankCorrelation(input, output) };
-    });
-    bars.sort((a, b) => Math.abs(a.value) - Math.abs(b.value));
+    const bars = rankCorrelations(rows, inputProperties, outputProperty);
 
     this.barRenderer ??= new BarChartRenderer({ element: this.plotAreaSel.node() });
     this.barRenderer.update({
