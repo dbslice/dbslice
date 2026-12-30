@@ -43,6 +43,46 @@ test("histogram keeps the original board's edges and counts through the five sel
   }
 });
 
+test("dragging inside the brush moves both ends together while handles resize it", async (t) => {
+  const page = await openBoard(t, example);
+  const area = await page.locator(".gbrush .overlay").boundingBox();
+  const selection = page.locator(".gbrush .selection");
+  const y = area.y + area.height / 2;
+
+  async function drag(x, distance) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + distance, y, { steps: 4 });
+    await page.mouse.up();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+
+  // Select the higher-loss group, slide to the left and return to the same cases.
+  await drag(area.x + area.width * 0.77, area.width * 0.20);
+  const first = await selection.boundingBox();
+  const centre = first.x + first.width / 2;
+  const shift = Math.round(area.width / 2);
+  const profiles = page.locator(".plot-series");
+  assert.equal(await profiles.count(), 13);
+
+  await drag(centre, -shift);
+  const left = await selection.boundingBox();
+  assert.ok(Math.abs(left.x - (first.x - shift)) < 1);
+  assert.ok(Math.abs(left.width - first.width) < 1);
+  assert.equal(await profiles.count(), 9);
+
+  await drag(centre - shift, shift);
+  const back = await selection.boundingBox();
+  assert.ok(Math.abs(back.x - first.x) < 1);
+  assert.ok(Math.abs(back.width - first.width) < 1);
+  assert.equal(await profiles.count(), 13);
+
+  await drag(back.x, 12);
+  const narrower = await selection.boundingBox();
+  assert.ok(Math.abs(narrower.x - back.x - 12) < 1);
+  assert.ok(Math.abs(narrower.width - back.width + 12) < 1);
+});
+
 test("reBin and resize preserve the original range, linked highlight and other constraints", async (t) => {
   const page = await openBoard(t, example);
   const result = await page.evaluate(async () => {
@@ -67,7 +107,7 @@ test("reBin and resize preserve the original range, linked highlight and other c
     const resized = {
       range: filter.continuousFilterSelectedRanges[plot.dimId],
       bounds: [bars.data()[0].x0, bars.data().at(-1).x1],
-      left: plot.plotAreaSel.select(".gbrush .selection").node().x.baseVal.value,
+      left: plot.plotAreaSel.selectAll(".gbrush .selection").node().x.baseVal.value,
       marked: marked.data().flat().map((item) => item.itemId),
       changes: changes.length,
     };

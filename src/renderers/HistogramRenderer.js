@@ -97,7 +97,8 @@ export class HistogramRenderer {
       const toPixel = x.copy().clamp(true);
       const pixelRange = range?.length ? range.map(toPixel) : null;
       this.brushArea.call(this.brush).call(this.brush.move, pixelRange);
-      this.brushArea.select(".selection")
+      // select() would overwrite D3's drag target with the parent box's datum.
+      this.brushArea.selectAll(".selection")
         .attr("fill", "#4682b4").attr("fill-opacity", 0.14).attr("stroke", "#326389");
       this.brushArea.selectAll(".handle").attr("fill", "#326389").attr("fill-opacity", 0.65);
     }
