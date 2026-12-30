@@ -5,12 +5,15 @@
 
 import { MarkdownRenderChild, Plugin } from "obsidian";
 import { mountFigure, readFigure } from "../../src/figures/index.js";
+import { MAX_GLB_BYTES } from "../../src/figures/validateGLB.js";
 
 export default class DbslicePlugin extends Plugin {
   onload() {
     this.groups = new Map();
     this.registerMarkdownCodeBlockProcessor("dbslice", (source, element, context) => {
-      context.addChild(new FigureBlock(element, source, context.docId, this.groups));
+      const { docId, sourcePath } = context;
+      const readAsset = (url, signal) => readModel(this.app.vault, sourcePath, url, signal);
+      context.addChild(new FigureBlock(element, source, docId, this.groups, readAsset));
     });
   }
 
@@ -27,12 +30,31 @@ export default class DbslicePlugin extends Plugin {
   }
 }
 
+// readFigure has already restricted the URL to ./assets/<filename>.glb.
+// Resolve it against the note containing the block, even in an embedded note.
+async function readModel(vault, sourcePath, url, signal) {
+  signal.throwIfAborted();
+  const folder = sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1);
+  const path = folder + url.slice(2);
+  const file = vault.getAbstractFileByPath(path);
+  if (!file?.stat) {
+    throw new Error("Missing model in the vault at " + path + ".");
+  }
+  if (file.stat.size > MAX_GLB_BYTES) {
+    throw new Error("The model exceeds 8 MiB.");
+  }
+  const bytes = await vault.readBinary(file);
+  signal.throwIfAborted();
+  return bytes;
+}
+
 class FigureBlock extends MarkdownRenderChild {
-  constructor(element, source, docId, groups) {
+  constructor(element, source, docId, groups, readAsset) {
     super(element);
     this.source = source;
     this.docId = docId;
     this.groups = groups;
+    this.readAsset = readAsset;
   }
 
   onload() {
@@ -58,7 +80,7 @@ class FigureBlock extends MarkdownRenderChild {
   mount() {
     this.containerEl.replaceChildren();
     try {
-      this.view = mountFigure(this.containerEl, this.figure);
+      this.view = mountFigure(this.containerEl, this.figure, { readAsset: this.readAsset });
     } catch (error) {
       this.showError(error.message);
     }

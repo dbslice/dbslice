@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stator blades · WebGL board</title>
+  <link rel="stylesheet" href="../../../src/style/dbslice.css">
+  <link rel="stylesheet" href="../standalone/study.css">
+  <link rel="stylesheet" href="model.css">
+</head>
+<body>
+  <main>
+    <header>
+      <strong>dbslice</strong>
+      <span>WebGL board</span>
+      <a href="index.html">Open the standalone model ↗</a>
+    </header>
+    <p class="study">Axial compressor stator study · run_190</p>
+    <h1>Stator blades and exit plane</h1>
+    <p>Drag to orbit, scroll to zoom or drag with the right button to pan.</p>
+    <div id="model"><div id="board-root"></div></div>
+    <footer>
+      <span>Model © 2026 Graham Pullan</span>
+      <a href="../markdown/assets/README.md">Source and licence</a>
+    </footer>
+  </main>
+  <script type="module">
+    import { Context } from "../../../build/dbslice.js";
+
+    const host = document.querySelector("#model");
+    const size = { width: host.clientWidth, height: host.clientHeight };
+    const margin = { top: 0, bottom: 0, left: 0, right: 0 };
+    const context = new Context();
+    const board = context.addBoardFromJson({
+      position: { ...size, targetId: "board-root" },
+      boxes: [{
+        position: { ...size, componentMargin: margin },
+        component: {
+          type: "GLTFViewer",
+          data: { url: "../markdown/assets/run_190.glb" },
+          layout: { margin, cameraDirection: [-1, 0.5, 0.5], cameraUp: [0, 0, 1] },
+        },
+      }],
+    });
+    board.make();
+    window.testBoard = board;
+    window.testContext = context;
+  </script>
+</body>
+</html>

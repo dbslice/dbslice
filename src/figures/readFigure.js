@@ -44,6 +44,10 @@ export function validateFigure(figure) {
       fields(state, "state", []);
       checkSeries(data, layout);
       break;
+    case "GLTFViewer":
+      fields(state, "state", []);
+      checkModel(data, layout);
+      break;
     default:
       if (hasText(type)) {
         throw new TypeError(`Unsupported figure type ${JSON.stringify(type)}.`);
@@ -55,6 +59,33 @@ export function validateFigure(figure) {
 
 function hasText(value) {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+// Keep file access in the host. A note can request a named GLB attachment
+// under its own assets directory, never a network URL or an arbitrary path.
+function checkModel(data, layout) {
+  fields(data, "data", ["url", "itemId"]);
+  const attachment = /^\.\/assets\/[a-zA-Z0-9][a-zA-Z0-9._ -]*\.[gG][lL][bB]$/;
+  if (typeof data.url !== "string" || !attachment.test(data.url)) {
+    throw new TypeError("Expected a local GLB path such as ./assets/model.glb at data.url.");
+  }
+  if (data.itemId !== undefined && !Number.isSafeInteger(data.itemId) && !hasText(data.itemId)) {
+    throw new TypeError("Expected a nonblank string or safe integer at data.itemId.");
+  }
+  checkLayout(layout, { title: text, cameraDirection: vector, cameraUp: vector });
+  const [x, y, z] = layout.cameraDirection ?? [0, 0, 1];
+  const [u, v, w] = layout.cameraUp ?? [0, 1, 0];
+  if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
+    throw new TypeError("The camera direction and up vector must not be parallel.");
+  }
+}
+
+function vector(value) {
+  if (!Array.isArray(value) || value.length !== 3 || ![...value].every(Number.isFinite)) {
+    return false;
+  }
+  const lengthSquared = value[0] ** 2 + value[1] ** 2 + value[2] ** 2;
+  return Number.isFinite(lengthSquared) && lengthSquared > 0;
 }
 
 function fields(value, path, allowed) {

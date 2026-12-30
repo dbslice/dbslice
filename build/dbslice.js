@@ -111965,7 +111965,7 @@ function addPrimitiveAttributes( geometry, primitiveDef, parser ) {
 
 // Apply the same lighting to whole glTF models and individual tiles.
 
-function shadeGltfMesh(node) {
+function shadeGltfMesh(node, onReplace) {
   if (!node.isMesh || !node.material) {
     return;
   }
@@ -111986,7 +111986,11 @@ function shadeGltfMesh(node) {
       shininess: 60,
       specular: specularColor,
     });
-    material.dispose?.();
+    if (onReplace) {
+      onReplace(material, phong);
+    } else {
+      material.dispose?.();
+    }
     return phong;
   });
   node.material = Array.isArray(node.material) ? shadedMaterials : shadedMaterials[0];
@@ -111995,6 +111999,147 @@ function shadeGltfMesh(node) {
   if (geometry && !geometry.attributes?.normal) {
     geometry.computeVertexNormals?.();
   }
+}
+
+// Put one parsed glTF model in a scene supplied by the host.
+
+class GLTFRenderer {
+  constructor({ scene }) {
+    this.scene = scene;
+    this.modelRoot = null;
+    this.scenes = null;
+    this.importedMaterials = new Set();
+  }
+
+  /** Pass a fresh loader result for each view, or null to clear the model. */
+  update({ gltf }) {
+    if (!this.scene) {
+      return;
+    }
+
+    if (gltf && !gltf.scene) {
+      disposeGLTF(gltf);
+      throw new Error("The glTF model has no default scene.");
+    }
+    if (gltf?.scene === this.modelRoot) {
+      return;
+    }
+    if (this.modelRoot) {
+      this.scene.remove(this.modelRoot);
+      disposeGLTF({ scene: this.modelRoot, scenes: this.scenes }, this.importedMaterials);
+      this.importedMaterials.clear();
+      this.modelRoot = null;
+      this.scenes = null;
+    }
+    if (!gltf) {
+      return;
+    }
+
+    // Keep the base-colour map when applying the board's Phong shading.
+    // Multiple primitives and scenes can share the original material and maps.
+    const replaceMaterial = (original, shaded) => {
+      shaded.map = original.map ?? null;
+      this.importedMaterials.add(original);
+    };
+    this.modelRoot = gltf.scene;
+    this.scenes = gltf.scenes;
+    this.modelRoot.traverse(node => shadeGltfMesh(node, replaceMaterial));
+    this.scene.add(this.modelRoot);
+  }
+
+  destroy() {
+    this.update({ gltf: null });
+    this.scene = null;
+  }
+}
+
+/** Release each owned resource once, including unused scenes and shared image data. */
+function disposeGLTF(gltf, importedMaterials = []) {
+  const roots = new Set([gltf.scene, ...(gltf.scenes ?? [])]);
+  const geometries = new Set();
+  const materials = new Set(importedMaterials);
+  const textures = new Set();
+  const images = new Set();
+  const skeletons = new Set();
+  for (const root of roots) {
+    root?.traverse(node => {
+      if (node.geometry) {
+        geometries.add(node.geometry);
+      }
+      if (node.skeleton) {
+        skeletons.add(node.skeleton);
+      }
+      if (node.isInstancedMesh) {
+        node.dispose();
+      }
+      if (Array.isArray(node.material)) {
+        node.material.forEach(material => materials.add(material));
+      } else if (node.material) {
+        materials.add(node.material);
+      }
+    });
+  }
+
+  for (const material of materials) {
+    if (!material) {
+      continue;
+    }
+    for (const value of Object.values(material)) {
+      if (value?.isTexture) {
+        textures.add(value);
+      }
+    }
+    material.dispose();
+  }
+  for (const texture of textures) {
+    images.add(texture.source?.data);
+    texture.dispose();
+  }
+  images.forEach(image => image?.close?.());
+  geometries.forEach(geometry => geometry.dispose());
+  skeletons.forEach(skeleton => skeleton.dispose());
+}
+
+/** Look at the model centre from the given direction, keeping the host's up vector. */
+function frameGLTF(camera, controls, modelRoot, direction = [0, 0, 1]) {
+  if (!camera?.isPerspectiveCamera || !modelRoot) {
+    return;
+  }
+
+  const box = new Box3().setFromObject(modelRoot);
+  if (box.isEmpty()) {
+    return;
+  }
+  const center = box.getCenter(new Vector3());
+  const size = box.getSize(new Vector3());
+  const axis = new Vector3().fromArray(direction ?? [0, 0, 1]);
+  if (!Number.isFinite(axis.lengthSq()) || axis.lengthSq() === 0) {
+    axis.set(0, 0, 1);
+  }
+  axis.normalize();
+  camera.position.copy(center).add(axis);
+  camera.lookAt(center);
+
+  // Keep the board's original framing for an ordinary front view. For oblique
+  // views and narrow panels, also fit the closest face of the camera-space box.
+  const longestSide = Math.max(size.x, size.y, size.z, 1e-6);
+  const tanHalfFov = Math.tan(Math.PI * camera.getEffectiveFOV() / 360);
+  const originalDistance = 1.5 * longestSide / (2 * tanHalfFov);
+  const inverse = camera.quaternion.clone().invert();
+  const rotation = new Matrix4().makeRotationFromQuaternion(inverse);
+  box.translate(center.clone().negate()).applyMatrix4(rotation);
+  const halfHeight = Math.max(box.max.y, box.max.x / camera.aspect);
+  const distance = Math.max(
+    originalDistance,
+    box.max.z + halfHeight / tanHalfFov,
+    box.max.z + 2 * camera.near,
+  );
+
+  camera.position.copy(center).addScaledVector(axis, distance);
+  camera.updateProjectionMatrix();
+  controls?.target.copy(center);
+  controls?.update();
+  camera.updateMatrixWorld();
 }
 
 // Display one glTF model in the shared WebGL canvas.
@@ -112010,9 +112155,13 @@ class GLTFViewer extends WebGLPlotBase {
     super(options);
 
     this.loader = new GLTFLoader();
-    this.modelRoot = null;
+    this.modelRenderer = null;
     this._lastUrl = null;
     this._pendingModel = null;
+  }
+
+  get modelRoot() {
+    return this.modelRenderer?.modelRoot ?? null;
   }
 
   getCameraSpec() {
@@ -112021,6 +112170,7 @@ class GLTFViewer extends WebGLPlotBase {
       fov: 45,
       far: 1e7,
       position: [0, 0, 5],
+      up: this.layout.cameraUp,
     };
   }
 
@@ -112035,7 +112185,8 @@ class GLTFViewer extends WebGLPlotBase {
       this._pendingModel = null;
     }
     if (!url) {
-      this.clearModel();
+      this.modelRenderer?.update({ gltf: null });
+      this._lastUrl = null;
       return;
     }
 
@@ -112057,15 +112208,15 @@ class GLTFViewer extends WebGLPlotBase {
     try {
       const gltf = await this.loader.loadAsync(url);
       if (!isCurrent()) {
-        this.disposeModel(gltf.scene);
+        disposeGLTF(gltf);
         return;
       }
 
-      this.clearModel();
-      this.modelRoot = gltf.scene;
-      this.applySimpleShading(this.modelRoot);
-      this.scene.add(this.modelRoot);
-      this.frameModel();
+      this.modelRenderer ??= new GLTFRenderer({ scene: this.scene });
+      this.modelRenderer.update({ gltf });
+      if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
+        frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
+      }
       this._lastUrl = url;
     } catch (error) {
       if (isCurrent()) {
@@ -112078,68 +112229,11 @@ class GLTFViewer extends WebGLPlotBase {
     }
   }
 
-  clearModel() {
-    this._lastUrl = null;
-    if (!this.modelRoot) {
-      return;
-    }
-
-    this.scene.remove(this.modelRoot);
-    this.disposeModel(this.modelRoot);
-    this.modelRoot = null;
-  }
-
-  disposeModel(root) {
-    root.traverse((object) => {
-      if (object.isMesh) {
-        object.geometry?.dispose?.();
-        if (Array.isArray(object.material)) {
-          object.material.forEach((material) => material.dispose?.());
-        } else {
-          object.material?.dispose?.();
-        }
-      }
-    });
-  }
-
-  frameModel() {
-    if (!this.modelRoot || !this.camera?.isPerspectiveCamera) {
-      return;
-    }
-    if (this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position) {
-      return;
-    }
-
-    const box = new Box3().setFromObject(this.modelRoot);
-    const size = new Vector3();
-    const center = new Vector3();
-    box.getSize(size);
-    box.getCenter(center);
-
-    // Estimate distance from the longest box side in world units, with a floor
-    // for point-sized models. Three.js gives the full vertical field of view in degrees.
-    const longestSide = Math.max(size.x, size.y, size.z, 1e-6);
-    const halfFovRadians = (Math.PI * this.camera.fov) / 360;
-    const distance = longestSide / (2 * Math.tan(halfFovRadians));
-    const offset = 1.5 * distance;
-
-    this.camera.position.copy(center).add(new Vector3(0, 0, offset));
-    this.camera.lookAt(center);
-    this.controls?.target.copy(center);
-    this.controls?.update();
-  }
-
-  applySimpleShading(root) {
-    if (!root) {
-      return;
-    }
-
-    root.traverse(shadeGltfMesh);
-  }
-
   remove() {
     this._pendingModel = null;
-    this.clearModel();
+    this.modelRenderer?.destroy();
+    this.modelRenderer = null;
+    this._lastUrl = null;
     super.remove();
   }
 }

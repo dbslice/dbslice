@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stator blades · Standalone WebGL</title>
+  <link rel="stylesheet" href="../standalone/study.css">
+  <link rel="stylesheet" href="model.css">
+</head>
+<body>
+  <main>
+    <header>
+      <strong>dbslice</strong>
+      <span>Standalone WebGL</span>
+      <a href="board.html">Open the board ↗</a>
+    </header>
+    <p class="study">Axial compressor stator study · run_190</p>
+    <h1>Stator blades and exit plane</h1>
+    <p>Drag to orbit, scroll to zoom or drag with the right button to pan.</p>
+    <div id="model"></div>
+    <footer>
+      <span>Model © 2026 Graham Pullan</span>
+      <a href="../markdown/assets/README.md">Source and licence</a>
+      <button type="button" id="reset" disabled>Reset view</button>
+    </footer>
+  </main>
+  <script type="module">
+    import { createGLBView } from "../../../build/webgl.js";
+
+    const element = document.querySelector("#model");
+    const reset = document.querySelector("#reset");
+    const abort = new AbortController();
+    window.addEventListener("pagehide", event => {
+      if (!event.persisted) {
+        abort.abort();
+      }
+    });
+    try {
+      const response = await fetch("../markdown/assets/run_190.glb", { signal: abort.signal });
+      if (!response.ok) {
+        throw new Error("The stator model could not be loaded.");
+      }
+      const view = await createGLBView(element, await response.arrayBuffer(), {
+        label: "Stator blades and exit plane",
+        cameraDirection: [-1, 0.5, 0.5],
+        cameraUp: [0, 0, 1],
+        signal: abort.signal,
+      });
+      reset.onclick = view.reset;
+      reset.disabled = false;
+      window.testView = view;
+    } catch (error) {
+      element.textContent = error.message;
+    }
+  </script>
+</body>
+</html>

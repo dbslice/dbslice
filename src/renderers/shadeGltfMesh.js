@@ -4,7 +4,7 @@
 
 import * as THREE from "three";
 
-export function shadeGltfMesh(node) {
+export function shadeGltfMesh(node, onReplace) {
   if (!node.isMesh || !node.material) {
     return;
   }
@@ -25,7 +25,11 @@ export function shadeGltfMesh(node) {
       shininess: 60,
       specular: specularColor,
     });
-    material.dispose?.();
+    if (onReplace) {
+      onReplace(material, phong);
+    } else {
+      material.dispose?.();
+    }
     return phong;
   });
   node.material = Array.isArray(node.material) ? shadedMaterials : shadedMaterials[0];

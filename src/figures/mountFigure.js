@@ -13,7 +13,7 @@ import { figureStyle } from "./figureStyle.js";
 
 const svgNS = "http://www.w3.org/2000/svg";
 
-export function mountFigure(element, definition) {
+export function mountFigure(element, definition, { readAsset } = {}) {
   validateFigure(definition);
   const { id, type, data, layout = {}, state = {} } = definition;
   const doc = element.ownerDocument;
@@ -41,6 +41,15 @@ export function mountFigure(element, definition) {
     control.textContent = label;
     control.onclick = onClick;
     return control;
+  }
+
+  if (type === "GLTFViewer") {
+    element.append(panel);
+    const reset = button("Reset view", null);
+    const area = append(panel, "div", "figure-model");
+    const view = mountModel(panel, area, reset, definition, readAsset);
+    reset.onclick = view.reset;
+    return view;
   }
 
   const svg = doc.createElementNS(svgNS, "svg");
@@ -210,6 +219,68 @@ export function mountFigure(element, definition) {
     throw error;
   }
   return { element: panel, reset, destroy };
+}
+
+// A note can be closed or redrawn while its attachment or viewer is loading.
+// Only the live mount may append a canvas or report an error.
+function mountModel(panel, area, resetButton, definition, readAsset) {
+  const { data, layout = {}, id } = definition;
+  const controller = new AbortController();
+  const { signal } = controller;
+  let viewer;
+  resetButton.disabled = true;
+  area.textContent = "Loading " + data.url.split("/").pop() + "…";
+
+  function showError(error) {
+    if (signal.aborted) {
+      return;
+    }
+    resetButton.disabled = true;
+    area.setAttribute("role", "alert");
+    area.textContent = "Cannot display " + data.url + ". " + error.message;
+    const doc = area.ownerDocument;
+    const details = doc.createElement("details");
+    const summary = doc.createElement("summary");
+    summary.textContent = "Figure definition";
+    const code = doc.createElement("pre");
+    code.textContent = JSON.stringify(definition, null, 2);
+    details.append(summary, code);
+    area.append(details);
+  }
+
+  async function load() {
+    try {
+      if (!readAsset) {
+        throw new Error("The host must supply a readAsset function.");
+      }
+      const [bytes, { createGLBView }] = await Promise.all([
+        readAsset(data.url, signal),
+        import("../webgl.js"),
+      ]);
+      if (signal.aborted) {
+        return;
+      }
+      area.textContent = "";
+      viewer = await createGLBView(area, bytes, {
+        ...layout, label: layout.title || id, signal, onError: showError,
+      });
+      resetButton.disabled = false;
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  return {
+    element: panel,
+    ready: load(),
+    reset() {
+      viewer?.reset();
+    },
+    destroy() {
+      controller.abort();
+      panel.remove();
+    },
+  };
 }
 
 function collectBars(type, data) {

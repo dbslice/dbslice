@@ -5,20 +5,27 @@ import replace from "@rollup/plugin-replace";
 import nodePolyfills from "rollup-plugin-polyfill-node";
 import postcss from "rollup-plugin-postcss";
 import { figureDocument } from "./integrations/markdown/figure-document.js";
+import { readModels } from "./scripts/read-models.mjs";
+import { modelPaths } from "./integrations/markdown/markdown.js";
 
 // Inline the reader, local example and styles so the editor works on file://.
+const exampleNote = "test/plot-tests/markdown/stator.md";
 const offlineViewer = {
   name: "markdown-viewer",
   buildStart() {
-    this.addWatchFile("test/plot-tests/markdown/stator.md");
+    this.addWatchFile(exampleNote);
+    for (const url of modelPaths(readFileSync(exampleNote, "utf8"))) {
+      this.addWatchFile("test/plot-tests/markdown/" + url);
+    }
     this.addWatchFile("integrations/markdown/reader.css");
     this.addWatchFile("integrations/markdown/toolbar.html");
   },
-  generateBundle(options, bundle) {
-    const note = readFileSync("test/plot-tests/markdown/stator.md", "utf8");
+  async generateBundle(options, bundle) {
+    const note = readFileSync(exampleNote, "utf8");
+    const assets = await readModels(exampleNote, note);
     const css = readFileSync("integrations/markdown/reader.css", "utf8");
     const toolbar = readFileSync("integrations/markdown/toolbar.html", "utf8");
-    const source = figureDocument(note, bundle["markdown.js"].code, css, toolbar);
+    const source = figureDocument(note, bundle["markdown.js"].code, css, { toolbar, assets });
     this.emitFile({ type: "asset", fileName: "markdown-viewer.html", source });
   },
 };
@@ -42,19 +49,19 @@ export default [
     plugins: [resolve()],
   },
   {
-    input: "src/figures/index.js",
-    output: { file: "build/figures.js", format: "esm" },
+    input: { figures: "src/figures/index.js", webgl: "src/webgl.js" },
+    output: { dir: "build", format: "esm" },
     plugins: [resolve()],
   },
   {
     input: "integrations/markdown/viewer.js",
-    output: { file: "build/markdown.js", format: "iife" },
+    output: { file: "build/markdown.js", format: "iife", inlineDynamicImports: true },
     plugins: [resolve({ browser: true }), commonjs(), offlineViewer],
   },
   {
     input: "integrations/obsidian/main.js",
     external: ["obsidian"],
-    output: { file: "build/obsidian/main.js", format: "cjs", exports: "default" },
+    output: { file: "build/obsidian/main.js", format: "cjs", exports: "default", inlineDynamicImports: true },
     plugins: [resolve(), {
       name: "obsidian-manifest",
       buildStart() {

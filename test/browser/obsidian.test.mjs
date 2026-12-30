@@ -1,5 +1,5 @@
-// Run the distributed CommonJS plugin in Chrome. Only the Obsidian lifecycle
-// and fence registration are simulated. dbslice reads and draws the real data.
+// Run the distributed CommonJS plugin in Chrome. Simulate the Obsidian lifecycle,
+// fence registration and vault API. dbslice reads and draws the real data.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -42,18 +42,19 @@ async function openPlugin(t) {
   const language = await page.evaluate(() => {
     window.plugin = new window.module.exports();
     plugin.onload();
-    window.openBlock = (id, docId, source) => {
+    window.openBlock = (id, docId, source, sourcePath = "stator.md") => {
       const section = document.createElement("section");
       section.id = id;
       document.querySelector("main").append(section);
       plugin.handler(source, section, {
-        sourcePath: "stator.md",
+        sourcePath,
         docId,
         addChild(child) {
           section.block = child;
           child.onload();
         },
       });
+      return section.block;
     };
     return plugin.language;
   });
@@ -129,4 +130,73 @@ test("Obsidian displays invalid blocks as text without consuming the figure ID",
   assert.equal(await page.locator("img").count(), 0);
   assert.deepEqual(await selectedIds(page.locator("#good")), [1]);
   await page.evaluate(() => plugin.onunload());
+});
+
+const model = JSON.stringify({
+  version: 1,
+  id: "geometry",
+  type: "GLTFViewer",
+  data: { itemId: "run_190", url: "./assets/run_190.glb" },
+  layout: { title: "Stator", cameraDirection: [1, 1, 0], cameraUp: [0, 0, 1] },
+});
+
+test("Obsidian reads the model beside its note and isolates missing or oversized files", async t => {
+  const page = await openPlugin(t);
+  const reads = await page.evaluate(async source => {
+    const response = await fetch("/test/plot-tests/markdown/assets/run_190.glb");
+    const buffer = await response.arrayBuffer();
+    const paths = [];
+    const vault = {
+      getAbstractFileByPath(path) {
+        if (path === "Design notes/Stator/assets/run_190.glb") {
+          return { path, stat: { size: buffer.byteLength } };
+        }
+        if (path === "Large/assets/run_190.glb") {
+          return { path, stat: { size: 9 * 1024 * 1024 } };
+        }
+        return null;
+      },
+      async readBinary(file) {
+        paths.push(file.path);
+        return buffer;
+      },
+    };
+    plugin.app = { vault };
+    const valid = openBlock("valid", "A", source, "Design notes/Stator/Stator.md");
+    const missing = openBlock("missing", "B", source);
+    const large = openBlock("large", "C", source, "Large/stator.md");
+    await Promise.all([valid.view.ready, missing.view.ready, large.view.ready]);
+    return paths;
+  }, model);
+  assert.deepEqual(reads, ["Design notes/Stator/assets/run_190.glb"]);
+  assert.match(await page.locator("#missing [role=alert]").textContent(), /vault at assets\//);
+  assert.match(await page.locator("#large [role=alert]").textContent(), /8 MiB/);
+  assert.equal(await page.locator("#valid canvas").count(), 1);
+  await page.locator("#valid").getByRole("button", { name: "Reset view" }).click();
+  await page.evaluate(() => plugin.onunload());
+  assert.equal(await page.locator("canvas").count(), 0);
+});
+
+test("Obsidian can close a section during an outstanding vault read", async t => {
+  const page = await openPlugin(t);
+  const result = await page.evaluate(async source => {
+    let finish;
+    const vault = {
+      getAbstractFileByPath(path) {
+        return { path, stat: { size: 256 } };
+      },
+      readBinary() {
+        return new Promise(resolve => { finish = resolve; });
+      },
+    };
+    plugin.app = { vault };
+    const block = openBlock("pending", "A", source);
+    const { element, ready } = block.view;
+    block.unload();
+    finish(new ArrayBuffer(256));
+    await ready;
+    plugin.onunload();
+    return [element.isConnected, element.querySelectorAll("canvas, [role=alert]").length];
+  }, model);
+  assert.deepEqual(result, [false, 0]);
 });

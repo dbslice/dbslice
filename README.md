@@ -34,13 +34,18 @@ work offline. The same note opens in [Obsidian with the local plugin](integratio
 
 1. Choose **All cases** to reveal the second group in the histogram. Drag across
    the gap, then choose **Saved range** to recover the author's 16 cases.
-2. Select a category or zoom a profile. Each figure is independent.
+2. Select a category or zoom a profile. In Figure 6, drag to turn the stator,
+   right-drag to pan, scroll to zoom and choose **Reset view** to restore the
+   opening camera. Each figure is independent.
 3. Choose **Edit Markdown** to change the prose or a figure's opening state.
    Use **Preview** to check the result. **Save Markdown** downloads a copy you
-   can reopen with **Open**.
+   can reopen with **Open**. The Markdown stores a relative path to the GLB.
+   Keep the [assets directory](test/plot-tests/markdown/assets/) beside the note.
+   When reopening in the browser use **Choose GLB** to select `run_190.glb`.
+   Obsidian reads it from the vault automatically.
 4. **Export HTML** downloads a single interactive file with the current Markdown,
-   drawing code and styles. The reader needs only a browser. Temporary selections
-   and zoom changes leave the source and both downloads unchanged.
+   drawing code, styles and model bytes. The model requires WebGL 2. Temporary
+   selections and camera changes leave the source and both downloads unchanged.
 
 To export from the repository root after building, run
 `npm run export:html -- test/plot-tests/markdown/stator.md stator.html`.
@@ -71,6 +76,54 @@ Use `validateFigure(object)` for parsed JSON. The
 against the requested columns and selections. For direct browser imports,
 use `build/figures.js`. It includes the SVG renderers and needs no board,
 Markdown parser or editor.
+
+A `GLTFViewer` block also needs a host-supplied attachment reader. Pass
+`mountFigure(element, definition, { readAsset })`, where `readAsset(url, signal)`
+returns an `ArrayBuffer` or a promise for one. Wait for `view.ready` to inspect
+the mounted canvas or a local error message. Destroying the view aborts the
+pending request. Serve `build/webgl.js` beside `build/figures.js` for these
+figures. The browser imports it on demand.
+
+## Standalone WebGL models
+
+Run `npm run build`, serve the repository with `python3 -m http.server 8000`
+and compare the [independent canvas](http://localhost:8000/test/plot-tests/webgl/)
+with the [board](http://localhost:8000/test/plot-tests/webgl/board.html).
+Both use the same [stator GLB](test/plot-tests/markdown/assets/README.md),
+camera direction, lights and vertex colours. The sample model © 2026 Graham Pullan
+is distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+To display a [static GLB](docs/FIGURE_FORMAT.md#gltfviewer) in a sized container,
+use `dbslice/webgl` or import `build/webgl.js` directly in a browser.
+
+```js
+import { createGLBView } from "dbslice/webgl";
+
+const view = await createGLBView(element, await file.arrayBuffer(), {
+  cameraDirection: [-1, 0.5, 0.5],
+  cameraUp: [0, 0, 1],
+});
+resetButton.onclick = view.reset;
+// When the page or document section closes, call view.destroy().
+```
+
+For a host with its own Three.js scene, use the lower-level renderer.
+The board's `GLTFViewer` uses this path for both `.gltf` and `.glb` URLs.
+
+```js
+import { GLTFRenderer, frameGLTF } from "dbslice/webgl";
+
+const model = new GLTFRenderer({ scene });
+model.update({ gltf: await loader.loadAsync(url) });
+frameGLTF(camera, controls, model.modelRoot);
+renderer.render(scene, camera);
+```
+
+The host owns the camera, lights, controls and render pass. Supply each view
+with a fresh loader result. The renderer owns its scene objects and GPU resources.
+Pass `{ gltf: null }` to clear the model, or call `model.destroy()` to close it.
+Call `disposeGLTF(gltf)` for a result superseded before mounting.
+SVG-only pages continue to use `dbslice/renderers` independently of Three.js.
 
 ## Standalone SVG plots
 

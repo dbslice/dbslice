@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
-import { shadeGltfMesh } from "./shadeGltfMesh.js";
+import { shadeGltfMesh } from "../renderers/shadeGltfMesh.js";
 
 class ExtractTilesViewer extends WebGLPlotBase {
   static componentType = "ExtractTilesViewer";

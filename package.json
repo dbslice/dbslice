@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.js",
     "./renderers": "./src/renderers/index.js",
+    "./webgl": "./src/webgl.js",
     "./figures": "./src/figures/index.js",
     "./figure-v1.schema.json": "./src/figures/figure-v1.schema.json",
     "./*": "./*"
@@ -14,9 +15,11 @@
   "files": [
     "build/dbslice.js",
     "build/renderers.js",
+    "build/webgl.js",
     "build/figures.js",
     "docs/FIGURE_FORMAT.md",
     "test/plot-tests/markdown/stator.md",
+    "test/plot-tests/markdown/assets",
     "src",
     "python_utils/vtk_to_tm3.py"
   ],

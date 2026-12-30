@@ -2,10 +2,9 @@
 //
 // GLTFViewer retains the current model until its replacement is ready.
 
-import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFRenderer, disposeGLTF, frameGLTF } from "../renderers/GLTFRenderer.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
-import { shadeGltfMesh } from "./shadeGltfMesh.js";
 
 class GLTFViewer extends WebGLPlotBase {
   static componentType = "GLTFViewer";
@@ -18,9 +17,13 @@ class GLTFViewer extends WebGLPlotBase {
     super(options);
 
     this.loader = new GLTFLoader();
-    this.modelRoot = null;
+    this.modelRenderer = null;
     this._lastUrl = null;
     this._pendingModel = null;
+  }
+
+  get modelRoot() {
+    return this.modelRenderer?.modelRoot ?? null;
   }
 
   getCameraSpec() {
@@ -29,6 +32,7 @@ class GLTFViewer extends WebGLPlotBase {
       fov: 45,
       far: 1e7,
       position: [0, 0, 5],
+      up: this.layout.cameraUp,
     };
   }
 
@@ -43,7 +47,8 @@ class GLTFViewer extends WebGLPlotBase {
       this._pendingModel = null;
     }
     if (!url) {
-      this.clearModel();
+      this.modelRenderer?.update({ gltf: null });
+      this._lastUrl = null;
       return;
     }
 
@@ -65,15 +70,15 @@ class GLTFViewer extends WebGLPlotBase {
     try {
       const gltf = await this.loader.loadAsync(url);
       if (!isCurrent()) {
-        this.disposeModel(gltf.scene);
+        disposeGLTF(gltf);
         return;
       }
 
-      this.clearModel();
-      this.modelRoot = gltf.scene;
-      this.applySimpleShading(this.modelRoot);
-      this.scene.add(this.modelRoot);
-      this.frameModel();
+      this.modelRenderer ??= new GLTFRenderer({ scene: this.scene });
+      this.modelRenderer.update({ gltf });
+      if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
+        frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
+      }
       this._lastUrl = url;
     } catch (error) {
       if (isCurrent()) {
@@ -86,68 +91,11 @@ class GLTFViewer extends WebGLPlotBase {
     }
   }
 
-  clearModel() {
-    this._lastUrl = null;
-    if (!this.modelRoot) {
-      return;
-    }
-
-    this.scene.remove(this.modelRoot);
-    this.disposeModel(this.modelRoot);
-    this.modelRoot = null;
-  }
-
-  disposeModel(root) {
-    root.traverse((object) => {
-      if (object.isMesh) {
-        object.geometry?.dispose?.();
-        if (Array.isArray(object.material)) {
-          object.material.forEach((material) => material.dispose?.());
-        } else {
-          object.material?.dispose?.();
-        }
-      }
-    });
-  }
-
-  frameModel() {
-    if (!this.modelRoot || !this.camera?.isPerspectiveCamera) {
-      return;
-    }
-    if (this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position) {
-      return;
-    }
-
-    const box = new THREE.Box3().setFromObject(this.modelRoot);
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-    box.getSize(size);
-    box.getCenter(center);
-
-    // Estimate distance from the longest box side in world units, with a floor
-    // for point-sized models. Three.js gives the full vertical field of view in degrees.
-    const longestSide = Math.max(size.x, size.y, size.z, 1e-6);
-    const halfFovRadians = (Math.PI * this.camera.fov) / 360;
-    const distance = longestSide / (2 * Math.tan(halfFovRadians));
-    const offset = 1.5 * distance;
-
-    this.camera.position.copy(center).add(new THREE.Vector3(0, 0, offset));
-    this.camera.lookAt(center);
-    this.controls?.target.copy(center);
-    this.controls?.update();
-  }
-
-  applySimpleShading(root) {
-    if (!root) {
-      return;
-    }
-
-    root.traverse(shadeGltfMesh);
-  }
-
   remove() {
     this._pendingModel = null;
-    this.clearModel();
+    this.modelRenderer?.destroy();
+    this.modelRenderer = null;
+    this._lastUrl = null;
     super.remove();
   }
 }

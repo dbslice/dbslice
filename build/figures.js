@@ -44,6 +44,10 @@ function validateFigure(figure) {
       fields(state, "state", []);
       checkSeries(data, layout);
       break;
+    case "GLTFViewer":
+      fields(state, "state", []);
+      checkModel(data, layout);
+      break;
     default:
       if (hasText(type)) {
         throw new TypeError(`Unsupported figure type ${JSON.stringify(type)}.`);
@@ -55,6 +59,33 @@ function validateFigure(figure) {
 
 function hasText(value) {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+// Keep file access in the host. A note can request a named GLB attachment
+// under its own assets directory, never a network URL or an arbitrary path.
+function checkModel(data, layout) {
+  fields(data, "data", ["url", "itemId"]);
+  const attachment = /^\.\/assets\/[a-zA-Z0-9][a-zA-Z0-9._ -]*\.[gG][lL][bB]$/;
+  if (typeof data.url !== "string" || !attachment.test(data.url)) {
+    throw new TypeError("Expected a local GLB path such as ./assets/model.glb at data.url.");
+  }
+  if (data.itemId !== undefined && !Number.isSafeInteger(data.itemId) && !hasText(data.itemId)) {
+    throw new TypeError("Expected a nonblank string or safe integer at data.itemId.");
+  }
+  checkLayout(layout, { title: text, cameraDirection: vector, cameraUp: vector });
+  const [x, y, z] = layout.cameraDirection ?? [0, 0, 1];
+  const [u, v, w] = layout.cameraUp ?? [0, 1, 0];
+  if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
+    throw new TypeError("The camera direction and up vector must not be parallel.");
+  }
+}
+
+function vector(value) {
+  if (!Array.isArray(value) || value.length !== 3 || ![...value].every(Number.isFinite)) {
+    return false;
+  }
+  const lengthSquared = value[0] ** 2 + value[1] ** 2 + value[2] ** 2;
+  return Number.isFinite(lengthSquared) && lengthSquared > 0;
 }
 
 function fields(value, path, allowed) {
@@ -9964,6 +9995,17 @@ const figureStyle = `
   color: #203e55;
   border-color: #8ca6ba;
 }
+.dbslice-figure .figure-actions button:disabled { cursor: default; opacity: .55; }
+.dbslice-figure .figure-model {
+  aspect-ratio: 16 / 9;
+  min-height: 250px;
+  max-height: 500px;
+  width: 100%;
+}
+.dbslice-figure .figure-model[role=alert] { aspect-ratio: auto; min-height: 0; color: #934024; }
+.dbslice-figure .figure-model pre { white-space: pre-wrap; }
+.dbslice-figure .figure-model canvas { cursor: grab; }
+.dbslice-figure .figure-model canvas:active { cursor: grabbing; }
 @media (pointer: coarse) {
   .dbslice-figure .figure-actions button { min-height: 34px; }
 }
@@ -9979,7 +10021,7 @@ const figureStyle = `
 
 const svgNS = "http://www.w3.org/2000/svg";
 
-function mountFigure(element, definition) {
+function mountFigure(element, definition, { readAsset } = {}) {
   validateFigure(definition);
   const { id, type, data, layout = {}, state = {} } = definition;
   const doc = element.ownerDocument;
@@ -10007,6 +10049,15 @@ function mountFigure(element, definition) {
     control.textContent = label;
     control.onclick = onClick;
     return control;
+  }
+
+  if (type === "GLTFViewer") {
+    element.append(panel);
+    const reset = button("Reset view", null);
+    const area = append(panel, "div", "figure-model");
+    const view = mountModel(panel, area, reset, definition, readAsset);
+    reset.onclick = view.reset;
+    return view;
   }
 
   const svg = doc.createElementNS(svgNS, "svg");
@@ -10176,6 +10227,68 @@ function mountFigure(element, definition) {
     throw error;
   }
   return { element: panel, reset, destroy };
+}
+
+// A note can be closed or redrawn while its attachment or viewer is loading.
+// Only the live mount may append a canvas or report an error.
+function mountModel(panel, area, resetButton, definition, readAsset) {
+  const { data, layout = {}, id } = definition;
+  const controller = new AbortController();
+  const { signal } = controller;
+  let viewer;
+  resetButton.disabled = true;
+  area.textContent = "Loading " + data.url.split("/").pop() + "…";
+
+  function showError(error) {
+    if (signal.aborted) {
+      return;
+    }
+    resetButton.disabled = true;
+    area.setAttribute("role", "alert");
+    area.textContent = "Cannot display " + data.url + ". " + error.message;
+    const doc = area.ownerDocument;
+    const details = doc.createElement("details");
+    const summary = doc.createElement("summary");
+    summary.textContent = "Figure definition";
+    const code = doc.createElement("pre");
+    code.textContent = JSON.stringify(definition, null, 2);
+    details.append(summary, code);
+    area.append(details);
+  }
+
+  async function load() {
+    try {
+      if (!readAsset) {
+        throw new Error("The host must supply a readAsset function.");
+      }
+      const [bytes, { createGLBView }] = await Promise.all([
+        readAsset(data.url, signal),
+        import('./webgl.js'),
+      ]);
+      if (signal.aborted) {
+        return;
+      }
+      area.textContent = "";
+      viewer = await createGLBView(area, bytes, {
+        ...layout, label: layout.title || id, signal, onError: showError,
+      });
+      resetButton.disabled = false;
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  return {
+    element: panel,
+    ready: load(),
+    reset() {
+      viewer?.reset();
+    },
+    destroy() {
+      controller.abort();
+      panel.remove();
+    },
+  };
 }
 
 function collectBars(type, data) {

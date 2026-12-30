@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,6 +14,7 @@ import { openPage } from "./fixtures.mjs";
 
 const viewer = "/build/markdown-viewer.html";
 const sample = readFileSync("test/plot-tests/markdown/stator.md", "utf8");
+const model = "test/plot-tests/markdown/assets/run_190.glb";
 const firstSixteen = Array.from({ length: 16 }, (_, i) => "run_" + (190 + i));
 
 function scratch(t) {
@@ -48,10 +49,20 @@ async function openOffline(page, path) {
   return remote;
 }
 
-test("a note opens with five figures and keeps the selected cases on narrow screens", async t => {
+async function checkModel(page) {
+  const canvas = page.locator("#main .figure-model canvas");
+  await canvas.waitFor();
+  assert.equal(await canvas.count(), 1);
+  assert.equal(await canvas.evaluate(el => !!el.getContext("webgl2")), true);
+  const bytes = JSON.parse(await page.locator("#models").textContent());
+  assert.deepEqual(Object.keys(bytes), ["./assets/run_190.glb"]);
+  assert.deepEqual(Buffer.from(bytes["./assets/run_190.glb"], "base64"), readFileSync(model));
+}
+
+test("a note opens with six figures and keeps the selected cases on narrow screens", async t => {
   const page = await openPage(t, viewer);
-  await page.locator("#main .dbslice-figure").nth(4).waitFor();
-  assert.equal(await page.locator("#main .dbslice-figure").count(), 5);
+  await checkModel(page);
+  assert.equal(await page.locator("#main .dbslice-figure").count(), 6);
   assert.equal(await page.locator("#source").inputValue(), sample);
   assert.deepEqual(await selectedCases(page), firstSixteen);
 
@@ -108,6 +119,15 @@ test("edit, save and reopen the source, then take the edited figures offline", a
   await page.getByText("investigation.md", { exact: true }).waitFor();
   assert.equal(await source.inputValue(), edited);
 
+  // Opening another note must never silently reuse a same-named model.
+  await page.locator(".figure-model[role=alert]").waitFor();
+  assert.equal(await page.locator(".figure-model canvas").count(), 0);
+  await page.locator("#export").click();
+  assert.match(await page.locator("#status").textContent(), /run_190.glb/);
+  await page.locator("#attachment").setInputFiles(model);
+  await page.locator(".figure-model canvas").waitFor();
+  assert.equal(await page.locator("#choose").isVisible(), false);
+
   // A transient brush change should not replace the saved range in the export.
   await page.getByRole("button", { name: "All cases", exact: true }).first().click();
   assert.equal((await selectedCases(page)).length, 29);
@@ -117,7 +137,8 @@ test("edit, save and reopen the source, then take the edited figures offline", a
   await html.saveAs(path);
   const remote = await openOffline(page, path);
   assert.equal(await page.locator("#main h1").textContent(), "A second reading");
-  assert.equal(await page.locator("#main .dbslice-figure").count(), 5);
+  assert.equal(await page.locator("#main .dbslice-figure").count(), 6);
+  await checkModel(page);
   assert.deepEqual(await selectedCases(page), firstSixteen);
   await page.getByRole("button", { name: "All cases", exact: true }).first().click();
   assert.equal((await selectedCases(page)).length, 29);
@@ -162,7 +183,10 @@ test("CLI export preserves hostile text and isolates an invalid block", async t 
     sample.match(/^```dbslice\r?\n[\s\S]*?^```/m)[0],
   ].join("\n");
   writeFileSync(input, markdown);
+  mkdirSync(join(directory, "assets"));
+  copyFileSync(model, join(directory, "assets", "run_190.glb"));
   execFileSync(process.execPath, ["scripts/export-figures.mjs", input, output]);
+  rmSync(join(directory, "assets"), { recursive: true });
 
   const page = await openPage(t, viewer);
   await page.locator("#main .dbslice-figure").first().waitFor();
@@ -175,7 +199,25 @@ test("CLI export preserves hostile text and isolates an invalid block", async t 
   assert.equal(await page.locator("#main img, #main a[href^='javascript:']").count(), 0);
   assert.equal(await page.locator("#main pre code.language-json").count(), 1);
   assert.equal(await page.locator("#main pre code.language-dbslice").count(), 2);
-  assert.equal(await page.locator("#main .dbslice-figure").count(), 5);
+  assert.equal(await page.locator("#main .dbslice-figure").count(), 6);
+  await checkModel(page);
   assert.deepEqual(await selectedCases(page), firstSixteen);
+  assert.deepEqual(remote, []);
+});
+
+test("removing a model block also removes its bytes from the exported note", async t => {
+  const directory = scratch(t);
+  const page = await openPage(t, viewer);
+  await checkModel(page);
+  await page.getByRole("button", { name: "Edit Markdown" }).click();
+  await page.locator("#source").fill("# A note without the attachment");
+  const html = await download(page, "Export HTML");
+  const path = join(directory, "prose.html");
+  await html.saveAs(path);
+  // Save the edit before navigating away from the viewer.
+  await download(page, "Save Markdown");
+  const remote = await openOffline(page, path);
+  assert.equal(await page.locator("#models").textContent(), "{}");
+  assert.equal(await page.locator("canvas").count(), 0);
   assert.deepEqual(remote, []);
 });

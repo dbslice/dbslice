@@ -5,6 +5,8 @@
 
 import { renderMarkdown } from "./renderMarkdown.js";
 import { figureDocument } from "./figure-document.js";
+import { modelPaths } from "./markdown.js";
+import { MAX_GLB_BYTES, validateGLB } from "../../src/figures/validateGLB.js";
 
 const main = document.querySelector("#main");
 const source = document.querySelector("#source");
@@ -15,9 +17,61 @@ const file = document.querySelector("#file");
 const edit = document.querySelector("#edit");
 const save = document.querySelector("#save");
 const exportHTML = document.querySelector("#export");
+const choose = document.querySelector("#choose");
+const attachment = document.querySelector("#attachment");
 
 let preview;
 let unsaved = false;
+let assets = JSON.parse(document.querySelector("#models").textContent);
+
+function readAsset(url) {
+  if (!Object.hasOwn(assets, url)) {
+    throw new Error("Choose the matching GLB file from your assets folder.");
+  }
+  return Uint8Array.from(atob(assets[url]), character => character.charCodeAt(0)).buffer;
+}
+
+function requiredModels(text) {
+  const selected = {};
+  for (const url of modelPaths(text)) {
+    if (!Object.hasOwn(assets, url)) {
+      throw new Error("Choose " + url + " before exporting.");
+    }
+    selected[url] = assets[url];
+  }
+  return selected;
+}
+
+// A browser cannot open a neighbouring file without the reader choosing it.
+// Match filenames only within this note and keep the original Markdown intact.
+async function attachModels(files) {
+  const paths = modelPaths(source.value);
+  const current = assets;
+  try {
+    for (const model of files) {
+      const url = "./assets/" + model.name;
+      if (!paths.has(url)) {
+        throw new Error("This note does not reference " + model.name + ".");
+      }
+      if (model.size > MAX_GLB_BYTES) {
+        throw new Error("The model exceeds 8 MiB.");
+      }
+      const bytes = new Uint8Array(validateGLB(await model.arrayBuffer()));
+      const chunks = [];
+      for (let i = 0; i < bytes.length; i += 32768) {
+        chunks.push(String.fromCharCode(...bytes.subarray(i, i + 32768)));
+      }
+      current[url] = btoa(chunks.join(""));
+    }
+    if (assets === current) {
+      showPreview(source.value);
+    }
+  } catch (error) {
+    if (assets === current) {
+      status.textContent = error.message;
+    }
+  }
+}
 
 function showPreview(markdown) {
   preview?.destroy();
@@ -25,8 +79,10 @@ function showPreview(markdown) {
   if (source) {
     source.hidden = true;
     edit.textContent = "Edit Markdown";
+    choose.hidden = ![...modelPaths(markdown)].some(url => !Object.hasOwn(assets, url));
+    status.textContent = "";
   }
-  preview = renderMarkdown(main, markdown);
+  preview = renderMarkdown(main, markdown, readAsset);
   const title = main.querySelector("h1")?.textContent || filename?.textContent || "Note";
   document.title = title + " · dbslice";
 }
@@ -36,6 +92,9 @@ async function openNote(note) {
   status.textContent = "";
   try {
     const text = note ? await note.text() : initial;
+    if (note) {
+      assets = {};
+    }
     filename.textContent = note?.name ?? "stator.md";
     source.value = text;
     unsaved = false;
@@ -60,6 +119,14 @@ function download(contents, type, name) {
 
 function initialiseEditor() {
   open.onclick = () => file.click();
+  choose.onclick = () => attachment.click();
+  attachment.onchange = () => {
+    const files = Array.from(attachment.files);
+    attachment.value = "";
+    if (files.length) {
+      attachModels(files);
+    }
+  };
   file.onchange = () => {
     const [note] = file.files;
     file.value = "";
@@ -103,8 +170,11 @@ function initialiseEditor() {
     try {
       const bundle = document.querySelector("#reader").textContent;
       const css = document.querySelector("#sheet").textContent;
-      download(figureDocument(markdown, bundle, css), "text/html;charset=utf-8", name);
+      const models = requiredModels(markdown);
+      const html = figureDocument(markdown, bundle, css, { assets: models });
+      download(html, "text/html;charset=utf-8", name);
     } catch (error) {
+      choose.hidden = false;
       status.textContent = "Could not export HTML. " + error.message;
     } finally {
       exportHTML.disabled = false;

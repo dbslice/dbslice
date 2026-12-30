@@ -514,6 +514,29 @@ I picked the highest and lowest hub loss in each lean group. Each curve uses the
 
 *Figure 5.* Hover over a curve to identify the design. The different shapes near the hub suggest comparing the height and position of the loss peak separately.
 
+## Where was the profile measured?
+
+`run_190` has the highest hub loss in the group with 16.72° of lean. The model shows the blades and the exit plane where the profiles were taken.
+
+```dbslice
+{
+  "version": 1,
+  "id": "stator-geometry",
+  "type": "GLTFViewer",
+  "data": {
+    "itemId": "run_190",
+    "url": "./assets/run_190.glb"
+  },
+  "layout": {
+    "title": "Stator blades and exit plane · run_190",
+    "cameraDirection": [-1, 0.5, 0.5],
+    "cameraUp": [0, 0, 1]
+  }
+}
+```
+
+*Figure 6.* Drag to turn the stator and inspect the exit plane from downstream. The colours are stored in the model. Use the profiles above for numerical comparisons.
+
 **Next comparison.** Match designs at similar inlet angles and mass flow. Include the omitted lean angles before interpreting the gap as a change in flow regime.
 
 ## Source and selection
@@ -521,3 +544,5 @@ I picked the highest and lowest hub loss in each lean group. Each curve uses the
 The [original result](https://demo.ai.dbslice.org/results/urn%3Adbslice%3Aentity%3A06fcbfad-20ac-4afd-bd59-bfa25638c15f), retrieved on 23 December 2026, covers 29 of the 590 cases in the Axial Compressor Stator Study. The selection rule was `nstat == 100 && (compound_lean > 16 || abs(compound_lean) < 1)`.
 
 The dimensionless hub loss coefficient `Yp_hub` is rounded to eight decimal places in this example. The source link may expire. The embedded measurements support these figures offline. Checking the original selection requires the wider study.
+
+The unmodified 3D model is from the [dbsliceAI sample data v1.1.0](https://github.com/dbslice/dbslice-ai-sample-data/releases/tag/v1.1.0), © 2026 Graham Pullan, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

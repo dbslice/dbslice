@@ -8,7 +8,7 @@ also travel as a JSON file without the fence.
 
 Copy this block into a note. The histogram opens with two cases selected.
 Clearing the brush reveals the third. The [stator note](../test/plot-tests/markdown/stator.md)
-contains the full comparison and examples of all five plot types.
+contains all five SVG plot types and one interactive GLB model.
 
 ````markdown
 ```dbslice
@@ -36,15 +36,15 @@ contains the full comparison and examples of all five plot types.
 | --- | --- |
 | `version` | Required. The number `1` identifies the figure format independently of the dbslice release. |
 | `id` | Required. A nonblank string unique within the document. |
-| `type` | Required. One of the five case-sensitive plot names below, matching the board class’s `componentType`. |
-| `data` | Required. All measurements and property names the figure needs. |
+| `type` | Required. One of the six case-sensitive plot names below, matching the board class’s `componentType`. |
+| `data` | Required. Measurements and property names for an SVG plot, or a local model path for a GLB. |
 | `layout` | Optional. Presentation settings for this type. The host supplies the available size. |
 | `state` | Optional. The author's opening selection. Omit it or use `{}` for the default view. |
 
 Each figure works independently. Exploring or resizing it leaves the original
 JSON intact. Reopening restores the saved state. A [dbslice board](../README.md#boards)
 also groups plot inputs under `data` and presentation under `layout`. Embedded
-figures supply their own data and accept no board bindings, requests or callbacks.
+figures accept no board bindings, network requests or callbacks in the JSON.
 
 All arrays of cases are nonempty and retain their order. Each case has a unique
 `itemId` within the figure, either a nonblank string or an integer from
@@ -112,7 +112,43 @@ text `label`, an optional category key `cKey` and a nonempty `data` array of
 Each profile supplies its own coordinates in drawing order. Profiles can have
 different numbers of samples. This view has no saved state fields.
 
-## Layout
+### GLTFViewer
+
+```dbslice
+{
+  "version": 1,
+  "id": "stator-geometry",
+  "type": "GLTFViewer",
+  "data": { "url": "./assets/run_190.glb", "itemId": "run_190" },
+  "layout": {
+    "title": "Stator blades and exit plane",
+    "cameraDirection": [-1, 0.5, 0.5],
+    "cameraUp": [0, 0, 1]
+  }
+}
+```
+
+Use a path of the form `./assets/name.glb` relative to the Markdown note.
+The filename starts with an ASCII letter or digit. It may also contain spaces,
+underscores, hyphens and dots. Nested paths, absolute paths and remote URLs
+are invalid. `data.itemId` optionally identifies the case. The host reads
+the attachment. A browser editor asks the reader to choose the file.
+
+The optional `layout` fields are a text `title`, `cameraDirection` from the
+model centre towards the camera and `cameraUp` for the vertical direction.
+The vectors default to `[0, 0, 1]` and `[0, 1, 0]`. Give each three finite
+components and keep them nonzero and nonparallel. The host fits the opening
+view to the model. **Reset view** restores it. There are no saved state fields.
+
+The [attachment reader](../src/figures/validateGLB.js) accepts a single static
+glTF 2.0 triangle scene with an embedded binary buffer, floating-point positions
+and optional normals and vertex colours. The model can use simple materials.
+The current limits are 8 MiB per file, 500,000 vertices and one million triangles.
+Textures, animations, extensions, custom attributes and external dependencies
+are outside this subset. These rules apply to document attachments and
+`createGLBView`. Board URLs continue through the board's glTF loader.
+
+## SVG layout
 
 All settings are optional. Use the field names in this table exactly.
 
@@ -132,8 +168,10 @@ space. Changing a tick count leaves histogram binning unchanged.
 All embedded rows travel with the file, including cases outside the saved
 selection. Include only data the recipient may see. Keep units, selection
 criteria, exclusions, source study, version when known and any evidence
-link in the surrounding Markdown. The figure works without a connection to
-the source. A self-contained HTML export also includes the reader.
+link in the surrounding Markdown. To share a note with a GLB, send its assets
+directory alongside the Markdown. The HTML export includes the reader and a
+copy of each referenced model. It works offline, including after the original
+files move. Export reports unavailable or invalid attachments before writing.
 
 Preserve original precision when exporting. Round labels for display. The
 stator example uses values rounded to eight decimal places. At the lower

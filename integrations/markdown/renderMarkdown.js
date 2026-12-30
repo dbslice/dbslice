@@ -3,15 +3,10 @@
 // renderMarkdown owns a single document. Unrecognised languages stay as code.
 // Disposing the preview releases its observers, zoom handlers and gestures.
 
-import MarkdownIt from "markdown-it";
 import { mountFigure, readFigure } from "../../src/figures/index.js";
+import { markdown } from "./markdown.js";
 
-// Never execute HTML or load resources from a note. Allow explicit navigation
-// to web links and document anchors only.
-const markdown = new MarkdownIt({ html: false }).disable("image");
-markdown.validateLink = url => /^(https?:\/\/|#)/i.test(url);
-
-export function renderMarkdown(element, text) {
+export function renderMarkdown(element, text, readAsset) {
   const ids = new Set();
   const figures = [];
   element.innerHTML = markdown.render(text);
@@ -22,7 +17,7 @@ export function renderMarkdown(element, text) {
       if (ids.has(definition.id)) {
         throw new Error(`Duplicate figure ID “${definition.id}”.`);
       }
-      const view = mountFigure(pre.parentElement, definition);
+      const view = mountFigure(pre.parentElement, definition, { readAsset });
       pre.replaceWith(view.element);
       figures.push(view);
       ids.add(definition.id);

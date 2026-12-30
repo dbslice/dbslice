@@ -1,7 +1,7 @@
 {
   "id": "dbslice-figures",
   "name": "dbslice figures",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "1.6.3",
   "description": "Explore interactive dbslice figures embedded in Markdown notes.",
   "author": "dbslice",

@@ -1,0 +1,15 @@
+/* Match the drawing area across the standalone canvas and the shared board. */
+main { max-width: 968px; }
+#model {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 280px;
+  max-height: 480px;
+  margin: 20px 0;
+}
+#model .board { margin: 0; }
+#model canvas { cursor: grab; }
+#model canvas:active { cursor: grabbing; }
+footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+footer a { margin-left: 0; }
+footer button { margin-left: auto; }

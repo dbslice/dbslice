@@ -16,6 +16,33 @@
   "oneOf": [
     {
       "properties": {
+        "type": { "const": "GLTFViewer" },
+        "data": {
+          "type": "object",
+          "required": ["url"],
+          "additionalProperties": false,
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^[.]/assets/[A-Za-z0-9][A-Za-z0-9._ -]*[.][gG][lL][bB]$"
+            },
+            "itemId": { "$ref": "#/$defs/itemId" }
+          }
+        },
+        "layout": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": { "type": "string" },
+            "cameraDirection": { "$ref": "#/$defs/vector" },
+            "cameraUp": { "$ref": "#/$defs/vector" }
+          }
+        },
+        "state": { "type": "object", "maxProperties": 0 }
+      }
+    },
+    {
+      "properties": {
         "type": { "const": "MetaDataHistogram" },
         "data": {
           "type": "object",
@@ -192,6 +219,13 @@
     }
   ],
   "$defs": {
+    "vector": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number" },
+      "not": { "const": [0, 0, 0] }
+    },
     "name": { "type": "string", "pattern": "\\S" },
     "property": { "$ref": "#/$defs/name", "not": { "const": "itemId" } },
     "itemId": {

@@ -43,6 +43,17 @@ export const figureStyle = `
   color: #203e55;
   border-color: #8ca6ba;
 }
+.dbslice-figure .figure-actions button:disabled { cursor: default; opacity: .55; }
+.dbslice-figure .figure-model {
+  aspect-ratio: 16 / 9;
+  min-height: 250px;
+  max-height: 500px;
+  width: 100%;
+}
+.dbslice-figure .figure-model[role=alert] { aspect-ratio: auto; min-height: 0; color: #934024; }
+.dbslice-figure .figure-model pre { white-space: pre-wrap; }
+.dbslice-figure .figure-model canvas { cursor: grab; }
+.dbslice-figure .figure-model canvas:active { cursor: grabbing; }
 @media (pointer: coarse) {
   .dbslice-figure .figure-actions button { min-height: 34px; }
 }

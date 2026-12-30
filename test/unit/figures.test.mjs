@@ -75,18 +75,43 @@ const lines = {
   data: { series: [profile, { itemId: "7", data: [{ x: 0, y: 1 }] }] },
   layout: { lineWidth: 1.5 },
 };
+const model = {
+  version: 1,
+  id: "shape",
+  type: "GLTFViewer",
+  data: { itemId: "run_190", url: "./assets/run_190.glb" },
+  layout: { title: "Geometry", cameraDirection: [-1, 0.5, 0.5], cameraUp: [0, 0, 1] },
+};
 
 test("readFigure preserves typed IDs, row order and optional settings across types", () => {
   const schema = new URL("../../src/figures/figure-v1.schema.json", import.meta.url);
   const { oneOf } = JSON.parse(readFileSync(schema, "utf8"));
   const types = oneOf.map((rule) => rule.properties.type.const);
-  const figures = [histogram, scatter, bars, ranks, lines];
+  const figures = [histogram, scatter, bars, ranks, lines, model];
   assert.deepEqual(types.sort(), figures.map(figure => figure.type).sort());
   for (const figure of figures) {
     const copy = readFigure(JSON.stringify(figure));
     assert.equal(validateFigure(copy), copy);
     assert.deepEqual(copy, figure);
   }
+});
+
+test("a GLB figure requests only a local attachment and a well-defined camera", () => {
+  validateFigure({ ...model, data: { url: "./assets/exit plane.glb" }, layout: {} });
+  for (const url of [
+    "https://example.org/mesh.glb", "/assets/a.glb", "data:model/gltf-binary,AAA",
+    "./assets/../../mesh.glb", "./assets/%2e%2e/a.glb", "./assets/a.gltf",
+    "./assets/a.glb?b", "./assets/..\\private.glb", "./assets/a.glb\n", "./ASSETS/a.glb", 12,
+  ]) {
+    assert.throws(() => validateFigure({ ...model, data: { url } }), /data.url/);
+  }
+  for (const layout of [
+    { cameraDirection: [0, 1] }, { cameraDirection: [0, 0, 0] }, { cameraUp: [1, 0, Infinity] },
+    { cameraUp: [0, 0, 1] }, { cameraDirection: [0, -2, 0] }, { grid: true },
+  ]) {
+    assert.throws(() => validateFigure({ ...model, layout }), /camera|grid/);
+  }
+  assert.throws(() => validateFigure({ ...model, state: { range: [] } }), /range/);
 });
 
 test("read the published example without network access or a board", () => {
