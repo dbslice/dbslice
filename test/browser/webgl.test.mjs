@@ -7,6 +7,40 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openBoard, waitForModels } from "./fixtures.mjs";
 
+test("An SVG board acquires one shared canvas only when a WebGL plot mounts", async t => {
+  const page = await openBoard(t, "/test/plot-tests/standalone/board.html");
+  await page.locator(".scatter .point").first().waitFor();
+  const canvas = page.locator("#dbslice-canvas");
+  assert.equal(await canvas.count(), 0);
+  await page.evaluate(() => {
+    const context = window.testContext;
+    context.resizeCanvas();
+    const target = document.createElement("div");
+    target.id = "models";
+    document.body.append(target);
+    window.models = context.addBoardFromJson({
+      position: { targetId: target.id, width: 600, height: 250 },
+      boxes: [0, 300].map(x => ({
+        position: { x, y: 0, width: 300, height: 250 },
+        component: { type: "GLTFViewer", data: {} },
+      })),
+    });
+  });
+  assert.equal(await canvas.count(), 0);
+  const shared = await page.evaluate(() => {
+    models.make();
+    const [first, second] = models.boxes.map(box => box.component.renderer);
+    return first === second && first === testContext.sharedState.services.renderer;
+  });
+  assert.ok(shared);
+  assert.equal(await canvas.count(), 1);
+  await page.setViewportSize({ width: 1040, height: 740 });
+  await page.waitForFunction(() => {
+    const canvas = document.getElementById("dbslice-canvas");
+    return canvas.width === canvas.clientWidth * devicePixelRatio && canvas.clientWidth <= 1040;
+  });
+});
+
 async function mountViewers(page) {
   return page.evaluateHandle(async () => {
     const { Plot } = await import("/build/dbslice.js");

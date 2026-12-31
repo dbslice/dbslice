@@ -1,0 +1,47 @@
+/* Obsidian owns the pane, scroll position and theme. Scope the board chrome
+   to the fenced block so it cannot affect the editor's own modals. */
+.dbslice-board { margin-block: 1em; }
+.dbslice-board-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.dbslice-board-controls output {
+  margin-left: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.dbslice-board-controls button[aria-pressed=true] {
+  background: #e9f1f8;
+  color: #224f71;
+}
+.dbslice-board-frame {
+  position: relative;
+  min-height: 280px;
+  background: white;
+  color: #172f36;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.dbslice-board .board { pointer-events: none; }
+.dbslice-board .board-box { pointer-events: auto; }
+.dbslice-board .board-top-right-container,
+.dbslice-board .board > .modal { display: none !important; }
+.dbslice-board .plot-title { font-size: 15px; font-weight: 600; line-height: 1.25; }
+.dbslice-board .tool-tip {
+  position: absolute;
+  pointer-events: none;
+  width: max-content;
+  max-width: 96%;
+  padding: 6px 9px;
+  font: 12px/1.4 system-ui, sans-serif;
+  background: #172f36;
+  color: white;
+  border-radius: 4px;
+}
+.dbslice-board .dbslice-model { background: #e0e0e0; }
+.dbslice-board .dbslice-model .plot-area { cursor: grab; }
+.dbslice-board .dbslice-model .plot-area:active { cursor: grabbing; }

@@ -2,15 +2,21 @@
 // fence registration and vault API. dbslice reads and draws the real data.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { prepareVault } from "../plot-tests/obsidian-fixed-boards/prepare.mjs";
 import { openPage } from "./fixtures.mjs";
 
-async function openPlugin(t) {
+async function openPlugin(t, withWorkspace = false) {
   const page = await openPage(t, "/build/obsidian/manifest.json");
   await page.setContent("<!doctype html><main></main>");
+  await page.addStyleTag({ path: "build/obsidian/styles.css" });
   await page.evaluate(() => {
     class Plugin {
+      registerEvent() {}
+
       registerMarkdownCodeBlockProcessor(language, handler) {
         this.language = language;
         this.handler = handler;
@@ -39,8 +45,21 @@ async function openPlugin(t) {
   // would expose all of D3's private names on the host window.
   const bundle = readFileSync("build/obsidian/main.js", "utf8");
   await page.addScriptTag({ content: `(function (module, require) {\n${bundle}\n})(window.module, window.require);` });
-  const language = await page.evaluate(() => {
+  const language = await page.evaluate(withWorkspace => {
     window.plugin = new window.module.exports();
+    if (withWorkspace) {
+      const view = { file: { path: "Study/Stator.md" }, containerEl: document.querySelector("main") };
+      const events = new Map();
+      const leaves = [{ view }];
+      plugin.app = { workspace: {
+        getLeavesOfType: () => leaves,
+        on: (name, callback) => events.set(name, callback),
+      } };
+      window.closePane = () => {
+        leaves.length = 0;
+        events.get("layout-change")();
+      };
+    }
     plugin.onload();
     window.openBlock = (id, docId, source, sourcePath = "stator.md") => {
       const section = document.createElement("section");
@@ -57,9 +76,14 @@ async function openPlugin(t) {
       return section.block;
     };
     return plugin.language;
-  });
+  }, withWorkspace);
   assert.equal(language, "dbslice");
   return page;
+}
+
+function readBlocks(markdown) {
+  return Array.from(markdown.matchAll(/^```dbslice\r?\n([\s\S]+?)^```/gm),
+    match => JSON.parse(match[1]));
 }
 
 async function selectedIds(section) {
@@ -74,8 +98,7 @@ test("Obsidian renders each note independently and releases its figures on edits
   assert.equal(manifest.id, "dbslice-figures");
   const page = await openPlugin(t);
   const markdown = readFileSync("test/plot-tests/markdown/stator.md", "utf8");
-  const figures = Array.from(markdown.matchAll(/^```dbslice\r?\n([\s\S]+?)^```/gm),
-    match => JSON.parse(match[1]));
+  const figures = readBlocks(markdown);
   const histogram = figures.find(figure => figure.type === "MetaDataHistogram");
   const all = JSON.stringify({ ...histogram, state: { range: [] } });
   const subset = JSON.stringify(histogram);
@@ -199,4 +222,212 @@ test("Obsidian can close a section during an outstanding vault read", async t =>
     return [element.isConnected, element.querySelectorAll("canvas, [role=alert]").length];
   }, model);
   assert.deepEqual(result, [false, 0]);
+});
+
+async function openBoardNote(t, withWorkspace) {
+  const directory = mkdtempSync(join(tmpdir(), "dbslice-vault-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  await prepareVault(directory);
+  const blocks = readBlocks(readFileSync(join(directory, "Stator.md"), "utf8"));
+  const data = readFileSync(join(directory, "assets/stator.json"), "utf8");
+  const page = await openPlugin(t, withWorkspace);
+  await page.route("**/test/vault/run_190.glb", route =>
+    route.fulfill({ path: join(directory, "assets/run_190.glb") }));
+  await page.evaluate(({ blocks, data }) => {
+    window.boards = Object.fromEntries(blocks.map(board => [board.id, board]));
+    window.reads = [];
+    const vault = {
+      getAbstractFileByPath(path) {
+        if (path === "Study/assets/stator.json" || path === "Study/assets/run_190.glb") {
+          return { path, stat: { size: data.length } };
+        }
+        return null;
+      },
+      async read(file) {
+        reads.push(file.path);
+        return data;
+      },
+      async readBinary(file) {
+        reads.push(file.path);
+        return (await fetch("/test/vault/run_190.glb")).arrayBuffer();
+      },
+    };
+    plugin.app = { ...plugin.app, vault };
+    window.openBoard = (id, docId, board) =>
+      openBlock(id, docId, JSON.stringify(board), "Study/Stator.md");
+  }, { blocks, data });
+  return page;
+}
+
+async function caseIds(page, selector, count) {
+  await page.waitForFunction(({ selector, count }) =>
+    document.querySelectorAll(selector).length === count, { selector, count });
+  return page.locator(selector).evaluateAll(marks => marks.map(mark => mark.__data__.itemId).sort());
+}
+
+test("Obsidian shares cases by document and links only boards naming the same filter", async t => {
+  const page = await openBoardNote(t);
+  await page.evaluate(() => {
+    // Reading view can encounter the profiles before the board with the brush.
+    openBoard("lines", "left", boards.profiles);
+    openBoard("overview", "left", boards.comparison);
+    openBoard("model", "left", boards.geometry);
+    const independent = structuredClone(boards.profiles);
+    independent.id = "independent";
+    independent.data.filterId = "other";
+    openBoard("apart", "left", independent);
+    openBoard("second", "right", boards.comparison);
+  });
+  const all = await caseIds(page, "#lines .plot-series", 29);
+  assert.deepEqual(await caseIds(page, "#overview .point", 29), all);
+  const overview = page.locator("#overview");
+  await overview.getByRole("button", { name: "Saved range" }).click();
+  const lower = Array.from({ length: 16 }, (_, i) => "run_" + (190 + i));
+  assert.deepEqual(await caseIds(page, "#lines .plot-series", 16), lower);
+  assert.deepEqual(await caseIds(page, "#overview .point", 16), lower);
+  assert.deepEqual(await caseIds(page, "#apart .plot-series", 29), all);
+  assert.deepEqual(await caseIds(page, "#second .point", 29), all);
+
+  const curve = page.locator('#lines [series-name="run_190"] .line');
+  await curve.dispatchEvent("mouseover");
+  const point = '#overview .point[item-id="run_190"]';
+  await page.waitForFunction(selector =>
+    document.querySelector(selector).style.stroke === "red", point);
+  await curve.dispatchEvent("mouseout");
+
+  // Replace the histogram first, then recreate the profiles after a gap.
+  await page.evaluate(() => {
+    openBoard("edited", "left", boards.comparison);
+    document.querySelector("#overview").block.unload();
+  });
+  assert.deepEqual(await caseIds(page, "#edited .point", 16), lower);
+  assert.equal(await overview.locator(".board").count(), 0);
+  await page.locator("#lines").evaluate(section => section.block.unload());
+  await page.evaluate(() => { openBoard("again", "left", boards.profiles); });
+  assert.deepEqual(await caseIds(page, "#again .plot-series", 16), lower);
+  await page.locator("#edited").getByRole("button", { name: "All cases" }).click();
+  assert.deepEqual(await caseIds(page, "#again .plot-series", 29), all);
+  const reset = page.locator("#model").getByRole("button", { name: "Reset view" });
+  await reset.waitFor();
+  const canvas = page.locator("#model canvas");
+  await canvas.scrollIntoViewIfNeeded();
+  const openingView = await canvas.screenshot();
+  const { x, y, width, height } = await canvas.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 55, y + height / 2 - 9, { steps: 5 });
+  await page.mouse.up();
+  assert.ok(!openingView.equals(await canvas.screenshot()));
+  await reset.click();
+  assert.ok(openingView.equals(await canvas.screenshot()));
+  assert.deepEqual(await page.evaluate(() => reads.sort()), [
+    "Study/assets/run_190.glb", "Study/assets/stator.json", "Study/assets/stator.json",
+  ]);
+  await page.evaluate(() => plugin.onunload());
+  assert.equal(await page.locator(".board, svg, canvas").count(), 0);
+});
+
+test("SVG boards can filter, resize and close a pane without WebGL", async t => {
+  const page = await openBoardNote(t, true);
+  await page.evaluate(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    window.webglRequests = 0;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      if (type.includes("webgl")) {
+        webglRequests++;
+        return null;
+      }
+      return getContext.call(this, type, ...args);
+    };
+    openBoard("overview", "note", boards.comparison);
+    openBoard("lines", "note", boards.profiles);
+  });
+  await page.getByRole("button", { name: "Saved range" }).click();
+  await page.setViewportSize({ width: 540, height: 780 });
+  const selected = await caseIds(page, ".point", 16);
+  assert.deepEqual(await caseIds(page, ".plot-series", 16), selected);
+  await page.evaluate(() => {
+    closePane();
+    plugin.onunload();
+  });
+  assert.equal(await page.evaluate(() => webglRequests), 0);
+  assert.equal(await page.locator(".board, canvas, [role=alert]").count(), 0);
+});
+
+test("A pane retains the selection through an empty preview and releases it on close", async t => {
+  const page = await openBoardNote(t, true);
+  await page.evaluate(() => { openBoard("original", "before", boards.comparison); });
+  await page.getByRole("button", { name: "Saved range" }).click();
+  const selected = await caseIds(page, ".point", 16);
+  await page.evaluate(() => document.querySelector("#original").block.unload());
+  assert.equal(await page.locator(".board").count(), 0);
+  await page.evaluate(() => { openBoard("again", "after", boards.profiles); });
+  assert.deepEqual(await caseIds(page, ".plot-series", 16), selected);
+  assert.deepEqual(await page.evaluate(() => reads), ["Study/assets/stator.json"]);
+  await page.evaluate(() => { openBoard("model", "after", boards.geometry); });
+  await page.getByRole("button", { name: "Reset view" }).waitFor();
+  await page.evaluate(() => {
+    window.oldContext = document.querySelector("#model canvas").getContext("webgl2");
+    closePane();
+  });
+  await page.waitForFunction(() => oldContext.isContextLost());
+  assert.equal(await page.locator(".board, svg, canvas").count(), 0);
+  await page.evaluate(() => plugin.onunload());
+});
+
+test("Obsidian rejects invalid board attachments and leaves sibling boards intact", async t => {
+  const page = await openBoardNote(t);
+  await page.evaluate(() => {
+    const invalid = structuredClone(boards.comparison);
+    invalid.data.url = "./assets/../private.json";
+    openBoard("escape", "left", invalid);
+    plugin.app.vault.readBinary = async () => new ArrayBuffer(100);
+    openBoard("badModel", "left", boards.geometry);
+    openBoard("lines", "left", boards.profiles);
+  });
+  assert.match(await page.locator("#escape [role=alert]").textContent(), /local dataset/);
+  assert.match(await page.locator("#badModel [role=alert]").textContent(), /Invalid GLB/);
+  await caseIds(page, "#lines .plot-series", 29);
+  await page.evaluate(() => {
+    plugin.app.vault.read = async () => JSON.stringify({ items: [], series: [] });
+    openBoard("badData", "right", boards.comparison);
+  });
+  await page.locator("#badData [role=alert]").waitFor();
+  assert.equal(await page.locator(".board").count(), 1);
+  assert.equal(await page.locator("canvas").count(), 0);
+  await page.evaluate(() => {
+    plugin.app.vault.read = async () => JSON.stringify({
+      items: [{ itemId: "case", Yp_hub: 0.04, compound_lean: 0 }], series: [],
+    });
+    openBoard("badProfiles", "third", boards.profiles);
+    openBoard("valid", "third", boards.comparison);
+  });
+  await page.locator("#badProfiles [role=alert]").waitFor();
+  assert.deepEqual(await caseIds(page, "#valid .point", 1), ["case"]);
+  await page.evaluate(() => plugin.onunload());
+});
+
+test("Obsidian can hide or remove a board before its dataset arrives", async t => {
+  const page = await openBoardNote(t);
+  await page.evaluate(() => {
+    const vault = plugin.app.vault;
+    const read = vault.read;
+    vault.read = file => new Promise(resolve => {
+      window.finishRead = () => resolve(read(file));
+    });
+    openBoard("pending", "left", boards.comparison);
+    openBoard("hidden", "left", boards.profiles);
+  });
+  await page.waitForFunction(() => window.finishRead !== undefined);
+  await page.evaluate(() => {
+    document.querySelector("#pending").block.unload();
+    document.querySelector("#hidden").hidden = true;
+    finishRead();
+  });
+  await page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.locator("#pending .dbslice-board, .board, canvas, [role=alert]").count(), 0);
+  await page.locator("#hidden").evaluate(section => { section.hidden = false; });
+  await caseIds(page, "#hidden .plot-series", 29);
+  await page.evaluate(() => plugin.onunload());
 });

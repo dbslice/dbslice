@@ -1,39 +1,49 @@
 // Share data, filters and one WebGL renderer among a set of boards.
 //
-// Context registers boards and keeps the renderer alive when a board is removed.
+// Context creates the renderer on first use and keeps it across board changes.
 
 import { Context as BaseContext, Observable } from "board-box";
-import * as d3 from "d3v7";
 import * as THREE from "three";
 import { Board } from "./Board.js";
 import { createBoxFromJson } from "./composition/createBoxFromJson.js";
 import { createCommand } from "./services/createCommand.js";
 
+function createRenderer() {
+  const renderer = new THREE.WebGLRenderer({
+    alpha: true,
+    logarithmicDepthBuffer: true,
+    stencil: true,
+    antialias: true,
+  });
+  renderer.setScissorTest(true);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const canvas = renderer.domElement;
+  canvas.id = "dbslice-canvas";
+  Object.assign(canvas.style, {
+    position: "absolute",
+    top: "0",
+    left: "0",
+    width: "100%",
+    height: "100%",
+    zIndex: "1",
+    pointerEvents: "none",
+  });
+  document.body.append(canvas);
+  return renderer;
+}
+
 class Context extends BaseContext {
   constructor() {
     super();
 
-    const canvas = d3.select("body").append("canvas")
-      .attr("id", "dbslice-canvas")
-      .style("position", "absolute")
-      .style("top", "0")
-      .style("left", "0")
-      .style("width", "100%")
-      .style("height", "100%")
-      .style("z-index", "1")
-      .style("pointer-events", "none");
-
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvas.node(),
-      alpha: true,
-      logarithmicDepthBuffer: true,
-      stencil: true,
-      antialias: true,
-    });
-    renderer.setScissorTest(true);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-
+    this._renderer = null;
     this.resizeCanvas = () => {
+      const renderer = this._renderer;
+      if (!renderer) {
+        return;
+      }
+
       // Both sizes are in CSS pixels. A change of pixel ratio alone can still
       // require a different drawing buffer, even when the layout is unchanged.
       const { clientWidth, clientHeight } = renderer.domElement;
@@ -50,7 +60,6 @@ class Context extends BaseContext {
         board.sharedState.services.scheduler.markDirty();
       }
     };
-    this.resizeCanvas();
 
     this.metaData = { datasets: [], filters: [] };
     const createFilter = createCommand(this, this.createNewFilter);
@@ -59,6 +68,7 @@ class Context extends BaseContext {
     const createDimension = createCommand(this, this.createDimension);
     const setDimension = createCommand(this, this.setDimension);
 
+    const context = this;
     this.sharedState = {
       state: {
         datasets: this.metaData.datasets,
@@ -67,7 +77,15 @@ class Context extends BaseContext {
         dimensions: [],
         showFilters: false,
       },
-      services: { renderer },
+      services: {
+        get renderer() {
+          if (!context._renderer) {
+            context._renderer = createRenderer();
+            context._watchCanvas();
+          }
+          return context._renderer;
+        },
+      },
       events: {
         filters: { create: createFilter },
         derivedData: { createStore, save },
@@ -78,15 +96,23 @@ class Context extends BaseContext {
     this.maxFilter = 0;
   }
 
+  // A host may request the canvas before mounting its first board. A WebGL
+  // plot may also be added to an existing set of SVG boards.
+  _watchCanvas() {
+    if (this.boards.length) {
+      window.addEventListener("resize", this.resizeCanvas);
+    }
+    this.resizeCanvas();
+  }
+
   addBoard(board) {
     if (board.removed) {
       throw new Error("A removed board cannot be registered again.");
     }
 
     const id = super.addBoard(board);
-    if (this.boards.length === 1) {
-      window.addEventListener("resize", this.resizeCanvas);
-      this.resizeCanvas();
+    if (this._renderer && this.boards.length === 1) {
+      this._watchCanvas();
     }
 
     // Board.remove() can also be called directly. Either route must release
@@ -98,6 +124,10 @@ class Context extends BaseContext {
       }
 
       this.boards.splice(index, 1);
+      const renderer = this._renderer;
+      if (!renderer) {
+        return;
+      }
       if (!this.boards.length) {
         window.removeEventListener("resize", this.resizeCanvas);
       }
@@ -106,7 +136,6 @@ class Context extends BaseContext {
       }
 
       // Clear the whole canvas even if the last draw was clipped to one plot.
-      const renderer = this.sharedState.services.renderer;
       const clipped = renderer.getScissorTest();
       renderer.setScissorTest(false);
       renderer.clear();

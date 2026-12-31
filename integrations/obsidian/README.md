@@ -15,9 +15,8 @@ a short example to paste into a note.
    `npm run build`.
 2. Inside the vault's plugin folder, create `dbslice-figures`. With the default
    vault settings the path is `.obsidian/plugins/dbslice-figures/`.
-3. Copy `main.js` and `manifest.json` from [build/obsidian](../../build/obsidian/)
-   into that folder. The bundle includes the figure reader, SVG renderers and
-   WebGL viewer.
+3. Copy `main.js`, `manifest.json` and `styles.css` from
+   [build/obsidian](../../build/obsidian/) into that folder.
 4. Reload Obsidian and enable **dbslice figures** in **Settings → Community plugins**.
    See the [Obsidian sample plugin installation guide](https://github.com/obsidianmd/obsidian-sample-plugin#manually-installing-the-plugin)
    for the local installation procedure. If the note was already open when
@@ -50,6 +49,39 @@ Share the assets folder with the note so recipients receive the model as well.
 Use a unique figure ID in each note. If a rendered block repeats an ID or
 contains invalid data, the plugin displays a message and the original block
 text. Editing the block or closing the view releases its renderer.
+
+## Try linked boards in a separate vault
+
+After building, run the following command from the repository root with a
+new or empty directory. The script copies the local plugin, [Stator.md](../../test/plot-tests/obsidian-fixed-boards/Stator.md)
+and its two attachments. It leaves plugin activation to you.
+
+```sh
+node test/plot-tests/obsidian-fixed-boards/prepare.mjs "dev_notes/Stator trial"
+```
+
+Open the folder as a vault, enable **dbslice figures** and open **Stator** in
+Reading view. Select **Saved range**. The scatter and exit profiles should
+both show the same 16 cases. Drag the middle of the brush to move both ends
+together. Hover over a profile to highlight its point. Choose **All cases**
+to restore all 29. The model stays on `run_190`. Scroll over it to move down
+the note, hold Shift while scrolling to zoom and drag to rotate.
+
+The experimental `Board` blocks use the same `dbslice` fence. They are specific
+to this plugin. The portable [version 1 figures](../../docs/FIGURE_FORMAT.md)
+and their standalone rendering are unchanged.
+
+- Each block names a board with `id`, a local JSON table with `data.url` and
+  a list of `plots`. The table contains `items` and optional `series` keyed by
+  `itemId`. All boards in a pane use the same table, read once on opening.
+- Give boards the same `data.filterId` to link selections and highlights.
+  Omit it or use separate names for independent selections. The histogram's
+  `state.range` supplies the **Saved range** button. The trial starts with all cases.
+- Each pane has its own context. Editing a section keeps the selection.
+  Closing the note discards it. Reopen the note to read a changed table.
+- This trial supports `MetaDataHistogram`, `MetaDataScatter`, `LineSeries` and
+  one `GLTFViewer` on a board of its own. Only the model needs WebGL 2.
+  SVG boards work without a WebGL canvas.
 
 ## Check the integration
 

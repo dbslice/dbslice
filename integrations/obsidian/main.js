@@ -4,16 +4,20 @@
 // FigureBlock owns one figure for the lifetime of its Markdown section.
 
 import { MarkdownRenderChild, Plugin } from "obsidian";
-import { mountFigure, readFigure } from "../../src/figures/index.js";
+import { mountFigure, validateFigure } from "../../src/figures/index.js";
 import { MAX_GLB_BYTES } from "../../src/figures/validateGLB.js";
+import { readBoard } from "./boardSpec.js";
+import { BoardDocuments } from "./boardDocuments.js";
+import { FixedBoard } from "./fixedBoard.js";
 
 export default class DbslicePlugin extends Plugin {
   onload() {
     this.groups = new Map();
+    this.documents = new BoardDocuments(this);
     this.registerMarkdownCodeBlockProcessor("dbslice", (source, element, context) => {
       const { docId, sourcePath } = context;
       const readAsset = (url, signal) => readModel(this.app.vault, sourcePath, url, signal);
-      context.addChild(new FigureBlock(element, source, docId, this.groups, readAsset));
+      context.addChild(new FigureBlock(element, source, docId, sourcePath, this, readAsset));
     });
   }
 
@@ -27,10 +31,11 @@ export default class DbslicePlugin extends Plugin {
         block.unload();
       }
     }
+    this.documents.destroy();
   }
 }
 
-// readFigure has already restricted the URL to ./assets/<filename>.glb.
+// validateFigure has already restricted the URL to ./assets/<filename>.glb.
 // Resolve it against the note containing the block, even in an embedded note.
 async function readModel(vault, sourcePath, url, signal) {
   signal.throwIfAborted();
@@ -49,17 +54,20 @@ async function readModel(vault, sourcePath, url, signal) {
 }
 
 class FigureBlock extends MarkdownRenderChild {
-  constructor(element, source, docId, groups, readAsset) {
+  constructor(element, source, docId, sourcePath, plugin, readAsset) {
     super(element);
     this.source = source;
     this.docId = docId;
-    this.groups = groups;
+    this.sourcePath = sourcePath;
+    this.groups = plugin.groups;
+    this.documents = plugin.documents;
     this.readAsset = readAsset;
   }
 
   onload() {
     try {
-      this.figure = readFigure(this.source);
+      const spec = JSON.parse(this.source);
+      this.figure = spec?.type === "Board" ? readBoard(spec) : validateFigure(spec);
     } catch (error) {
       this.showError(error.message);
       return;
@@ -80,7 +88,9 @@ class FigureBlock extends MarkdownRenderChild {
   mount() {
     this.containerEl.replaceChildren();
     try {
-      this.view = mountFigure(this.containerEl, this.figure, { readAsset: this.readAsset });
+      this.view = this.figure.type === "Board"
+        ? new FixedBoard(this, this.documents)
+        : mountFigure(this.containerEl, this.figure, { readAsset: this.readAsset });
     } catch (error) {
       this.showError(error.message);
     }

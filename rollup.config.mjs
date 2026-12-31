@@ -62,12 +62,14 @@ export default [
     input: "integrations/obsidian/main.js",
     external: ["obsidian"],
     output: { file: "build/obsidian/main.js", format: "cjs", exports: "default", inlineDynamicImports: true },
-    plugins: [resolve(), {
-      name: "obsidian-manifest",
+    plugins: [resolve(), commonjs(), {
+      name: "obsidian-assets",
       buildStart() {
-        const manifest = "integrations/obsidian/manifest.json";
-        this.addWatchFile(manifest);
-        this.emitFile({ type: "asset", fileName: "manifest.json", source: readFileSync(manifest) });
+        for (const fileName of ["manifest.json", "styles.css"]) {
+          const path = "integrations/obsidian/" + fileName;
+          this.addWatchFile(path);
+          this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
+        }
       },
     }],
   },
