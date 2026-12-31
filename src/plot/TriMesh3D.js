@@ -18,6 +18,7 @@ import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema
 
 export const type = "TriMesh3D";
 export const surface = "webgl";
+export { itemUrlTemplate as templateSchema } from "./plotSchema.js";
 
 const flag = { type: "boolean" };
 const ticks = { type: "integer", minimum: 1, maximum: 50 };
@@ -67,12 +68,19 @@ export const schema = {
   state: emptyState,
 };
 
-export function validate({ layout }) {
-  const cuts = layout.cuts ?? [];
+export function prepareInputs(inputs) {
+  const cuts = inputs.layout?.cuts ?? [];
   const names = new Set(cuts.map(cut => cut.dimensionName ?? "dim1"));
   if (names.size !== cuts.length) {
     throw new TypeError("Expected distinct dimension names in layout.cuts.");
   }
+  return inputs;
+}
+
+export async function loadData(data, readAsset, signal) {
+  const buffer = await readAsset(data.url, signal);
+  readTM3(buffer);
+  return buffer;
 }
 
 /**

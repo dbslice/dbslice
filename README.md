@@ -160,7 +160,8 @@ const inputs = {
   layout: { xLabel: "Hub loss" },
 };
 validatePlot(MetaDataHistogram, inputs);
-const histogram = new MetaDataHistogram.Component(inputs);
+const prepared = MetaDataHistogram.prepareInputs(inputs, context);
+const histogram = new MetaDataHistogram.Component(prepared);
 const model = new GLTFViewer.Component({ data: { url: "./assets/model.glb" } });
 ```
 
@@ -171,8 +172,11 @@ then draw with `new MetaDataHistogram.Renderer({ element, onBrush })`. The host
 supplies the current selection and original extent as shown below.
 
 `validatePlot` checks a complete declaration and throws a `TypeError` for
-invalid input. It returns the same object on success. The host resolves data,
-applies state and controls access to URLs. Continue to use `readFigure` or
+invalid input. It returns the same object on success. For a histogram,
+`prepareInputs(inputs, context)` checks the named filter and its dataset
+or prepares a private filter for inline rows. `histogram.toSpec()` returns
+the current binding and brush range. The session loader handles these steps
+when opening a board. The host controls access to URLs. Use `readFigure` or
 `validateFigure` for version 1 Markdown blocks and their local attachment rules.
 
 ## Standalone SVG plots
@@ -415,11 +419,11 @@ without changing the saved dashboard coordinates. The authored `board.specId`
 survives remounting. The mounted element takes the runtime `board.id`.
 
 Use `readSessionSpec(input)` to check JSON text or an object without reading
-files or mounting plots. The exported `sessionSchema` describes the normalised
-version 1 session. The reader also checks IDs, references and relationships
-between fields. A host can supply an array of `type: "Board"` and
-`type: "Context"` blocks. Declare shared resources on any board or in a
-Context block. The reader collects them before resolving plot references.
+files or constructing live datasets and boards. The exported `sessionSchema`
+describes the normalised version 1 session. The reader also checks IDs,
+references and relationships between fields. A host can supply an array of
+`type: "Board"` and `type: "Context"` blocks. Declare shared resources on any
+board or in a Context block. The reader collects them before resolving plot references.
 Each ID must be unique within its collection.
 
 `context.addSessionFromSpec(input, options)` returns a promise for the boards
@@ -428,6 +432,12 @@ for a single board. When a view recycles a board, its context keeps the
 dataset and live filter, including a selection the reader has cleared.
 Opening `state.range` and `state.selectedKeys` apply to untouched constraints.
 Two filters on one dataset keep independent selections.
+
+The context registers the new boards and resources before opening selections
+notify existing plots. A failed read or a conflicting registration leaves
+the existing session in place. If an `itemIdsInFilter` listener throws during
+a selection change, dbslice reports the error and continues notifying the
+other listeners. An idle board requests no animation frames.
 
 **Data and assets**
 
@@ -618,9 +628,16 @@ hook for its normal, resized and empty states. Existing custom plots should rena
 
 For a new plot, follow [MetaDataHistogram](src/plot/MetaDataHistogram.js) or
 [GLTFViewer](src/plot/GLTFViewer.js). Export a stable `type`, set
-`static componentType = type` on `Component` and add the class to `getPlotClasses()` in
-[`getComponentFromType.js`](src/plot/getComponentFromType.js). Saving and
-reopening use that name. A plot without a type raises an error on export.
+`static componentType = type` on `Component` and add the definition module to
+[`plotDefinitions`](src/plot/getComponentFromType.js). Saving and reopening
+use that name. Adding a plot should require no edits to `src/core/composition`.
+
+The session reader checks each definition's schema. Use `prepareInputs` for
+field relationships and data bindings. Use `loadData` for host-authorised
+reads. A control that contributes to a shared filter declares
+`filterSelection`. Other interaction state stays local to the component.
+The component's `toSpec()` reports its current declaration. Board saves
+positions and decides how to lay out the plots on reopening.
 
 Use `requestUpdate()` to coalesce changes into one animation frame. Use
 `requestDataUpdate()` when the next update needs fresh data. Call

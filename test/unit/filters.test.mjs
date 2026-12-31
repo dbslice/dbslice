@@ -5,6 +5,90 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Dataset } from "../../build/dbslice.js";
 
+test("prepared filter criteria are detached and give priority to later live changes", () => {
+  const dataset = Dataset.fromSpec({ id: "table", items: [
+    { itemId: 1, x: 1, group: "A" },
+    { itemId: 2, x: 2, group: "B" },
+  ] });
+  const filter = dataset.createFilter();
+  filter.id = "cases";
+  const state = [
+    { property: "x", range: [1, 1] },
+    { property: "group", selectedKeys: ["B"] },
+  ];
+  const restore = filter.prepareState(state);
+  assert.deepEqual(filter.toSpec(), { id: "cases", datasetId: "table" });
+  state[1].selectedKeys.length = 0;
+  filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [] };
+  restore();
+  assert.deepEqual(filter.itemIdsInFilter.state.itemIds, [2]);
+  const saved = filter.toSpec();
+  assert.deepEqual(saved.state, [
+    { property: "x", range: [] },
+    { property: "group", selectedKeys: ["B"] },
+  ]);
+  saved.state[1].selectedKeys.pop();
+  assert.deepEqual(filter.getSelection("group", "selectedKeys"), ["B"]);
+});
+
+test("restoring a selection isolates failed listeners and publishes matching labels", async t => {
+  const dataset = makeDataset();
+  dataset.setLabelstoIds();
+  const filter = dataset.createFilter();
+  const selection = filter.itemIdsInFilter;
+  const errors = t.mock.method(console, "error", () => {});
+  const removed = t.mock.fn();
+  const late = t.mock.fn();
+  const seen = [];
+  selection.subscribe(() => {
+    selection.unsubscribeById(peer);
+    selection.subscribe(late);
+    throw new Error("broken listener");
+  });
+  const peer = selection.subscribe(removed);
+  selection.subscribe(async () => { throw new Error("rejected listener"); });
+  selection.subscribe(({ itemIds }) => seen.push([itemIds, filter.labelsInFilter]));
+
+  const restore = filter.prepareState([{ property: "x", range: [1, 1] }]);
+  restore();
+  assert.deepEqual(seen, [[["b"], ["b"]]]);
+  assert.equal(removed.mock.callCount(), 0);
+  assert.equal(late.mock.callCount(), 0);
+  await Promise.resolve();
+  assert.deepEqual(errors.mock.calls.map(call => call.arguments[1].message), [
+    "broken listener", "rejected listener",
+  ]);
+});
+
+test("disposal during a selection notification stops the remaining opening criteria", () => {
+  const filter = makeDataset().createFilter();
+  const lifetime = new AbortController();
+  filter.itemIdsInFilter.subscribe(() => lifetime.abort());
+  const restore = filter.prepareState([
+    { property: "x", range: [1, 1] },
+    { property: "model", selectedKeys: ["baseline"] },
+  ]);
+  assert.throws(() => restore(lifetime.signal), { name: "AbortError" });
+  assert.deepEqual(filter.itemIdsInFilter.state.itemIds, ["b"]);
+  assert.equal(filter.getSelection("model", "selectedKeys"), undefined);
+});
+
+test("a newer selection made by a listener supersedes the notification in progress", () => {
+  const dataset = makeDataset();
+  dataset.setLabelstoIds();
+  const filter = dataset.createFilter();
+  const seen = [];
+  filter.itemIdsInFilter.subscribe(({ itemIds }) => {
+    if (itemIds.includes("b")) {
+      filter.requestSetCategoricalFilter.state = { dimId: 0, value: "baseline" };
+    }
+  });
+  filter.itemIdsInFilter.subscribe(({ itemIds }) => seen.push(itemIds));
+  filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [0, 1] };
+  assert.deepEqual(seen, [["a"]]);
+  assert.deepEqual(filter.labelsInFilter, ["a"]);
+});
+
 test("an active range includes its endpoints and excludes missing measurements", () => {
   const dataset = new Dataset({
     data: [

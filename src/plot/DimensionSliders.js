@@ -36,7 +36,8 @@ export const schema = {
   state: emptyState,
 };
 
-export function validate({ data }) {
+export function prepareInputs(inputs) {
+  const { data } = inputs;
   const names = new Set();
   for (const { dimensionName, min = 0, max = 1, value = min } of data.sliders) {
     if (names.has(dimensionName) || min >= max || value < min || value > max) {
@@ -44,6 +45,7 @@ export function validate({ data }) {
     }
     names.add(dimensionName);
   }
+  return inputs;
 }
 
 class DimensionSliders extends Plot {

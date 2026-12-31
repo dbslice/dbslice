@@ -4,8 +4,53 @@
 
 import { Observable } from "board-box";
 import crossfilter from "crossfilter2";
+import { notifyObservers } from "../services/notifyObservers.js";
+import { checkRange, nonblank, property, range, selectedKeys } from "./dataSchema.js";
+
+const criteria = {
+  range: {
+    schema: range,
+    properties: "continuousProperties",
+    selections: "continuousFilterSelectedRanges",
+    request: "requestSetContinuousFilterRange",
+  },
+  selectedKeys: {
+    schema: selectedKeys,
+    properties: "categoricalProperties",
+    selections: "categoricalFilterSelected",
+    request: "requestSetCategoricalFilter",
+  },
+};
 
 class Filter {
+  static schema = {
+    type: "object",
+    required: ["id", "datasetId"],
+    additionalProperties: false,
+    properties: {
+      id: nonblank,
+      datasetId: nonblank,
+      state: {
+        type: "array",
+        items: {
+          description: "Supply a property and either range or selectedKeys.",
+          oneOf: Object.entries(criteria).map(([key, { schema }]) => ({
+            type: "object",
+            required: ["property", key],
+            additionalProperties: false,
+            properties: { property, [key]: schema },
+          })),
+        },
+      },
+    },
+  };
+
+  static checkState(state = []) {
+    for (const entry of state) {
+      checkRange(entry.range);
+    }
+  }
+
   constructor(options) {
     if (!options) {
       options = {};
@@ -120,13 +165,72 @@ class Filter {
       // Crossfilter returns the rows matching all dimensions in descending item ID order.
       const selectedRows = filter.allDim?.top ? filter.allDim.top(Infinity) : options.data || [];
 
-      // Assignment notifies subscribers synchronously, before labels are refreshed.
-      filter.itemIdsInFilter.state = {
-        itemIds: selectedRows.map((row) => row.itemId),
-        brushing,
-      };
+      // Listeners can synchronously read the labels or change the selection again.
+      const itemIds = selectedRows.map((row) => row.itemId);
       filter.labelsInFilter = selectedRows.map((row) => row.label);
+      notifyObservers(filter.itemIdsInFilter, { itemIds, brushing }, "Filter selection");
     }
+  }
+
+  getSelection(property, key) {
+    const { properties, selections } = criteria[key];
+    const index = this[properties].indexOf(property);
+    return this[selections][index]?.slice();
+  }
+
+  /** Check all opening constraints now. Publish only once the whole session is ready. */
+  prepareState(state) {
+    const pending = new Map();
+    for (const { property, ...entry } of state) {
+      const key = entry.range ? "range" : "selectedKeys";
+      const values = entry[key];
+      const binding = criteria[key];
+      const dimId = this[binding.properties].indexOf(property);
+      if (dimId < 0) {
+        throw new TypeError(`Unknown ${key} property "${property}" on filter "${this.id}".`);
+      }
+      if (key === "selectedKeys") {
+        const categories = this.categoricalUniqueValues[property];
+        if (values.some(value => !categories.includes(value))) {
+          throw new TypeError(`Unknown category for "${property}" on filter "${this.id}".`);
+        }
+      }
+      // A live selection, including an explicit clear, wins on a later mount.
+      if (this[binding.selections][dimId] !== undefined) {
+        continue;
+      }
+      const name = key + dimId;
+      const previous = pending.get(name)?.values;
+      if (previous && (previous.length !== values.length ||
+        previous.some((value, i) => key === "range" ? value !== values[i] : !values.includes(value)))) {
+        throw new TypeError(`Conflicting state for "${property}" on filter "${this.id}".`);
+      }
+      pending.set(name, { binding, dimId, key, values: values.slice() });
+    }
+
+    return signal => {
+      for (const { binding, dimId, key, values } of pending.values()) {
+        signal?.throwIfAborted();
+        if (this[binding.selections][dimId] === undefined) {
+          this[binding.request].state = { dimId, [key]: values, brushing: false };
+        }
+      }
+    };
+  }
+
+  /** Preserve set and cleared criteria even when the last control has been removed. */
+  toSpec(covered = []) {
+    const { id, datasetId } = this;
+    const state = [];
+    for (const [key, binding] of Object.entries(criteria)) {
+      this[binding.selections].forEach((values, index) => {
+        const property = this[binding.properties][index];
+        if (!covered.some(entry => entry.property === property && entry[key] !== undefined)) {
+          state.push({ property, [key]: values.slice() });
+        }
+      });
+    }
+    return state.length ? { id, datasetId, state } : { id, datasetId };
   }
 }
 

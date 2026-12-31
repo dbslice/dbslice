@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { MAX_GLB_BYTES, validateGLB } from "../../src/figures/validateGLB.js";
+import { MAX_GLB_BYTES, validateGLB } from "../../src/filters/validateGLB.js";
 
 function triangle(change = () => {}) {
   const model = {

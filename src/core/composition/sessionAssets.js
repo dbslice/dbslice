@@ -1,9 +1,8 @@
-// Resolve model references through the board host's authorised reader.
+// Resolve asset references through the board host's authorised reader.
 //
-// SessionAssets checks bytes before drawing. Tiles defer the read until
-// selected. Removing a board cancels all its outstanding reads.
+// Each definition interprets the bytes. Removing a board cancels all its
+// outstanding reads, including deferred reads made by its children.
 
-import { validateGLB } from "../../figures/validateGLB.js";
 import { getPlotDefinition } from "../../plot/getComponentFromType.js";
 
 export class SessionAssets {
@@ -31,26 +30,11 @@ export class SessionAssets {
     if (typeof this.readAsset !== "function") {
       throw new TypeError(`A host readAsset function is required for ${type}.`);
     }
-    if (type === "GLTFViewer") {
-      const glb = validateGLB(await this.read(data.url, requestSignal));
-      return { glb };
+    const definition = getPlotDefinition(type);
+    if (!definition?.loadData) {
+      throw new TypeError(`Unsupported asset type "${type}".`);
     }
-    if (type === "TriMesh3D") {
-      const buffer = await this.read(data.url, requestSignal);
-      getPlotDefinition(type).readTM3(buffer);
-      return buffer;
-    }
-    if (type === "ExtractTilesViewer") {
-      const manifest = data.manifest ?? data;
-      // Leave no URL for the Three.js loader to follow. The host authorises
-      // each path and the loader receives only a self-contained model.
-      const tiles = manifest.tiles.map(({ url, ...tile }) => ({
-        ...tile,
-        readGLB: async signal => validateGLB(await this.read(url, signal)),
-      }));
-      return { tiles };
-    }
-    throw new TypeError(`Unsupported asset type "${type}".`);
+    return definition.loadData(data, this.read.bind(this), requestSignal);
   }
 
   dispose() {

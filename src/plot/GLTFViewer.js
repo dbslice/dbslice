@@ -5,12 +5,14 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { validateGLB } from "../filters/validateGLB.js";
 import { shadeGltfMesh } from "../renderers/shadeGltfMesh.js";
 import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 export const type = "GLTFViewer";
 export const surface = "webgl";
+export { itemUrlTemplate as templateSchema } from "./plotSchema.js";
 
 const vector = {
   type: "array",
@@ -40,7 +42,8 @@ export const schema = {
   state: emptyState,
 };
 
-export function validate({ layout }) {
+export function prepareInputs(inputs) {
+  const { layout = {} } = inputs;
   const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
   for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
     const lengthSquared = axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2;
@@ -54,13 +57,19 @@ export function validate({ layout }) {
   if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
     throw new TypeError("The camera direction and up vector must not be parallel.");
   }
+  return inputs;
+}
+
+export async function loadData(data, readAsset, signal) {
+  const bytes = await readAsset(data.url, signal);
+  return { glb: validateGLB(bytes) };
 }
 
 /** Parse a validated, self-contained GLB without permitting secondary requests. */
 export function parseGLB(buffer) {
   const manager = new THREE.LoadingManager();
   manager.setURLModifier(() => {
-    throw new Error("External resources are unavailable in a session GLB.");
+    throw new Error("External resources are unavailable in a self-contained GLB.");
   });
   return new GLTFLoader(manager).parseAsync(buffer, "");
 }

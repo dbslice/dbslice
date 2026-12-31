@@ -74,6 +74,131 @@ test("a session preserves the selected cases and dashboard positions across host
   assert.equal(await page.locator("canvas").count(), 0);
 });
 
+test("an inline histogram reopens its brush without publishing a private filter", async t => {
+  const page = await openPage(t, "/build/obsidian/manifest.json");
+  await page.setContent('<!doctype html><main style="width: 540px"></main>');
+  const fixture = await page.evaluateHandle(async () => {
+    const { Context } = await import("/build/dbslice.js");
+    const { type, property, items } = await (await fetch("/test/fixtures/hub-loss-29.json")).json();
+    // A note on one case must survive saving without becoming a required column.
+    items[0].note = "Reference case";
+    const plot = { type, data: { property, items }, state: { range: [] } };
+    const original = structuredClone(plot);
+    const context = new Context();
+    const board = await context.addBoardFromSpec({ id: "loss", plots: [plot] });
+    board.make(document.querySelector("main"));
+    await board.boxes[0].component.update();
+    return { Context, context, plot, original, filter: board.boxes[0].component.filter };
+  });
+
+  const area = await page.locator(".gbrush .overlay").boundingBox();
+  const y = area.y + area.height / 2;
+  await page.mouse.move(area.x + area.width * 0.01, y);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width * 0.58, y, { steps: 4 });
+  await page.mouse.up();
+
+  const result = await fixture.evaluate(async ({ Context, context, plot, original, filter }) => {
+    const saved = context.toSpec();
+    const selected = filter.itemIdsInFilter.state.itemIds;
+    context.dispose();
+    const listeners = [filter.itemIdsInFilter, filter.highlightItemIds].map(e => e.observers.length);
+
+    const next = new Context();
+    const [board] = await next.addSessionFromSpec(JSON.stringify(saved), { embedded: true });
+    board.make(document.querySelector("main"));
+    const histogram = board.boxes[0].component;
+    await histogram.update();
+    const drawn = histogram.plotAreaSel.selectAll(".bar").data().flat().map(row => row.itemId);
+    const brush = document.querySelector(".gbrush .selection").getBoundingClientRect();
+    const reopened = next.toSpec();
+    next.dispose();
+    return { saved, selected, listeners, plot, original, drawn, reopened, brushWidth: brush.width };
+  });
+  assert.deepEqual(result.plot, result.original);
+  assert.deepEqual(result.listeners, [0, 0]);
+  assert.deepEqual(result.saved.datasets, []);
+  assert.deepEqual(result.saved.filters, []);
+  assert.deepEqual(result.saved.boards[0].plots[0].data, result.original.data);
+  assert.deepEqual(result.reopened, result.saved);
+  assert.equal(result.selected.length, 16);
+  assert.deepEqual(result.drawn.sort(), result.selected.sort());
+  assert.ok(result.brushWidth > 0);
+  assert.equal(await page.locator(".board, .gbrush").count(), 0);
+});
+
+test("a private bar chart distinguishes a string key from the same number", async t => {
+  const page = await openPage(t, "/build/obsidian/manifest.json");
+  await page.setContent("<!doctype html><main></main>");
+  await page.addStyleTag({ path: "src/style/dbslice.css" });
+  const fixture = await page.evaluateHandle(async () => {
+    const { Context } = await import("/build/dbslice.js");
+    const context = new Context();
+    const items = [{ itemId: 1, tag: 7 }, { itemId: 2, tag: "7" }];
+    const board = await context.addBoardFromSpec({
+      id: "typed",
+      plots: [{ type: "MetaDataBarChart", data: { items, property: "tag" } }],
+    }, { embedded: true });
+    board.make(document.querySelector("main"));
+    return { context, plot: board.boxes[0].component };
+  });
+  const bars = page.locator(".bar-row");
+  await bars.nth(1).waitFor();
+  const keys = await bars.evaluateAll(rows => rows.map(row => row.__data__.key));
+  assert.deepEqual(keys, [7, "7"]);
+  await bars.nth(1).locator("rect").click();
+  const result = await fixture.evaluate(({ context, plot }) => {
+    const spec = context.toSpec();
+    const ids = plot.filter.itemIdsInFilter.state.itemIds;
+    context.dispose();
+    return { spec, ids };
+  });
+  assert.deepEqual(result.ids, [2]);
+  assert.deepEqual(result.spec.boards[0].plots[0].state, { selectedKeys: ["7"] });
+  assert.deepEqual(result.spec.filters, []);
+});
+
+test("a rejected plot edit leaves a session saveable and the form open", async t => {
+  const page = await openPage(t, "/build/obsidian/manifest.json");
+  await page.setContent("<!doctype html><main></main>");
+  await page.addStyleTag({ path: "src/style/dbslice.css" });
+  const fixture = await page.evaluateHandle(async () => {
+    const { Context } = await import("/build/dbslice.js");
+    const context = new Context();
+    const items = [{ itemId: 1, x: 1, y: 2 }, { itemId: 2, x: 2, y: 1 }];
+    const board = await context.addBoardFromSpec({
+      id: "editable",
+      datasets: [{ id: "table", items }],
+      filters: [{ id: "cases", datasetId: "table" }],
+      plots: [{ type: "PlotGroup", layout: { filterId: "cases", icons: ["add"] } }],
+    }, { embedded: true });
+    board.make(document.querySelector("main"));
+    return context;
+  });
+  const button = name => page.getByRole("button", { name, exact: true });
+  const before = await fixture.evaluate(context => context.toSpec());
+  await button("Add plot").click();
+  await button("Rank correlation").click();
+  await button("Make plot").click();
+  assert.match(await page.getByRole("alert").textContent(), /inputProperties/);
+  assert.deepEqual(await fixture.evaluate(context => context.toSpec()), before);
+  await page.locator(".dropdown-container select").selectOption("y");
+  await page.locator('input[value="x"]').check();
+  await button("Make plot").click();
+  await page.locator(".keyLabel").waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
+  const data = await fixture.evaluate(async context => {
+    const saved = context.toSpec();
+    const next = new context.constructor();
+    context.dispose();
+    await next.addSessionFromSpec(saved);
+    const plot = next.toSpec().boards[0].plots[0].plots[0];
+    next.dispose();
+    return plot.data;
+  });
+  assert.deepEqual(data, { filterId: "cases", outputProperty: "y", inputProperties: ["x"] });
+});
+
 test("a PlotGroup keeps explicit plots and saves one template for selected cases", async t => {
   const page = await openPage(t, "/build/obsidian/manifest.json");
   await page.setContent("<!doctype html><main></main><aside></aside>");
@@ -169,6 +294,67 @@ test("a PlotGroup keeps explicit plots and saves one template for selected cases
   assert.equal(await fixture.evaluate(f => f.reads.length), 3);
   await fixture.evaluate(f => f.context.dispose());
   assert.equal(await page.locator(".board, canvas").count(), 0);
+});
+
+test("pinning a viewer group keeps typed IDs and its highlight binding on reopening", async t => {
+  const page = await openPage(t, "/build/obsidian/manifest.json");
+  await page.setContent("<!doctype html><main></main>");
+  await page.addStyleTag({ path: "src/style/dbslice.css" });
+  const fixture = await page.evaluateHandle(async () => {
+    const { Context } = await import("/build/dbslice.js");
+    const items = [{ itemId: 7, x: 1 }, { itemId: "7", x: 2 }];
+    const filters = ["first", "second"].map(id => ({ id, datasetId: "study" }));
+    const spec = {
+      datasets: [{ id: "study", items }], filters,
+      boards: [{ id: "models", plots: [{
+        type: "PlotGroup", data: { filterId: "first" }, layout: { icons: ["filter"] },
+        ctrl: {
+          type: "GLTFViewer", data: { url: "./${itemId}.glb" }, layout: { highlightItems: true },
+        },
+      }] }],
+    };
+    async function open(input) {
+      const context = new Context();
+      const [board] = await context.addSessionFromSpec(input, {
+        embedded: true,
+        readAsset: async (url, signal) => {
+          const file = await fetch("/test/plot-tests/markdown/assets/run_190.glb", { signal });
+          return file.arrayBuffer();
+        },
+      });
+      board.make(document.querySelector("main"));
+      return { context, group: board.boxes[0] };
+    }
+    return { open, ...await open(spec) };
+  });
+  const button = name => page.getByRole("button", { name, exact: true });
+  await button("Select items").click();
+  await button("second").click();
+  await button("Select items").click();
+  await page.locator(".checkbox label").first().click();
+  await button("Apply").click();
+  const reopened = await fixture.evaluateHandle(async ({ open, context }) => {
+    const saved = context.toSpec();
+    context.dispose();
+    return open(saved);
+  });
+  await page.waitForFunction(({ group }) =>
+    group.boxes.length === 1 && !!group.boxes[0].component.modelRoot, reopened);
+  const result = await reopened.evaluate(({ context, group }) => {
+    const filter = context.getFilter("second");
+    filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [1, 1] };
+    filter.highlightItemIds.state = { itemIds: ["7"] };
+    const viewer = group.boxes[0].component;
+    const data = {
+      pinned: group.component.itemSelection.itemIds,
+      dataset: group.component.itemSelection.datasetId,
+      highlight: viewer.highlightFilter?.id,
+      outline: viewer.element.style.outlineWidth,
+    };
+    context.dispose();
+    return data;
+  });
+  assert.deepEqual(result, { pinned: ["7"], dataset: "study", highlight: "second", outline: "4px" });
 });
 
 test("out-of-order boards share profiles and load static models through the host", async t => {

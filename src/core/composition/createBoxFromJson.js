@@ -1,6 +1,6 @@
 // Rebuild a static box subtree before board-box assigns its runtime IDs.
 //
-// createBoxFromJson resolves plot types and leaves controller children to PlotGroup.
+// createBoxFromJson resolves plot types and leaves generated children to their owner.
 
 import { Box } from "../Box.js";
 import { getComponentFromType } from "../../plot/getComponentFromType.js";

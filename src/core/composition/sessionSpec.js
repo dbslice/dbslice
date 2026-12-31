@@ -4,8 +4,9 @@
 // references so an editor can render sections in any order. No files are read.
 
 import { getPlotDefinition } from "../../plot/getComponentFromType.js";
-import { checkFields, checkJson, checkSchema } from "./checkJson.js";
-import { checkDataset } from "./sessionDataset.js";
+import { checkFields, checkJson, checkSchema } from "../model/checkJson.js";
+import { Dataset } from "../model/Dataset.js";
+import { Filter } from "../model/Filter.js";
 import { sessionSchema } from "./sessionSchema.js";
 
 const resources = ["datasets", "filters", "dimensions"];
@@ -77,71 +78,58 @@ function uniqueIds(entries, kind, field = "id") {
   return ids;
 }
 
-function checkPlot(plot, filters, path) {
-  const { type, data = {}, layout = {}, state = {}, plots = [], ctrl } = plot;
-  if (type === "PlotGroup") {
-    const follows = data.filterId !== undefined;
-    const pinned = data.itemIds !== undefined;
-    if (ctrl && follows === pinned) {
-      throw new TypeError(`${path}.ctrl needs one of data.filterId or data.itemIds on the group.`);
-    }
-    if (!ctrl && (follows || pinned)) {
-      throw new TypeError(`${path} needs a ctrl template to select cases.`);
-    }
-    const placed = plots.filter(child => child.position?.x !== undefined);
-    if (placed.length && (placed.length !== plots.length || ctrl)) {
-      throw new TypeError(`${path} cannot mix fixed positions with automatically arranged children.`);
-    }
-    if (ctrl) {
-      checkPlot(ctrl, filters, path + ".ctrl");
-    }
-    for (const [i, child] of plots.entries()) {
-      checkPlot(child, filters, `${path}.plots[${i}]`);
-    }
-  }
-  for (const id of [data.filterId, layout.filterId]) {
-    if (id !== undefined && !filters.has(id)) {
+function checkPlot(plot, hasFilter, path) {
+  const { type, position, ...inputs } = plot;
+  const { data, layout, plots = [], ctrl } = inputs;
+  for (const id of [data?.filterId, layout?.filterId]) {
+    if (id !== undefined && !hasFilter(id)) {
       throw new TypeError(`Unknown filter "${id}" at ${path}.`);
     }
   }
   try {
-    getPlotDefinition(type).validate?.({ data, layout, state });
+    getPlotDefinition(type).prepareInputs?.(inputs);
   } catch (error) {
     throw new TypeError(`${path} (${type}) — ${error.message}`);
   }
+  if (ctrl) {
+    checkPlot(ctrl, hasFilter, path + ".ctrl");
+  }
+  for (const [i, child] of plots.entries()) {
+    checkPlot(child, hasFilter, `${path}.plots[${i}]`);
+  }
 }
 
-export function readSessionSpec(input, context) {
-  return parseSession(input, context).session;
-}
-
-export function parseSession(input, context) {
-  const value = typeof input === "string" ? JSON.parse(input) : input;
+export function readSessionSpec(input, lookups) {
+  const isText = typeof input === "string";
+  const value = isText ? JSON.parse(input) : input;
   checkJson(value, "session");
-  const session = collect(structuredClone(value));
+  const session = collect(isText ? value : structuredClone(value));
+  checkSession(session, lookups);
+  return session;
+}
+
+// Both readers and writers supply normalised JSON. Saving must resolve all
+// references within the saved declaration, even when the context has more data.
+export function checkSession(session, lookups) {
   checkSchema(session, sessionSchema, "session");
 
   const datasets = uniqueIds(session.datasets, "dataset");
   const filters = uniqueIds(session.filters, "filter");
   uniqueIds(session.dimensions, "dimension", "name");
   uniqueIds(session.boards, "board");
-  const tables = new Map(session.datasets.map(spec => [spec.id, checkDataset(spec)]));
+  for (const dataset of session.datasets) {
+    Dataset.checkSpec(dataset);
+  }
   for (const filter of session.filters) {
-    if (!datasets.has(filter.datasetId) && !context?.getDataset(filter.datasetId)) {
+    if (!datasets.has(filter.datasetId) && !lookups?.getDataset(filter.datasetId)) {
       throw new TypeError(`Unknown dataset "${filter.datasetId}" for filter "${filter.id}".`);
     }
-    for (const { property, ...state } of filter.state ?? []) {
-      const type = state.range ? "MetaDataHistogram" : "MetaDataBarChart";
-      getPlotDefinition(type).validate({ data: { property }, layout: {}, state });
-    }
+    Filter.checkState(filter.state);
   }
-  for (const filter of context?.metaData.filters ?? []) {
-    filters.add(filter.id);
-  }
+  const hasFilter = id => filters.has(id) || lookups?.getFilter(id) !== undefined;
   for (const board of session.boards) {
     for (const [i, plot] of board.plots.entries()) {
-      checkPlot(plot, filters, `Board "${board.id}".plots[${i}]`);
+      checkPlot(plot, hasFilter, `Board "${board.id}".plots[${i}]`);
     }
   }
-  return { session, tables };
 }

@@ -8,6 +8,7 @@ import { createItemBox } from "../core/composition/createItemBox.js";
 import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
 
 export const type = "PlotGroup";
+export const container = true;
 
 export const schema = {
   data: {
@@ -26,13 +27,79 @@ export const schema = {
   state: emptyState,
 };
 
+export function prepareInputs(inputs, resources) {
+  const { data = {}, plots = [], ctrl } = inputs;
+  const follows = data.filterId !== undefined;
+  const pinned = data.itemIds !== undefined;
+  if (ctrl && follows === pinned) {
+    throw new TypeError("A controller needs one of data.filterId or data.itemIds on the group.");
+  }
+  if (!ctrl && (follows || pinned)) {
+    throw new TypeError("A group needs a ctrl template to select cases.");
+  }
+  const placed = plots.filter(child => child.position?.x !== undefined);
+  if (placed.length && (placed.length !== plots.length || ctrl)) {
+    throw new TypeError("Cannot mix fixed positions with automatically arranged children.");
+  }
+  return resources ? { ...inputs, autoLayout: !placed.length } : inputs;
+}
+
+// A controller supplies the membership source and a deferred request for each new child.
+function prepareController(ctrl, data, assets) {
+  if (ctrl.fetchData) {
+    // Direct JavaScript and older board descriptions carry membership in fetchData.
+    const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } =
+      ctrl.fetchData;
+    return {
+      source: ctrl.fetchData,
+      position: ctrl.layout,
+      request: id => ({ ...request, url: urlTemplate.replace("${itemId}", () => id) }),
+    };
+  }
+  const { filterId, itemIds } = data;
+  return {
+    source: {
+      filterId,
+      itemIds,
+      getItemIdsFromFilter: filterId != null,
+      autoFetchOnFilterChange: true,
+    },
+    position: ctrl.position,
+    request(id) {
+      const url = ctrl.data.url.replaceAll("${itemId}", () => encodeURIComponent(id));
+      return { resolve: signal => assets.resolve({ type: ctrl.type, data: { url } }, signal) };
+    },
+  };
+}
+
 class PlotGroup extends Plot {
   static componentType = type;
 
   constructor(options = {}) {
     super(options);
     this.ctrl = options.ctrl || null;
-    this.sessionAssets = options.sessionAssets;
+    this.autoLayout = options.autoLayout;
+    if (this.ctrl) {
+      this.controller = prepareController(this.ctrl, this.data, options.sessionAssets);
+    }
+  }
+
+  toSpec() {
+    const spec = super.toSpec();
+    if (!this.itemSelection?.selectionChanged) {
+      return spec;
+    }
+    const { highlightFilterId, itemIds } = this.itemSelection;
+    spec.data = this.filter ? { filterId: this.filter.id } : { itemIds: itemIds.slice() };
+    // Pinning cases stops membership updates but keeps their highlight source.
+    if (highlightFilterId != null &&
+      (spec.layout?.filterId !== undefined || highlightFilterId !== spec.data.filterId)) {
+      spec.layout = { ...spec.layout, filterId: highlightFilterId };
+    }
+    if (spec.ctrl.layout?.filterId && highlightFilterId !== undefined) {
+      spec.ctrl.layout.filterId = highlightFilterId;
+    }
+    return spec;
   }
 
   createPlotArea() {
@@ -51,20 +118,8 @@ class PlotGroup extends Plot {
     super.initBindings();
     this.boxState.sharedCamera ??= { position: null, quaternion: null, zoom: null };
 
-    let source = this.ctrl?.fetchData;
-    if (this.ctrl && this.sessionAssets) {
-      // A session declares membership once on the parent. The child only
-      // describes how to display each selected case.
-      const { filterId, itemIds } = this.data;
-      source = {
-        filterId,
-        itemIds,
-        getItemIdsFromFilter: filterId != null,
-        autoFetchOnFilterChange: true,
-      };
-    }
-    if (source) {
-      this.itemSelection = new ItemSelection(this, source, () => {
+    if (this.controller) {
+      this.itemSelection = new ItemSelection(this, this.controller.source, () => {
         this.requestUpdate();
       });
     }
@@ -102,7 +157,15 @@ class PlotGroup extends Plot {
 
     const highlightFilterId = this.itemSelection?.highlightFilterId;
     const boxesToAdd = Array.from(itemIdsToAdd, (itemId) => {
-      return createItemBox(this.ctrl, itemId, highlightFilterId, this.sessionAssets);
+      const layout = { ...this.ctrl.layout };
+      if (highlightFilterId != null) {
+        layout.filterId = highlightFilterId;
+      }
+      if (layout.title) {
+        layout.title = layout.title.replaceAll("${itemId}", () => itemId);
+      }
+      const fetchData = this.controller.request(itemId);
+      return createItemBox(this.ctrl.type, { itemId, layout, fetchData }, this.controller.position);
     });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
   }

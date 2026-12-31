@@ -64,6 +64,69 @@ test("histogram validation accepts a population or a filter, with an independent
   assert.equal(board.toJson().data.filterId, "cases");
 });
 
+test("histogram preparation checks a named population without changing the shared filter", () => {
+  const dataset = dbslice.Dataset.fromSpec({ id: "study", items });
+  const filter = dataset.createFilter();
+  filter.id = "cases";
+  const resources = {
+    getDataset: id => id === dataset.id ? dataset : undefined,
+    getFilter: id => id === filter.id ? filter : undefined,
+  };
+  const inputs = {
+    data: named, layout: { margin: { left: 50 }, title: "Hub" }, state: { range: [0, 0] },
+  };
+  const original = structuredClone(inputs);
+  assert.equal(MetaDataHistogram.prepareInputs(inputs), inputs);
+  const prepared = MetaDataHistogram.prepareInputs(inputs, resources);
+  assert.equal(prepared.filter, filter);
+  const plot = new MetaDataHistogram.Component(prepared);
+  assert.deepEqual(plot.toSpec(), { type: MetaDataHistogram.type, ...original });
+  assert.deepEqual(filter.itemIdsInFilter.state.itemIds, [7, "7"]);
+  assert.equal(filter.itemIdsInFilter.observers.length, 0);
+  assert.equal(filter.getSelection(property, "range"), undefined);
+
+  plot.layout.title = "New title";
+  plot.layout.colour = "#314159";
+  filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [] };
+  const saved = plot.toSpec();
+  assert.deepEqual(saved.layout, { margin: { left: 50 }, title: "New title", colour: "#314159" });
+  assert.deepEqual(saved.state, { range: [] });
+  saved.layout.margin.left = 10;
+  saved.state.range.push(1);
+  assert.deepEqual(inputs, original);
+  assert.deepEqual(filter.getSelection(property, "range"), []);
+
+  const prepare = overrides => MetaDataHistogram.prepareInputs(inputs, { ...resources, ...overrides });
+  assert.throws(() => prepare({ getFilter: () => undefined }), /Unknown filter/);
+  assert.throws(() => prepare({ getDataset: () => undefined }), /Missing dataset/);
+  const other = dbslice.Dataset.fromSpec({ id: "study", items, categoricalProperties: [property] });
+  assert.throws(() => prepare({ getFilter: () => other.createFilter() }), /continuous property/);
+});
+
+test("an inline histogram keeps its opening range and private dimension before mount", () => {
+  const rows = items.map(row => ({ ...row, ["__proto__"]: row.Yp_hub }));
+  const inputs = { data: { items: rows, property: "__proto__" }, state: { range: [0, 0] } };
+  validatePlot(MetaDataHistogram, inputs);
+  const prepared = MetaDataHistogram.prepareInputs(inputs, {});
+  const component = new MetaDataHistogram.Component(prepared);
+  assert.deepEqual(component.toSpec(), { type: MetaDataHistogram.type, ...inputs });
+  assert.deepEqual(prepared.filter.continuousProperties, ["__proto__"]);
+  assert.deepEqual(prepared.filter.continuousExtents["__proto__"], [0, 0.05]);
+  assert.deepEqual(prepared.filter.itemIdsInFilter.state.itemIds, [7, "7"]);
+  component.requestUpdate = () => {};
+  component.initBindings();
+  assert.deepEqual(prepared.filter.itemIdsInFilter.state.itemIds, [7]);
+  assert.deepEqual(component.toSpec(), { type: MetaDataHistogram.type, ...inputs });
+  component.remove();
+});
+
+test("standalone SVG bundles leave out board and data management code", () => {
+  for (const file of ["build/renderers.js", "build/figures.js"]) {
+    const source = readFileSync(file, "utf8");
+    assert.doesNotMatch(source, /function crossfilter\(|class (Dataset|Filter|Observable)\b/);
+  }
+});
+
 test("histogram declarations reject ambiguous sources, missing measurements and duplicate IDs", () => {
   for (const data of [{ property }, { ...inline, filterId: "cases" }]) {
     assert.throws(() => validatePlot(MetaDataHistogram, { data }), /items.*filterId/);
@@ -93,7 +156,7 @@ test("check schema fields before plot-specific relationships", () => {
   ]) {
     assert.throws(() => validatePlot(MetaDataHistogram, { data: named, layout }), TypeError);
   }
-  const definition = { ...MetaDataHistogram, validate: undefined };
+  const definition = { ...MetaDataHistogram, prepareInputs: undefined };
   validatePlot(definition, { data: inline });
   assert.throws(() => validatePlot(definition, { data: named, state: { bad: true } }), /bad/);
 });

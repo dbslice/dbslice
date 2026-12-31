@@ -32,11 +32,17 @@ test("every registered plot type can reopen its declaration without mounting", (
 
 test("plots added from the filter menu reopen as the same class", () => {
   for (const plotType of getFilterPlotTypes()) {
+    const properties = {
+      Histogram: { property: "x" },
+      "Bar chart": { property: "tag" },
+      "Scatter plot": { xProperty: "x", yProperty: "y", cProperty: "tag" },
+      "Rank correlation": { inputProperties: ["x"], outputProperty: "y" },
+    };
     const box = createFilterPlotBox({
       BoxClass: Box,
       plotType,
       filterId: "filter-0",
-      dataProperties: { property: "x", yProperty: "y", outputProperty: "y" },
+      dataProperties: properties[plotType],
     });
     const restored = createBoxFromJson(box.toJson());
     assert.equal(restored.component.constructor, box.component.constructor);

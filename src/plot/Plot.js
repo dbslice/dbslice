@@ -10,11 +10,35 @@ import { faXmark, faFilter, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { fetchPlotData } from "../core/model/fetchPlotData.js";
 import { savePlotInputs } from "../core/composition/plotInputs.js";
 
+// A session keeps authored inputs separately from resolved samples and renderer defaults.
+function plotSpec(plot, data) {
+  if (plot.fetchData || (!plot.spec && plot.ctrl)) {
+    throw new TypeError("Use the trusted board format to save custom requests and controllers.");
+  }
+  const { title, icons, filterId } = plot.layout;
+  const spec = plot.spec ? { ...plot.spec } : {
+    type: plot.componentType,
+    data: plot.data,
+    layout: { icons },
+  };
+  if (data !== undefined) {
+    spec.data = data;
+  }
+  if (!plot.spec && filterId != null) {
+    spec.layout.filterId = filterId;
+  }
+  if (title !== undefined && title !== spec.layout?.title) {
+    spec.layout = { ...spec.layout, title };
+  }
+  return structuredClone(spec);
+}
+
 class Plot extends Component {
   constructor(options = {}) {
     super(options);
 
-    this.itemId = options.itemId ?? null;
+    this.spec = options.spec;
+    this.itemId = options.itemId ?? this.spec?.data?.itemId ?? null;
     this.layout = options.layout ?? {};
     this.layout.icons ??= [];
     this.layout.margin ??= { top: 0, right: 0, bottom: 0, left: 0 };
@@ -43,7 +67,7 @@ class Plot extends Component {
     this.componentType = options.componentType || this.constructor.componentType || options.type;
     this.icons = [];
 
-    this.filter = null;
+    this.filter = options.filter ?? null;
     this.inlineFilter = options.inlineFilter;
     // Only plots that follow data.filterId replace undefined with an ID or null.
     this._dataFilterId = undefined;
@@ -277,6 +301,20 @@ class Plot extends Component {
 
   // Board export
 
+  toSpec() {
+    return plotSpec(this);
+  }
+
+  // Only components whose population follows a filter opt into saving this binding.
+  filteredSpec(data) {
+    const spec = plotSpec(this, data);
+    if (this.filter?.id !== undefined) {
+      delete spec.data.items;
+      spec.data.filterId = this.filter.id;
+    }
+    return spec;
+  }
+
   toJson() {
     if (typeof this.componentType !== "string" || !this.componentType.trim()) {
       throw new TypeError("Cannot save a plot without a componentType.");
@@ -331,19 +369,27 @@ class Plot extends Component {
     }
   }
 
+  canBindFilter(filter) {
+    return true;
+  }
+
   bindFilter({
     filterId,
     onChange = this.requestUpdate,
-    highlightFilterId = filterId,
+    highlightFilterId = this.layout.filterId ?? filterId,
     scheduleUpdate = true,
   }) {
     if (this.removed) {
       return null;
     }
 
+    const filter = this.getFilterById(filterId);
+    if (filter && !this.canBindFilter(filter)) {
+      throw new TypeError(`Cannot bind ${this.componentType} to filter "${filterId}".`);
+    }
     const previousFilter = this.filter;
     this.releaseBindings("filter");
-    this.filter = this.getFilterById(filterId);
+    this.filter = filter;
     this.subscribe(this.filter?.itemIdsInFilter, onChange, "filter");
     this.bindHighlight({ filterId: highlightFilterId });
 

@@ -6,8 +6,9 @@
 import { Box, Context as BaseContext, Observable } from "board-box";
 import { Board } from "./Board.js";
 import { createBoxFromJson } from "./composition/createBoxFromJson.js";
-import { loadSession } from "./composition/loadSession.js";
+import { prepareSession } from "./composition/prepareSession.js";
 import { sessionSpec } from "./composition/saveSession.js";
+import { readSessionSpec } from "./composition/sessionSpec.js";
 import { createCommand } from "./services/createCommand.js";
 import { WebGLManager } from "./services/WebGLManager.js";
 
@@ -64,6 +65,8 @@ class Context extends BaseContext {
         dimensions: [],
       },
       services: {
+        getDataset: id => context.getDataset(id),
+        getFilter: (id, datasetId) => context.getFilter(id, datasetId),
         get existingRenderer() {
           return context.disposed ? null : context.webgl.existingRenderer;
         },
@@ -93,11 +96,21 @@ class Context extends BaseContext {
     }
   }
 
-  addBoard(boardOrOptions = {}) {
+  _assertCanAddBoards() {
     this._assertActive();
     if (this.webgl.disposed) {
       throw new Error("The WebGL manager has been disposed.");
     }
+  }
+
+  _checkBoardId(id) {
+    if (id !== undefined && this.boards.some(board => board.specId === id)) {
+      throw new Error(`Duplicate board ID "${id}".`);
+    }
+  }
+
+  addBoard(boardOrOptions = {}) {
+    this._assertCanAddBoards();
     // Preserve the board-box return value for an existing board. Supplying
     // options instead constructs and returns the registered board.
     const supplied = boardOrOptions instanceof Board;
@@ -109,12 +122,18 @@ class Context extends BaseContext {
     if (board.removed || board.sharedStateByAncestorId.context) {
       throw new Error("A removed or registered board cannot be registered again.");
     }
+    this._checkBoardId(board.specId);
     const id = super.addBoard(board);
-    this.webgl.register(board);
     board._unregister = (mounted) => {
       this.boards.splice(this.boards.indexOf(board), 1);
       this.webgl.unregister(board, mounted);
     };
+    try {
+      this.webgl.register(board);
+    } catch (error) {
+      board.remove();
+      throw error;
+    }
     return supplied ? id : board;
   }
 
@@ -165,8 +184,12 @@ class Context extends BaseContext {
     return register(this.metaData.datasets, dataset, id, "dataset");
   }
 
-  getFilter(id) {
-    return this.metaData.filters.find(filter => filter.id === id);
+  getFilter(id, datasetId) {
+    const filter = this.metaData.filters.find(entry => entry.id === id);
+    if (filter && datasetId !== undefined && filter.datasetId !== datasetId) {
+      throw new Error(`Filter "${id}" already belongs to dataset "${filter.datasetId}".`);
+    }
+    return filter;
   }
 
   addFilter(filter, id = filter.id) {
@@ -186,14 +209,7 @@ class Context extends BaseContext {
     if (!dataset) {
       throw new Error(`Unknown dataset "${datasetId}".`);
     }
-    const filter = this.getFilter(id);
-    if (filter) {
-      if (filter.datasetId !== datasetId) {
-        throw new Error(`Filter "${id}" already belongs to dataset "${filter.datasetId}".`);
-      }
-      return filter;
-    }
-    return this.addFilter(dataset.createFilter(), id);
+    return this.getFilter(id, datasetId) ?? this.addFilter(dataset.createFilter(), id);
   }
 
   createNewFilter({ datasetId }) {
@@ -265,9 +281,77 @@ class Context extends BaseContext {
     }
   }
 
-  async addSessionFromSpec(input, options) {
-    this._assertActive();
-    return loadSession(this, input, options);
+  async addSessionFromSpec(input, { readAsset, signal, embedded = false } = {}) {
+    this._assertCanAddBoards();
+    const lifetime = this._lifetime.signal;
+    signal = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+    signal.throwIfAborted();
+    const { getDataset, getFilter } = this.sharedState.services;
+    const lookups = { getDataset, getFilter };
+    const session = readSessionSpec(input, lookups);
+    for (const { id } of session.boards) {
+      this._checkBoardId(id);
+    }
+    const additions = await prepareSession(session, lookups, { readAsset, signal, embedded });
+    this._registerAdditions(additions, signal);
+    return additions.boards;
+  }
+
+  _registerAdditions({ datasets, filters, dimensions, boards, restorations }, signal) {
+    const state = this.sharedState.state;
+    const lengths = new Map();
+    try {
+      // A concurrent load may have claimed an ID, even with the same
+      // declaration. The new plots are bound to our particular instances.
+      signal.throwIfAborted();
+      this._assertCanAddBoards();
+      for (const id of datasets.keys()) {
+        if (this.getDataset(id)) {
+          throw new Error(`Conflicting dataset "${id}" registered during loading.`);
+        }
+      }
+      for (const id of filters.keys()) {
+        if (this.getFilter(id)) {
+          throw new Error(`Duplicate filter ID "${id}" registered during loading.`);
+        }
+      }
+      // Attach the unmounted boards first. If a manager refuses a board
+      // there are no new data registrations to undo.
+      for (const board of boards) {
+        this.addBoard(board);
+      }
+      // These registrations only append. Restore their lengths before
+      // removing boards, since aborting a read can call back into the host.
+      for (const entries of [state.datasets, state.filters, state.dimensions]) {
+        lengths.set(entries, entries.length);
+      }
+      for (const dataset of datasets.values()) {
+        this.addDataset(dataset);
+      }
+      for (const filter of filters.values()) {
+        this.addFilter(filter);
+      }
+      for (const dimension of dimensions) {
+        if (!state.dimensions.some(entry => entry.name === dimension.name)) {
+          this.createDimension(dimension);
+        }
+      }
+    } catch (error) {
+      for (const [entries, length] of lengths) {
+        entries.splice(length);
+      }
+      for (const board of boards) {
+        board.remove();
+      }
+      throw error;
+    }
+
+    // Selection listeners can inspect the whole context or even close it.
+    // No further registrations are allowed once notifications have begun.
+    for (const restore of restorations) {
+      restore(this._lifetime.signal);
+    }
+    this._lifetime.signal.throwIfAborted();
   }
 
   async addBoardFromSpec(input, options) {
@@ -277,7 +361,12 @@ class Context extends BaseContext {
   }
 
   toSpec() {
-    return sessionSpec(this);
+    const { datasets, filters, dimensions } = this.sharedState.state;
+    return sessionSpec({
+      datasets, filters, boards: this.boards,
+      dimensions: dimensions.filter(entry => Number.isFinite(entry.state.value))
+        .map(({ name, state }) => ({ name, value: state.value })),
+    });
   }
 
   addBoardFromJson(boardJson) {

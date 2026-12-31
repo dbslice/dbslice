@@ -6,7 +6,7 @@
 import { renderMarkdown } from "./renderMarkdown.js";
 import { figureDocument } from "./figure-document.js";
 import { modelPaths } from "./markdown.js";
-import { MAX_GLB_BYTES, validateGLB } from "../../src/figures/validateGLB.js";
+import { MAX_GLB_BYTES, validateGLB } from "../../src/filters/validateGLB.js";
 
 const main = document.querySelector("#main");
 const source = document.querySelector("#source");

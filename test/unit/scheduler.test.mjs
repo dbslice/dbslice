@@ -4,19 +4,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Board } from "../../src/core/Board.js";
 import { Scheduler } from "../../src/core/services/Scheduler.js";
+import { WebGLManager } from "../../src/core/services/WebGLManager.js";
 
-function frames(t) {
+function frames(t, win = globalThis) {
   const pending = new Map();
   let next = 0;
-  globalThis.requestAnimationFrame = (callback) => {
+  win.requestAnimationFrame = (callback) => {
     const id = next++;
     pending.set(id, callback);
     return id;
   };
-  globalThis.cancelAnimationFrame = (id) => pending.delete(id);
+  win.cancelAnimationFrame = (id) => pending.delete(id);
   t.after(() => {
-    delete globalThis.requestAnimationFrame;
-    delete globalThis.cancelAnimationFrame;
+    delete win.requestAnimationFrame;
+    delete win.cancelAnimationFrame;
   });
   return pending;
 }
@@ -28,12 +29,82 @@ function runFrame(pending) {
   callback();
 }
 
+test("a board stays idle until work arrives and moves pending work to its registered window", (t) => {
+  const pending = frames(t);
+  const win = {};
+  const target = frames(t, win);
+  const manager = new WebGLManager({ window: win });
+  const board = new Board();
+  const scheduler = board.sharedState.services.scheduler;
+  assert.equal(pending.size, 0);
+
+  const calls = [];
+  scheduler.scheduleJob("cut", () => calls.push("cut"));
+  const stale = pending.get(0);
+  manager.register(board);
+  assert.equal(pending.size, 0);
+  stale();
+  assert.deepEqual(calls, []);
+  runFrame(target);
+  assert.deepEqual(calls, ["cut"]);
+  assert.equal(target.size, 0);
+  scheduler.setWindow(globalThis);
+  assert.equal(pending.size, 0);
+  manager.dispose();
+  board.remove();
+});
+
+test("a shared redraw consumes only the draw request and leaves any queued jobs", (t) => {
+  const pending = frames(t);
+  const draws = {};
+  const scheduler = new Scheduler(draws);
+  scheduler.markDirty();
+  scheduler.markDirty();
+  assert.equal(pending.size, 1);
+  assert.equal(scheduler.takeRedraw(), true);
+  assert.equal(pending.size, 0);
+
+  const calls = [];
+  scheduler.scheduleJob("cut", () => calls.push("cut"));
+  scheduler.markDirty();
+  assert.equal(scheduler.takeRedraw(), true);
+  runFrame(pending);
+  assert.deepEqual(calls, ["cut"]);
+  assert.deepEqual(draws, {});
+  assert.equal(pending.size, 0);
+
+  scheduler.scheduleJob("late", assert.fail);
+  scheduler.cancelJob("late");
+  assert.equal(pending.size, 0);
+  scheduler.stop();
+});
+
+test("a redraw requested while drawing runs once on the next frame", (t) => {
+  const pending = frames(t);
+  let draws = 0;
+  const scheduler = new Scheduler({
+    set state(value) {
+      if (++draws === 1) {
+        scheduler.markDirty();
+        scheduler.markDirty();
+      }
+    },
+  });
+  scheduler.markDirty();
+  runFrame(pending);
+  assert.equal(draws, 1);
+  runFrame(pending);
+  assert.equal(draws, 2);
+  assert.equal(pending.size, 0);
+  scheduler.stop();
+});
+
 test("stop cancels the frame and ignores late requests and callbacks", (t) => {
   const pending = frames(t);
   const draws = {};
   const scheduler = new Scheduler(draws);
-  const callback = pending.get(0);
   scheduler.markDirty();
+  const callback = pending.get(0);
   scheduler.scheduleJob("before", assert.fail);
   scheduler.stop();
   scheduler.stop();

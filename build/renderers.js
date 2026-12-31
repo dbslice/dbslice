@@ -545,7 +545,7 @@ function mean(values, valueof) {
   if (count) return sum / count;
 }
 
-function range(start, stop, step) {
+function range$1(start, stop, step) {
   start = +start, stop = +stop, step = (n = arguments.length) < 2 ? (stop = start, start = 0, 1) : n < 3 ? 1 : +step;
 
   var i = -1,
@@ -5819,7 +5819,7 @@ function band() {
     start += (stop - start - step * (n - paddingInner)) * align;
     bandwidth = step * (1 - paddingInner);
     if (round) start = Math.round(start), bandwidth = Math.round(bandwidth);
-    var values = range(n).map(function(i) { return start + step * i; });
+    var values = range$1(n).map(function(i) { return start + step * i; });
     return ordinalRange(reverse ? values.reverse() : values);
   }
 
@@ -8251,6 +8251,28 @@ class BarChartRenderer {
   }
 }
 
+// Describe case IDs, metadata, filter criteria and sampled profiles shared by models and plots.
+//
+// Declarations and resolved tables use the same types and preserve numeric and string IDs.
+
+const nonblank = { type: "string", pattern: "\\S" };
+const itemId = {
+  description: "Supply a nonblank string or a safe integer.",
+  oneOf: [
+    nonblank,
+    { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
+  ],
+};
+
+const property = { ...nonblank, not: { const: "itemId" } };
+
+const range = {
+  type: "array",
+  description: "Supply [] or a pair of endpoints.",
+  items: { type: "number" },
+  oneOf: [{ maxItems: 0 }, { minItems: 2, maxItems: 2 }],
+};
+
 // D3 brush and zoom attach temporary listeners to the window during a drag.
 
 function captureMouseDrag(event, namespace) {
@@ -8269,15 +8291,6 @@ function captureMouseDrag(event, namespace) {
 
 // Share JSON Schema fragments for fields with the same meaning across plots.
 
-const nonblank = { type: "string", pattern: "\\S" };
-const itemId = {
-  description: "Supply a nonblank string or a safe integer.",
-  oneOf: [
-    nonblank,
-    { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
-  ],
-};
-
 const spacing = { type: "number", minimum: 0 };
 const margin = {
   type: "object",
@@ -8292,7 +8305,6 @@ const commonLayout = {
 };
 
 const emptyState = { type: "object", additionalProperties: false, properties: {} };
-const property = { ...nonblank, not: { const: "itemId" } };
 const colour = { type: "string", pattern: "^#[a-fA-F0-9]{6}$" };
 const colourMap = { type: "array", minItems: 1, items: colour };
 const opacity = { type: "number", minimum: 0, maximum: 1 };
@@ -8346,14 +8358,7 @@ function metadataData(properties, required = Object.keys(properties)) {
   state: {
     type: "object",
     additionalProperties: false,
-    properties: {
-      range: {
-        type: "array",
-        description: "Supply [] or a pair of endpoints.",
-        items: { type: "number" },
-        oneOf: [{ maxItems: 0 }, { minItems: 2, maxItems: 2 }],
-      },
-    },
+    properties: { range },
   },
 });
 

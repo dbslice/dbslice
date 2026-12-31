@@ -5,6 +5,7 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { validateGLB } from "../filters/validateGLB.js";
 import { Renderer as GLTFRenderer, disposeGLTF, parseGLB } from "./GLTFViewer.js";
 import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
@@ -110,7 +111,8 @@ export const schema = {
   state: emptyState,
 };
 
-export function validate({ data }) {
+export function prepareInputs(inputs) {
+  const { data } = inputs;
   const manifest = data.manifest ?? data;
   const path = data.manifest ? "data.manifest.tiles" : "data.tiles";
   const ids = new Set();
@@ -138,6 +140,23 @@ export function validate({ data }) {
       }
     }
   }
+  return inputs;
+}
+
+export async function loadData(data, readAsset, signal) {
+  const manifest = data.manifest ?? data;
+  // Drop the URL so only the host can access it when the viewer requests a tile.
+  const tiles = manifest.tiles.map(({ url, ...tile }) => ({
+    ...tile,
+    async readGLB(requestSignal) {
+      const lifetime = signal && requestSignal
+        ? AbortSignal.any([signal, requestSignal])
+        : signal ?? requestSignal;
+      const bytes = await readAsset(url, lifetime);
+      return validateGLB(bytes);
+    },
+  }));
+  return { tiles };
 }
 
 export class Renderer {

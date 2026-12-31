@@ -140,7 +140,7 @@ The vectors default to `[0, 0, 1]` and `[0, 1, 0]`. Give each three finite
 components and keep them nonzero and nonparallel. The host fits the opening
 view to the model. **Reset view** restores it. There are no saved state fields.
 
-The [attachment reader](../src/figures/validateGLB.js) accepts a single static
+The [attachment reader](../src/filters/validateGLB.js) accepts a single static
 glTF 2.0 triangle scene with an embedded binary buffer, floating-point positions
 and optional normals and vertex colours. The model can use simple materials.
 The current limits are 8 MiB per file, 500,000 vertices and one million triangles.

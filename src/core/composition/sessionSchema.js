@@ -3,9 +3,10 @@
 // sessionSchema is JSON Schema 2020-12. A group can contain ordinary plot
 // declarations and a template for the viewers it generates from its selection.
 
-import { getPlotClasses, getPlotDefinition } from "../../plot/getComponentFromType.js";
-import { nonblank as name, property } from "../../plot/plotSchema.js";
-import { datasetSchema } from "./sessionDataset.js";
+import { plotDefinitions } from "../../plot/getComponentFromType.js";
+import { nonblank as name } from "../model/dataSchema.js";
+import { Dataset } from "../model/Dataset.js";
+import { Filter } from "../model/Filter.js";
 
 const size = { type: "number", exclusiveMinimum: 0 };
 const number = { type: "number" };
@@ -31,35 +32,32 @@ const layout = record({
 });
 
 const plots = list({ $ref: "#/$defs/plot" });
-const template = {
-  $ref: "#/$defs/plot",
-  properties: {
-    type: { enum: ["GLTFViewer", "TriMesh3D"] },
-    position: record(dimensions),
-    data: record({ url: { type: "string", pattern: "\\$\\{itemId\\}" } }, ["url"]),
-  },
-};
 
-function plotSchema() {
-  const types = getPlotClasses().map(component => component.componentType);
+function plotSchema(definitions) {
+  const template = {
+    $ref: "#/$defs/plot",
+    properties: { position: record(dimensions) },
+    oneOf: definitions.filter(definition => definition.templateSchema)
+      .map(({ type, templateSchema }) => ({
+        properties: { type: { const: type }, data: templateSchema },
+      })),
+  };
   // Select the branch by name so an invalid axis is diagnosed on the right plot.
-  const variants = types.map(type => {
-    const { schema } = getPlotDefinition(type);
+  const variants = definitions.map(({ type, schema, container }) => {
     const properties = { type: { const: type }, position, ...schema };
-    const group = type === "PlotGroup";
-    if (group) {
+    if (container) {
       properties.plots = plots;
       properties.ctrl = template;
     }
     return {
       if: { properties: { type: { const: type } } },
-      then: record(properties, group ? ["type"] : ["type", "data"]),
+      then: record(properties, container ? ["type"] : ["type", "data"]),
     };
   });
   return {
     type: "object",
     required: ["type"],
-    properties: { type: { enum: types } },
+    properties: { type: { enum: definitions.map(definition => definition.type) } },
     allOf: variants,
   };
 }
@@ -74,22 +72,13 @@ const board = record({
   }),
 }, ["id", "plots"]);
 
-// A filter may still constrain other plots after its last control is removed.
-const filterState = list({
-  description: "Supply a property and either range or selectedKeys.",
-  oneOf: ["MetaDataHistogram", "MetaDataBarChart"].map(type => {
-    const fields = getPlotDefinition(type).schema.state.properties;
-    return record({ property, ...fields }, ["property", ...Object.keys(fields)]);
-  }),
-});
-
 export const sessionSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
-  $defs: { plot: plotSchema(), board },
+  $defs: { plot: plotSchema(plotDefinitions), board },
   ...record({
     version: { const: 1 },
-    datasets: list(datasetSchema),
-    filters: list(record({ id: name, datasetId: name, state: filterState }, ["id", "datasetId"])),
+    datasets: list(Dataset.schema),
+    filters: list(Filter.schema),
     dimensions: list(record({ name, value: number }, ["name", "value"])),
     boards: list({ $ref: "#/$defs/board" }),
   }),

@@ -4,11 +4,11 @@
 // Component supplies the current selection and retains the original extent.
 
 import * as d3 from "d3v7";
+import { checkRange, range } from "../core/model/dataSchema.js";
 import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
-import { axisMargins, drawAxes } from "../renderers/svgAxes.js";
-import {
-  axisLayout, colour, metadataData, opacity, property, validateFormats, validateRows,
-} from "./plotSchema.js";
+import { drawAxes } from "../renderers/svgAxes.js";
+import { axisLayout, colour, metadataData, opacity, property } from "./plotSchema.js";
+import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "MetaDataHistogram";
@@ -24,23 +24,18 @@ export const schema = {
   state: {
     type: "object",
     additionalProperties: false,
-    properties: {
-      range: {
-        type: "array",
-        description: "Supply [] or a pair of endpoints.",
-        items: { type: "number" },
-        oneOf: [{ maxItems: 0 }, { minItems: 2, maxItems: 2 }],
-      },
-    },
+    properties: { range },
   },
 };
 
-export function validate({ data, layout, state }) {
-  validateFormats(layout);
-  validateRows(data.items, [data.property]);
-  const { range } = state;
-  if (range?.length && range[0] > range[1]) {
-    throw new TypeError("Expected ordered endpoints at state.range.");
+export function prepareInputs(inputs, resources) {
+  checkRange(inputs.state?.range);
+  return prepareMetadata(inputs, resources, { continuous: [inputs.data.property] });
+}
+
+export function filterSelection({ data, state }) {
+  if (state?.range) {
+    return { property: data.property, range: state.range };
   }
 }
 
@@ -173,19 +168,32 @@ export class Component extends SvgPlotBase {
   static componentType = type;
 
   constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = axisMargins(options.layout.margin);
-    options.layout.highlightItems ??= true;
-    super(options);
+    super(metadataOptions(type, options, { highlightItems: true }));
     this.dimId = null;
     this.dimension = null;
     this.histogramRenderer = null;
     this.preview = null;
   }
 
+  toSpec() {
+    return metadataSpec(this, "range");
+  }
+
+  canBindFilter(filter) {
+    const { property } = this.data;
+    return !!this.fetchData || !property || filter.continuousProperties.includes(property);
+  }
+
   initBindings() {
     super.initBindings();
     this.bindFilterFromData();
+    // Direct JavaScript construction can supply opening state without a session.
+    const selection = filterSelection(this.spec);
+    if (this.filter && selection &&
+      this.filter.getSelection(selection.property, "range") === undefined) {
+      const restore = this.filter.prepareState([selection]);
+      restore();
+    }
   }
 
   bindFilter(options) {

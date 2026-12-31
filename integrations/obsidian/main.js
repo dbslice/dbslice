@@ -5,7 +5,7 @@
 
 import { MarkdownRenderChild, Plugin } from "obsidian";
 import { mountFigure, validateFigure } from "../../src/figures/index.js";
-import { MAX_GLB_BYTES } from "../../src/figures/validateGLB.js";
+import { MAX_GLB_BYTES } from "../../src/filters/validateGLB.js";
 import { readBoard } from "./boardSpec.js";
 import { BoardDocuments } from "./boardDocuments.js";
 import { FixedBoard } from "./fixedBoard.js";

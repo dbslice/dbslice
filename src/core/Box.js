@@ -8,6 +8,19 @@ import { createFilterPlotBox } from "./composition/filterPlotRegistry.js";
 import { createCommand } from "./services/createCommand.js";
 
 class Box extends BaseBox {
+  static fromSpec({ position, plots }, component) {
+    const box = new Box({
+      width: 300,
+      height: 250,
+      ...position,
+      autoLayout: component.autoLayout,
+      component,
+    });
+    box.specPosition = position;
+    box.hasDeclaredChildren = plots !== undefined;
+    return box;
+  }
+
   constructor(options) {
     options ||= {};
     options.boxesSharedStateKeys = ["boxId", "itemId"];
@@ -29,7 +42,7 @@ class Box extends BaseBox {
           return owner.sharedState.boxes;
         },
       },
-      services: {},
+      services: { canSelectFilter: filter => this.canSelectFilter(filter) },
       events: {
         boxes: { update: this.sharedState.requestUpdateBoxes },
         data: { fetchByItemIds, fetchByFilter },
@@ -46,6 +59,12 @@ class Box extends BaseBox {
     return this.sharedStateByAncestorId?.[this.boardId]?.state?.embedded;
   }
 
+  // A box discarded before make() has no DOM to release. Its provisional
+  // ID may belong to an unrelated element in the host document.
+  get ownerDocument() {
+    return this._mounted ? super.ownerDocument : undefined;
+  }
+
   setSize() {
     // Embedded boards size their own rows, including on a width change.
     if (this.embedded && this.parentBoxId === this.boardId) {
@@ -55,6 +74,7 @@ class Box extends BaseBox {
   }
 
   make() {
+    this._mounted = true;
     // Frame the plot or group as a unit. Keep the board-box 10px inset
     // inside the frame without adding a second gutter to nested plots.
     const framed = this.parentBoxId === this.boardId && this.component != null;
@@ -79,10 +99,21 @@ class Box extends BaseBox {
     this.selectItems({ itemIds });
   }
 
+  // Check every target of a group edit before changing the first binding.
+  canSelectFilter(filter) {
+    if (this.component?.itemSelection || this.component?.filter) {
+      return this.component.canBindFilter(filter);
+    }
+    return this.boxes.every(child => child.canSelectFilter(filter));
+  }
+
   fetchDataByFilter({ filterId }) {
     const filters = this.sharedStateByAncestorId?.context?.state?.filters ?? [];
     const filter = filters.find((entry) => entry.id === filterId);
     if (filter) {
+      if (!this.canSelectFilter(filter)) {
+        throw new TypeError(`Cannot bind all plots to filter "${filterId}".`);
+      }
       this.selectItems({ filter });
     }
   }
@@ -96,7 +127,8 @@ class Box extends BaseBox {
       if (selection.filter && this.component.ctrl) {
         for (const child of this.boxes) {
           if (child.persist === false) {
-            child.component.bindHighlight({ filterId: selection.filter.id });
+            const filterId = this.component.itemSelection.highlightFilterId;
+            child.component.bindHighlight({ filterId });
           }
         }
       }
@@ -117,6 +149,7 @@ class Box extends BaseBox {
   addFilterPlot(data) {
     const box = createFilterPlotBox({
       BoxClass: this.constructor,
+      resources: this.sharedStateByAncestorId?.context?.services,
       plotType: data.plotType,
       filterId: data.filterId,
       dataProperties: data.dataProperties,

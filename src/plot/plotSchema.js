@@ -3,15 +3,9 @@
 // Each plot chooses its own inputs and adds its own display options.
 
 import { formatSpecifier } from "d3v7";
+import { category, checkItemIds, itemId, nonblank, seriesSchema } from "../core/model/dataSchema.js";
 
-export const nonblank = { type: "string", pattern: "\\S" };
-export const itemId = {
-  description: "Supply a nonblank string or a safe integer.",
-  oneOf: [
-    nonblank,
-    { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
-  ],
-};
+export { category, checkItemIds, itemId, nonblank, property } from "../core/model/dataSchema.js";
 
 const spacing = { type: "number", minimum: 0 };
 export const margin = {
@@ -27,8 +21,12 @@ export const commonLayout = {
 };
 
 export const emptyState = { type: "object", additionalProperties: false, properties: {} };
-export const property = { ...nonblank, not: { const: "itemId" } };
-export const category = { type: ["number", "string"] };
+export const itemUrlTemplate = {
+  type: "object",
+  additionalProperties: false,
+  required: ["url"],
+  properties: { url: { type: "string", pattern: "\\$\\{itemId\\}" } },
+};
 export const colour = { type: "string", pattern: "^#[a-fA-F0-9]{6}$" };
 export const colourMap = { type: "array", minItems: 1, items: colour };
 export const opacity = { type: "number", minimum: 0, maximum: 1 };
@@ -99,17 +97,6 @@ export function metadataData(properties, required = Object.keys(properties)) {
   };
 }
 
-export function checkItemIds(rows, path) {
-  const ids = new Set();
-  for (const [i, row] of rows.entries()) {
-    if (ids.has(row.itemId)) {
-      throw new TypeError(`Duplicate itemId at ${path}[${i}].itemId.`);
-    }
-    ids.add(row.itemId);
-  }
-  return ids;
-}
-
 export function validateRows(items, measurements, key, layout = {}) {
   if (!items) {
     return;
@@ -154,33 +141,13 @@ export const lineLayout = {
   cuts: lineCuts,
 };
 
-const points = {
-  type: "array",
-  minItems: 1,
-  items: {
-    type: "object",
-    additionalProperties: false,
-    required: ["x", "y"],
-    properties: { x: { type: "number" }, y: { type: "number" } },
-  },
-};
-
 export const lineData = {
   type: "object",
   additionalProperties: false,
   anyOf: [{ required: ["series"] }, { required: ["filterId"] }],
   properties: {
     filterId: nonblank,
-    series: {
-      type: "array",
-      minItems: 1,
-      items: {
-        type: "object",
-        required: ["itemId", "data"],
-        additionalProperties: false,
-        properties: { itemId, label: text, cKey: category, data: points },
-      },
-    },
+    series: seriesSchema,
   },
 };
 

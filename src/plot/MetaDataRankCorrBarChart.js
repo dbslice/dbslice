@@ -5,11 +5,9 @@
 
 import { rankCorrelations } from "../filters/rankCorrelations.js";
 import { BarChartRenderer as Renderer } from "../renderers/BarChartRenderer.js";
-import { axisMargins } from "../renderers/svgAxes.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
-import {
-  barLayout, emptyState, metadataData, property, validateFormats, validateRows,
-} from "./plotSchema.js";
+import { barLayout, emptyState, metadataData, property } from "./plotSchema.js";
+import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 
 export const type = "MetaDataRankCorrBarChart";
 export const surface = "svg";
@@ -23,22 +21,19 @@ export const schema = {
   state: emptyState,
 };
 
-export function validate({ data, layout }) {
-  validateFormats(layout);
-  const { inputProperties, outputProperty, items } = data;
+export function prepareInputs(inputs, resources) {
+  const { inputProperties, outputProperty } = inputs.data;
   if (inputProperties.includes(outputProperty)) {
     throw new TypeError("Rank correlation requires distinct input and output properties.");
   }
-  if (!items) {
-    return;
-  }
-  const names = [...inputProperties, outputProperty];
-  validateRows(items, names);
-  for (const name of names) {
-    if (items.every(row => row[name] === items[0][name])) {
-      throw new TypeError(`Rank correlation requires variation in ${name}.`);
+  const continuous = [...inputProperties, outputProperty];
+  return prepareMetadata(inputs, resources, { continuous }, items => {
+    for (const name of continuous) {
+      if (items.every(row => row[name] === items[0][name])) {
+        throw new TypeError(`Rank correlation requires variation in ${name}.`);
+      }
     }
-  }
+  });
 }
 
 export { Renderer };
@@ -47,11 +42,20 @@ export class Component extends SvgPlotBase {
   static componentType = type;
 
   constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = axisMargins({ left: 24, ...options.layout.margin });
-    super(options);
+    super(metadataOptions(type, options, { margin: { left: 24 } }));
     this.dimId = null;
     this.barRenderer = null;
+  }
+
+  toSpec() {
+    return metadataSpec(this);
+  }
+
+  canBindFilter(filter) {
+    const { inputProperties = [], outputProperty } = this.data;
+    return !!this.fetchData || [...inputProperties, outputProperty].every(name =>
+      !name || filter.continuousProperties.includes(name)
+    );
   }
 
   initBindings() {

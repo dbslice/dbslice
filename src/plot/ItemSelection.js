@@ -1,7 +1,11 @@
 // Keep the live membership of a line plot or viewer group separate from its specification.
 //
 // ItemSelection tracks filtered or explicit IDs and looks up metadata in request order.
-// In-memory profiles retain the complete series while membership changes.
+// Both line plots prepare the full set of profiles before filtering their membership.
+
+import { checkJson, checkSchema } from "../core/model/checkJson.js";
+import { seriesSchema } from "../core/model/dataSchema.js";
+import { validateLineData } from "./plotSchema.js";
 
 class ItemSelection {
   constructor(plot, source, onChange) {
@@ -10,7 +14,7 @@ class ItemSelection {
     this.onChange = onChange;
     this.selectionChanged = false;
 
-    const sourceFilterId = source.filterId ?? plot.layout.filterId;
+    const sourceFilterId = source.filterId ?? plot.layout.filterId ?? plot.ctrl?.layout?.filterId;
     const filter = plot.getFilterById(sourceFilterId);
     this.datasetId = source.datasetId ?? filter?.datasetId;
     this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? source.filterId;
@@ -104,6 +108,57 @@ class ItemSelection {
   }
 }
 
+/** Resolve samples for the whole population, independent of the current selection. */
+function prepareLineInputs(type, inputs, resources) {
+  const { data, layout } = inputs;
+  if (!resources || !data.filterId) {
+    validateLineData(data, layout);
+    return resources ? { ...inputs, spec: { type, ...inputs } } : inputs;
+  }
+
+  const filter = resources.getFilter(data.filterId);
+  if (!filter) {
+    throw new TypeError(`Unknown filter "${data.filterId}".`);
+  }
+  const dataset = resources.getDataset(filter.datasetId);
+  if (!dataset?.data) {
+    throw new TypeError(`Missing dataset for filter "${data.filterId}".`);
+  }
+  const series = data.series ?? dataset.series;
+  if (!series) {
+    throw new TypeError(`Missing series for ${type} on dataset "${dataset.id}".`);
+  }
+
+  // A programmatically registered table may never have passed a schema check.
+  if (!data.series && !dataset.spec) {
+    checkJson(series, "data.series");
+    checkSchema(series, seriesSchema, "data.series");
+  }
+  // Dataset already checked membership of its own declared profiles.
+  if (data.series || !dataset.spec) {
+    const ids = new Set(dataset.data.map(row => row.itemId));
+    for (const { itemId } of series) {
+      if (!ids.has(itemId)) {
+        throw new TypeError(`Unknown profile itemId "${itemId}" on dataset "${dataset.id}".`);
+      }
+    }
+  }
+
+  const resolved = { ...data, series };
+  validateLineData(resolved, layout);
+  return { ...inputs, data: resolved, filter, spec: { type, ...inputs } };
+}
+
+function canBindLineFilter(plot, filter) {
+  // A request can fetch fresh samples. A membership change on in-memory profiles
+  // can only select from the dataset that supplied the existing samples.
+  if (plot.fetchData) {
+    return true;
+  }
+  const datasetId = plot.profileDatasetId ?? plot.filter?.datasetId;
+  return datasetId == null || filter.datasetId === datasetId;
+}
+
 function initLineSelection(plot) {
   if (plot.fetchData?.urlTemplate) {
     plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => plot.requestDataUpdate());
@@ -111,6 +166,7 @@ function initLineSelection(plot) {
   }
   if (!plot.fetchData) {
     plot.bindFilterFromData();
+    plot.profileDatasetId = plot.filter?.datasetId;
     return;
   }
   plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
@@ -141,4 +197,7 @@ function lineColourDomain(plot) {
   return [...new Set(keys)];
 }
 
-export { ItemSelection, initLineSelection, selectedLineSeries, lineColourDomain };
+export {
+  ItemSelection, prepareLineInputs, canBindLineFilter, initLineSelection,
+  selectedLineSeries, lineColourDomain,
+};

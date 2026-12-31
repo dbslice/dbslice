@@ -15,17 +15,17 @@ import * as MetaDataScatter from "./MetaDataScatter.js";
 import * as MetaDataHistogram from "./MetaDataHistogram.js";
 import * as ExtractTilesViewer from "./ExtractTilesViewer.js";
 
-const definitions = [
+export const plotDefinitions = Object.freeze([
   Group, TriMesh3D, GLTFViewer, LineSeries, LineSeriesGL, Sliders, MetaDataBarChart,
   MetaDataRankCorrBarChart, MetaDataScatter, MetaDataHistogram, ExtractTilesViewer,
-];
+]);
 
 export function getPlotDefinition(type) {
-  return definitions.find(definition => definition.type === type);
+  return plotDefinitions.find(definition => definition.type === type);
 }
 
 export function getPlotClasses() {
-  return definitions.map(definition => definition.Component);
+  return plotDefinitions.map(definition => definition.Component);
 }
 
 export function getComponentFromType(type) {

@@ -9,10 +9,10 @@ import { axisMargins, drawAxes, svgMargin } from "../renderers/svgAxes.js";
 import { drawColourLegend } from "../renderers/svgLegend.js";
 
 import { bindLineCuts } from "./bindLineCuts.js";
-import { initLineSelection, lineColourDomain, selectedLineSeries } from "./ItemSelection.js";
 import {
-  colour, emptyState, legendLayout, lineData, lineLayout, nonblank, validateLineData,
-} from "./plotSchema.js";
+  canBindLineFilter, initLineSelection, lineColourDomain, prepareLineInputs, selectedLineSeries,
+} from "./ItemSelection.js";
+import { colour, emptyState, legendLayout, lineData, lineLayout, nonblank } from "./plotSchema.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "LineSeries";
@@ -36,8 +36,9 @@ export const schema = {
   state: emptyState,
 };
 
-export function validate({ data, layout }) {
-  validateLineData(data, layout);
+export function prepareInputs(inputs, resources) {
+  const prepared = prepareLineInputs(type, inputs, resources);
+  const { data, layout = {} } = prepared;
   if (layout.xAxisMean && layout.yAxisMean) {
     throw new TypeError("Choose either layout.xAxisMean or layout.yAxisMean.");
   }
@@ -52,6 +53,7 @@ export function validate({ data, layout }) {
       counts.set(cKey, samples.length);
     }
   }
+  return prepared;
 }
 
 let nextClipId = 0;
@@ -581,12 +583,25 @@ export class Component extends SvgPlotBase {
   static componentType = type;
 
   constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = axisMargins(options.layout.margin);
-    options.layout.highlightItems ??= true;
-    super(options);
+    const { layout = {} } = options;
+    super({
+      ...options,
+      layout: {
+        ...layout,
+        margin: axisMargins(layout.margin),
+        highlightItems: layout.highlightItems ?? true,
+      },
+    });
     this.lineRenderer = null;
     this.cuts = [];
+  }
+
+  canBindFilter(filter) {
+    return canBindLineFilter(this, filter);
+  }
+
+  toSpec() {
+    return this.filteredSpec();
   }
 
   initBindings() {

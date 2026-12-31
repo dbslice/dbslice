@@ -3,7 +3,7 @@
 // validatePlot uses the trusted plot module's JSON Schemas and then checks
 // relationships between fields. It returns the original inputs unchanged.
 
-import { checkJson, checkSchema } from "../core/composition/checkJson.js";
+import { checkJson, checkSchema } from "../core/model/checkJson.js";
 
 export function validatePlot(definition, inputs) {
   checkJson(inputs, "plot");
@@ -15,7 +15,6 @@ export function validatePlot(definition, inputs) {
   };
   checkSchema(inputs, schema, definition.type);
 
-  const { data, layout = {}, state = {} } = inputs;
-  definition.validate?.({ data, layout, state });
+  definition.prepareInputs?.(inputs);
   return inputs;
 }

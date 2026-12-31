@@ -164,10 +164,12 @@ class PlotInteractionController {
     }
 
     const datasets = plot.contextState?.datasets ?? [];
-    const datasetId = plot.itemSelection?.datasetId;
+    const datasetId = plot.itemSelection?.datasetId ?? plot.filter?.datasetId;
     const dataset = datasets.find((entry) => entry.id === datasetId) ?? datasets[0];
     const allItemIds = dataset?.data?.map((row) => row.itemId) || [];
-    const filterIds = (plot.contextState?.filters ?? []).map(filter => filter.id);
+    const filterIds = (plot.contextState?.filters ?? [])
+      .filter(filter => plot.boxServices.canSelectFilter?.(filter) ?? plot.canBindFilter(filter))
+      .map(filter => filter.id);
     const currentItemIds = plot.itemSelection?.itemIds ?? plot.itemIds ?? [];
 
     this.clearModal(this.board);
@@ -197,20 +199,17 @@ class PlotInteractionController {
     modalContent.append("h4").html("Items:");
     const checkboxContainer = modalContent.append("div").attr("class", "checkbox-container");
     allItemIds.forEach((itemId) => {
-      const row = checkboxContainer.append("div").attr("class", "checkbox");
-      const checkbox = row
+      const label = checkboxContainer.append("div").attr("class", "checkbox").append("label");
+      const checkbox = label
         .append("input")
         .datum(itemId)
         .attr("type", "checkbox")
-        .attr("id", `checkbox-${itemId}`)
         .attr("value", itemId);
       if (currentItemIds.includes(itemId)) {
         checkbox.attr("checked", true);
       }
 
-      row.append("label")
-        .attr("for", `checkbox-${itemId}`)
-        .text(` ${itemId}`);
+      label.append("span").text(` ${itemId}`);
     });
 
     modalContent
@@ -373,7 +372,14 @@ class PlotInteractionController {
           dataProperties[field.name] = checked.nodes().map((input) => input.value);
         });
 
-        requestAddFilterPlot.state = { plotType, filterId, dataProperties };
+        try {
+          requestAddFilterPlot.state = { plotType, filterId, dataProperties };
+        } catch (error) {
+          form.selectAll('[role="alert"]').data([error.message]).join("p")
+            .attr("role", "alert")
+            .text(message => message);
+          return;
+        }
         modal.style("display", "none");
         modalContent.selectAll("*").remove();
       });

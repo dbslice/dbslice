@@ -12,8 +12,10 @@ import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
 import { axisMargins, drawAxes } from "../renderers/svgAxes.js";
 import { bindLineCuts } from "./bindLineCuts.js";
 import { disposeMesh } from "./disposeMesh.js";
-import { initLineSelection, lineColourDomain, selectedLineSeries } from "./ItemSelection.js";
-import { emptyState, lineData, lineLayout, validateLineData } from "./plotSchema.js";
+import {
+  canBindLineFilter, initLineSelection, lineColourDomain, prepareLineInputs, selectedLineSeries,
+} from "./ItemSelection.js";
+import { emptyState, lineData, lineLayout } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 export const type = "LineSeriesGL";
@@ -32,8 +34,8 @@ export const schema = {
   state: emptyState,
 };
 
-export function validate({ data, layout }) {
-  validateLineData(data, layout);
+export function prepareInputs(inputs, resources) {
+  return prepareLineInputs(type, inputs, resources);
 }
 
 function lineMargins(layout) {
@@ -370,13 +372,26 @@ export class Component extends WebGLPlotBase {
   static componentType = type;
 
   constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = lineMargins(options.layout);
-    options.layout.highlightItems ??= true;
-    options.layout.lineWidth ??= 2.5;
-    super(options);
+    const { layout = {} } = options;
+    super({
+      ...options,
+      layout: {
+        ...layout,
+        margin: lineMargins(layout),
+        highlightItems: layout.highlightItems ?? true,
+        lineWidth: layout.lineWidth ?? 2.5,
+      },
+    });
     this.lineRenderer = null;
     this.cuts = [];
+  }
+
+  canBindFilter(filter) {
+    return canBindLineFilter(this, filter);
+  }
+
+  toSpec() {
+    return this.filteredSpec();
   }
 
   initBindings() {

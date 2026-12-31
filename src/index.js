@@ -1,7 +1,4 @@
 export { getDataFilterFunc } from './filters/getDataFilterFunc.js';
-export {
-  BarChartRenderer, HistogramRenderer, LineSeriesRenderer, ScatterRenderer, svgToPng,
-} from './renderers/index.js';
 export { Plot } from './plot/Plot.js';
 export { PlotGroup } from './plot/PlotGroup.js';
 export { Box } from './core/Box.js';
@@ -12,6 +9,9 @@ export { WebGLManager } from './core/services/WebGLManager.js';
 export { Board } from './core/Board.js';
 export { Dataset } from './core/model/Dataset.js';
 export { Filter } from './core/model/Filter.js';
+export {
+  BarChartRenderer, HistogramRenderer, LineSeriesRenderer, ScatterRenderer, svgToPng,
+} from './renderers/index.js';
 export * as TriMesh3D from './plot/TriMesh3D.js';
 export * as LineSeries from './plot/LineSeries.js';
 export * as LineSeriesGL from './plot/LineSeriesGL.js';

@@ -6,7 +6,7 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { modelPaths } from "../integrations/markdown/markdown.js";
-import { MAX_GLB_BYTES, validateGLB } from "../src/figures/validateGLB.js";
+import { MAX_GLB_BYTES, validateGLB } from "../src/filters/validateGLB.js";
 
 export async function readModels(note, text) {
   const paths = modelPaths(text);

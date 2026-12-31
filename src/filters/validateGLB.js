@@ -1,4 +1,4 @@
-// Check the portable subset of binary glTF before a document passes it to a loader.
+// Check the portable subset of binary glTF before a view passes it to a loader.
 //
 // validateGLB accepts a self-contained, static triangle scene. Limit decoded work
 // as well as file size because multiple views and meshes may reuse the same bytes.

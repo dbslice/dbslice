@@ -7,7 +7,6 @@ import { Board as BaseBoard } from "board-box";
 import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
 import { faDownload } from "@fortawesome/free-solid-svg-icons";
-import { boardSpec } from "./composition/saveSession.js";
 import { createCommand } from "./services/createCommand.js";
 import { Scheduler, WebGLRenderEvent } from "./services/Scheduler.js";
 import { PlotInteractionController } from "./ui/PlotInteractionController.js";
@@ -27,7 +26,7 @@ function gridLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 
 
 // The dashboard uses this grid once to position plots without coordinates.
 // An embedded board repeats the arrangement whenever its host changes width.
-export function arrangeGrid(boxes, boardWidth, layout, top = 0) {
+function arrangeGrid(boxes, boardWidth, layout, top = 0) {
   const { columns, height, gap, minColumnWidth } = gridLayout(layout);
   const available = Math.floor((boardWidth + gap) / (minColumnWidth + gap));
   const count = Math.max(1, Math.min(boxes.length, columns, available));
@@ -42,7 +41,71 @@ export function arrangeGrid(boxes, boardWidth, layout, top = 0) {
   return top + rows * height + Math.max(0, rows - 1) * gap;
 }
 
+function positionChanged({ initialPosition, untransformed }) {
+  // Undoing board zoom can introduce a fractional pixel of rounding error.
+  return !initialPosition || Object.keys(untransformed).some(key =>
+    Math.abs(untransformed[key] - initialPosition[key]) > 1e-6
+  );
+}
+
+function plotSpecs(parent, embedded) {
+  let boxes = parent.boxes;
+  if (parent.autoLayout) {
+    const children = new Map(boxes.map(box => [box.id, box]));
+    boxes = parent.boxInsertOrder.map(id => children.get(id));
+  }
+  boxes = boxes.filter(box => box.persist !== false);
+  // Once a plot moves, preserve its neighbours' positions on reopening.
+  const positioned = !embedded && !parent.autoLayout && boxes.some(positionChanged);
+  return boxes.map(box => {
+    if (!box.component?.toSpec) {
+      throw new TypeError("Cannot save a custom box without a plot declaration.");
+    }
+    const plot = box.component.toSpec();
+    if (positioned) {
+      plot.position = { ...box.untransformed };
+    } else if (box.specPosition) {
+      plot.position = { ...box.specPosition };
+    }
+    const children = plotSpecs(box, embedded);
+    if (box.hasDeclaredChildren || children.length) {
+      plot.plots = children;
+    }
+    return plot;
+  });
+}
+
 class Board extends BaseBoard {
+  static fromSpec(spec, boxes, { assets, embedded } = {}) {
+    const automatic = [];
+    let right = 0;
+    let bottom = 0;
+    for (const box of boxes) {
+      if (box.specPosition?.x === undefined) {
+        automatic.push(box);
+      } else {
+        right = Math.max(right, box.x + box.width);
+        bottom = Math.max(bottom, box.y + box.height);
+      }
+    }
+    const width = spec.position?.width ?? Math.max(960, right);
+    if (automatic.length) {
+      const top = automatic.length === boxes.length ? 0 : bottom + (spec.layout?.gap ?? 16);
+      bottom = arrangeGrid(automatic, width, spec.layout, top);
+    }
+    const height = spec.position?.height ?? (bottom || 320);
+    const board = new Board({ width, height, boxes, embedded, layout: spec.layout });
+    board.specId = spec.id;
+    board.specPosition = spec.position;
+    board.specLayout = spec.layout;
+    board.sessionAssets = assets;
+    board.showPlotGroupModalOnStart = false;
+    for (const box of board.getAllBoxes) {
+      box.initialPosition = { x: box.x, y: box.y, width: box.width, height: box.height };
+    }
+    return board;
+  }
+
   constructor(options) {
     options ||= {};
     super(options);
@@ -233,7 +296,17 @@ class Board extends BaseBoard {
   }
 
   toSpec() {
-    return boardSpec(this);
+    if (this.specId === undefined) {
+      throw new TypeError("Use toJson() for boards created without a session declaration.");
+    }
+    const spec = { id: this.specId, plots: plotSpecs(this, this.embedded) };
+    if (this.specPosition) {
+      spec.position = { ...this.specPosition };
+    }
+    if (this.specLayout) {
+      spec.layout = { ...this.specLayout };
+    }
+    return spec;
   }
 
   toJson() {

@@ -31,9 +31,9 @@ const offlineViewer = {
 };
 
 // Plot definitions also export board components. Standalone hosts only use
-// the renderers, so leave the unused bases and their UI side effects out.
+// the renderers, so leave the board bases and Crossfilter out.
 const standalone = {
-  external: [/\/(Svg|WebGL)PlotBase\.js$/],
+  external: [/\/(Svg|WebGL)PlotBase\.js$/, /\/core\/model\/Dataset\.js$/],
   treeshake: { moduleSideEffects: "no-external" },
 };
 

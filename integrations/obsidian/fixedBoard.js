@@ -3,7 +3,7 @@
 // FixedBoard owns this section's controls and attachment URL. The board
 // handles resizing and scrolling within its shared drawing surface.
 
-import { validateGLB } from "../../src/figures/validateGLB.js";
+import { validateGLB } from "../../src/filters/validateGLB.js";
 import { checkPlots } from "./boardSpec.js";
 
 const zero = { top: 0, right: 0, bottom: 0, left: 0 };

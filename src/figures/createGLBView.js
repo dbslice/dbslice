@@ -4,20 +4,14 @@
 // The board supplies its own camera, controls and shared canvas instead.
 
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Renderer, disposeGLTF, frameGLTF } from "../plot/GLTFViewer.js";
-import { validateGLB } from "./validateGLB.js";
+import { Renderer, disposeGLTF, frameGLTF, parseGLB } from "../plot/GLTFViewer.js";
+import { validateGLB } from "../filters/validateGLB.js";
 
 export async function createGLBView(element, buffer, options = {}) {
   const { cameraDirection, cameraUp, label = "3D model", signal, onError } = options;
   signal?.throwIfAborted();
-  // The portable subset is self-contained. Refuse any secondary loader request.
-  const manager = new THREE.LoadingManager();
-  manager.setURLModifier(() => {
-    throw new Error("External resources are unavailable in a GLB figure.");
-  });
-  const gltf = await new GLTFLoader(manager).parseAsync(validateGLB(buffer), "");
+  const gltf = await parseGLB(validateGLB(buffer));
   if (signal?.aborted) {
     disposeGLTF(gltf);
     signal.throwIfAborted();

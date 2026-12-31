@@ -1,4 +1,4 @@
-// Check the JSON boundary shared by sessions and plot declarations.
+// Check the JSON boundary shared by datasets, sessions and plot declarations.
 //
 // checkJson rejects executable inputs before any fields are read. checkSchema
 // checks the structure of a JSON value and reports the offending path.

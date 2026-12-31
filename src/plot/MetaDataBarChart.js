@@ -1,14 +1,14 @@
 // Connect the board's categorical filter to a horizontal bar chart.
 //
-// Component owns a Crossfilter group and translates between highlighted
-// item IDs and the categories containing those items.
+// Component keeps private counts or a shared Crossfilter group and translates
+// between highlighted item IDs and the categories containing those items.
 
+import { rollups } from "d3v7";
 import { BarChartRenderer as Renderer } from "../renderers/BarChartRenderer.js";
-import { axisMargins } from "../renderers/svgAxes.js";
+import { selectedKeys } from "../core/model/dataSchema.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
-import {
-  barLayout, category, metadataData, property, validateFormats, validateRows,
-} from "./plotSchema.js";
+import { barLayout, metadataData, property } from "./plotSchema.js";
+import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 
 export const type = "MetaDataBarChart";
 export const surface = "svg";
@@ -19,20 +19,28 @@ export const schema = {
   state: {
     type: "object",
     additionalProperties: false,
-    properties: { selectedKeys: { type: "array", items: category, uniqueItems: true } },
+    properties: { selectedKeys },
   },
 };
 
-export function validate({ data, layout, state }) {
-  validateFormats(layout);
-  validateRows(data.items, [], data.property);
-  if (data.items && state.selectedKeys?.length) {
-    const keys = new Set(data.items.map(row => row[data.property]));
-    for (const [i, key] of state.selectedKeys.entries()) {
+export function prepareInputs(inputs, resources) {
+  const { property } = inputs.data;
+  return prepareMetadata(inputs, resources, { category: property }, items => {
+    if (!inputs.state?.selectedKeys?.length) {
+      return;
+    }
+    const keys = new Set(items.map(row => row[property]));
+    for (const [i, key] of inputs.state.selectedKeys.entries()) {
       if (!keys.has(key)) {
         throw new TypeError(`Unknown category at state.selectedKeys[${i}].`);
       }
     }
+  });
+}
+
+export function filterSelection({ data, state }) {
+  if (state?.selectedKeys) {
+    return { property: data.property, selectedKeys: state.selectedKeys };
   }
 }
 
@@ -42,18 +50,31 @@ export class Component extends SvgPlotBase {
   static componentType = type;
 
   constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = axisMargins({ left: 24, ...options.layout.margin });
-    options.layout.highlightItems ??= true;
-    super(options);
+    super(metadataOptions(type, options, { margin: { left: 24 }, highlightItems: true }));
     this.groupDimension = null;
     this.group = null;
+    this.inlineBars = null;
     this.barRenderer = null;
+  }
+
+  toSpec() {
+    return metadataSpec(this, "selectedKeys");
+  }
+
+  canBindFilter(filter) {
+    const { property } = this.data;
+    return !!this.fetchData || !property || filter.categoricalProperties.includes(property);
   }
 
   initBindings() {
     super.initBindings();
     this.bindFilterFromData();
+    const selection = filterSelection(this.spec);
+    if (this.filter && selection &&
+      this.filter.getSelection(selection.property, "selectedKeys") === undefined) {
+      const restore = this.filter.prepareState([selection]);
+      restore();
+    }
   }
 
   bindFilter(options) {
@@ -77,9 +98,16 @@ export class Component extends SvgPlotBase {
       return;
     }
 
-    if (!this.group) {
+    if (!this.barRenderer) {
       this.groupDimension = dimension;
-      this.group = dimension.group();
+      if (filter === this.inlineFilter && this.data.items) {
+        // The only private constraint is this chart's own selection. Count once
+        // by typed key because Crossfilter groups the number 7 with the string "7".
+        const counts = rollups(this.data.items, rows => rows.length, row => row[property]);
+        this.inlineBars = counts.map(([key, value]) => ({ key, value }));
+      } else {
+        this.group = dimension.group();
+      }
       this.barRenderer = new Renderer({
         element: this.plotAreaSel.node(),
         onSelect: (value) => {
@@ -88,10 +116,10 @@ export class Component extends SvgPlotBase {
       });
     }
 
-    // The group ignores its own constraint. A click changes opacity while counts
+    // The counts ignore this control's own constraint. A click changes opacity while counts
     // continue to reflect every other dimension's selection.
     this.barRenderer.update({
-      bars: this.group.all(),
+      bars: this.inlineBars ?? this.group.all(),
       selectedKeys: filter.categoricalFilterSelected[dimId],
       colourDomain: filter.categoricalUniqueValues[property],
       width: this.plotAreaWidth,
@@ -120,6 +148,7 @@ export class Component extends SvgPlotBase {
   releaseGroup() {
     this.barRenderer?.destroy();
     this.barRenderer = null;
+    this.inlineBars = null;
     this.group?.dispose();
     this.group = null;
     this.groupDimension = null;

@@ -5,13 +5,13 @@
 
 import * as d3 from "d3v7";
 import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
-import { axisMargins, drawAxes } from "../renderers/svgAxes.js";
+import { drawAxes } from "../renderers/svgAxes.js";
 import { drawColourLegend } from "../renderers/svgLegend.js";
 
 import {
   curveLayout, emptyState, legendLayout, metadataData, nonblank, opacity, property,
-  validateFormats, validateRows,
 } from "./plotSchema.js";
+import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "MetaDataScatter";
@@ -42,23 +42,25 @@ export const schema = {
   state: emptyState,
 };
 
-export function validate({ data, layout }) {
-  validateFormats(layout);
-  validateRows(data.items, [data.xProperty, data.yProperty], data.cProperty, layout);
-  const columns = [...(layout.groupBy ?? []), ...(layout.toolTipProperties ?? [])];
-  if (layout.orderBy) {
-    columns.push(layout.orderBy);
-  }
-  for (const [i, row] of (data.items ?? []).entries()) {
-    for (const column of columns) {
-      if (!Object.hasOwn(row, column)) {
-        throw new TypeError(`Unknown field at data.items[${i}].${column}.`);
+export function prepareInputs(inputs, resources) {
+  const { data, layout = {} } = inputs;
+  const fields = { continuous: [data.xProperty, data.yProperty], colour: data.cProperty };
+  return prepareMetadata(inputs, resources, fields, items => {
+    const columns = [...(layout.groupBy ?? []), ...(layout.toolTipProperties ?? [])];
+    if (layout.orderBy) {
+      columns.push(layout.orderBy);
+    }
+    for (const [i, row] of items.entries()) {
+      for (const column of columns) {
+        if (!Object.hasOwn(row, column)) {
+          throw new TypeError(`Unknown field at data.items[${i}].${column}.`);
+        }
+      }
+      if (row.label !== undefined && typeof row.label !== "string") {
+        throw new TypeError(`Expected text at data.items[${i}].label.`);
       }
     }
-    if (row.label !== undefined && typeof row.label !== "string") {
-      throw new TypeError(`Expected text at data.items[${i}].label.`);
-    }
-  }
+  });
 }
 
 let nextClipId = 0;
@@ -343,13 +345,21 @@ export class Component extends SvgPlotBase {
   static componentType = type;
 
   constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = axisMargins(options.layout.margin);
-    options.layout.highlightItems ??= true;
-    super(options);
+    super(metadataOptions(type, options, { highlightItems: true }));
     this.dimId = null;
     this.scatterRenderer = null;
     this.boundFilter = null;
+  }
+
+  toSpec() {
+    return metadataSpec(this);
+  }
+
+  canBindFilter(filter) {
+    const { xProperty, yProperty } = this.data;
+    return !!this.fetchData || [xProperty, yProperty].every(name =>
+      !name || filter.continuousProperties.includes(name)
+    );
   }
 
   initBindings() {

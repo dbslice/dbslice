@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "acorn";
+import { plotDefinitions } from "../src/plot/getComponentFromType.js";
 
 const rootDir = process.cwd();
 const srcDir = path.join(rootDir, "src");
@@ -18,6 +19,8 @@ const moduleReferences = new Set([
 const allowlistedByRule = {
   "no-raw-raf-in-plot": new Set(["src/plot/Plot.js"]),
 };
+
+const registeredTypes = new Set(plotDefinitions.map(definition => definition.type));
 
 const allowedCorePlotImports = new Set([
   "Plot.js",
@@ -62,6 +65,13 @@ async function main() {
     };
 
     checkImportBoundaries(relativePath, ast, report);
+    if (relativePath.startsWith("src/core/composition/")) {
+      walkAst(ast, node => {
+        if (registeredTypes.has(getStaticText(node))) {
+          report(node, "composition-no-plot-types", "Delegate plot-specific decisions to the definition.");
+        }
+      });
+    }
     checkAwaitRequestUpdate(relativePath, ast, report);
     checkRawRequestAnimationFrame(relativePath, ast, report);
     checkBoardModalDom(relativePath, ast, report);
@@ -138,9 +148,10 @@ function checkImportBoundaries(relativePath, ast, report) {
       );
     }
 
+    const drawingApi = ["Renderer", "disposeGLTF", "frameGLTF", "parseGLB"];
     const drawingImport = fromPlot && node.type === "ImportDeclaration" &&
       node.specifiers.length > 0 &&
-      node.specifiers.every(spec => ["Renderer", "disposeGLTF", "frameGLTF"].includes(spec.imported?.name));
+      node.specifiers.every(spec => drawingApi.includes(spec.imported?.name));
     if (relativePath.startsWith("src/figures/") && hostImport && !drawingImport) {
       report(
         node.source,
@@ -153,7 +164,9 @@ function checkImportBoundaries(relativePath, ast, report) {
       report(node.source, "plot-imports", "Keep document hosts outside plot definitions.");
     }
 
-    if (relativePath.startsWith("src/core/") && isConcretePlotImport(source)) {
+    const directType = relativePath.startsWith("src/core/composition/") && fromPlot &&
+      registeredTypes.has(path.basename(target, ".js"));
+    if (relativePath.startsWith("src/core/") && (directType || isConcretePlotImport(source))) {
       report(
         node.source,
         "core-no-concrete-plot-import",

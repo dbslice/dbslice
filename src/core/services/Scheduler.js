@@ -4,19 +4,7 @@
 // plots sharing a render pass, including draws requested directly by a board.
 
 import { Observable } from "board-box";
-
-function runFrameTask(description, callback) {
-  const report = (error) => console.error(description, error);
-  try {
-    // Dispatch stays synchronous even when a callback starts asynchronous work.
-    const result = callback();
-    if (result?.then) {
-      Promise.resolve(result).catch(report);
-    }
-  } catch (error) {
-    report(error);
-  }
-}
+import { notifyObservers, runTask } from "./notifyObservers.js";
 
 export class WebGLRenderEvent extends Observable {
   get state() {
@@ -32,24 +20,7 @@ export class WebGLRenderEvent extends Observable {
   }
 
   draw(value) {
-    this._state = value;
-    // A flagged Observable signals a redraw without arguments and resets after delivery.
-    const pulse = this.flag && value;
-    const args = pulse ? [] : [value];
-
-    // The board's first listener sorts this array in place for the current draw.
-    // Unsubscribing during a draw replaces the array and can remove a later plot.
-    const observers = this.observers;
-    observers.forEach((entry) => {
-      if (observers !== this.observers && !this.observers.includes(entry)) {
-        return;
-      }
-      const source = entry.data?.boxId ?? `observer ${entry.id}`;
-      runFrameTask(`WebGL render failed for ${source}`, () => entry.observer(...args));
-    });
-    if (pulse) {
-      this._state = false;
-    }
+    notifyObservers(this, value, "WebGL render");
   }
 }
 
@@ -59,22 +30,22 @@ export class Scheduler {
     this.dirty = false;
     this.stopped = false;
     this.jobs = new Map();
-    this._loop = this._loop.bind(this);
     this.window = globalThis;
-    this._frame = this.window.requestAnimationFrame(this._loop);
+    this._frame = null;
+    this._running = false;
   }
 
   setWindow(win) {
     if (win && win !== this.window && !this.stopped) {
-      this.window.cancelAnimationFrame(this._frame);
       this.window = win;
-      this._frame = win.requestAnimationFrame(this._loop);
+      this._syncFrame();
     }
   }
 
   markDirty() {
     if (!this.stopped) {
       this.dirty = true;
+      this._syncFrame();
     }
   }
 
@@ -82,6 +53,7 @@ export class Scheduler {
   takeRedraw() {
     const requested = this.dirty;
     this.dirty = false;
+    this._syncFrame();
     return requested;
   }
 
@@ -90,32 +62,52 @@ export class Scheduler {
       return;
     }
     this.jobs.set(key, job);
+    this._syncFrame();
   }
 
   cancelJob(key) {
     this.jobs.delete(key);
+    this._syncFrame();
   }
 
   stop() {
     this.stopped = true;
-    if (this._frame !== null) {
-      this.window.cancelAnimationFrame(this._frame);
-      this._frame = null;
-    }
     this.dirty = false;
     this.jobs.clear();
     this.renderEvent = null;
+    this._syncFrame();
   }
 
-  _loop() {
-    this._frame = null;
-    if (this.stopped) {
+  // Idle boards need no frame. During a pass, wait for all callbacks to
+  // finish before deciding whether any work remains for the next frame.
+  _syncFrame() {
+    if (this._running) {
       return;
     }
+    const needed = this.dirty || this.jobs.size > 0;
+    const pending = this._frame;
+    if (pending && (!needed || pending.window !== this.window)) {
+      pending.window.cancelAnimationFrame(pending.id);
+      this._frame = null;
+    }
+    if (needed && !this._frame) {
+      const frame = { window: this.window };
+      frame.id = frame.window.requestAnimationFrame(() => {
+        // A cancelled callback from a different window can have the same ID.
+        if (this._frame === frame) {
+          this._runFrame();
+        }
+      });
+      this._frame = frame;
+    }
+  }
 
+  _runFrame() {
+    this._frame = null;
+    this._running = true;
     try {
-      if (this.renderEvent && this.takeRedraw()) {
-        runFrameTask("Board render failed", () => {
+      if (this.takeRedraw() && this.renderEvent) {
+        runTask("Board render failed", () => {
           this.renderEvent.state = { redraw: true };
         });
       }
@@ -132,12 +124,11 @@ export class Scheduler {
           continue;
         }
         this.jobs.delete(key);
-        runFrameTask(`Scheduled job failed for ${String(key)}`, job);
+        runTask(`Scheduled job failed for ${String(key)}`, job);
       }
     } finally {
-      if (!this.stopped) {
-        this._frame = this.window.requestAnimationFrame(this._loop);
-      }
+      this._running = false;
+      this._syncFrame();
     }
   }
 }
