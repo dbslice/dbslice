@@ -4,17 +4,25 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { BoxGeometry, Mesh, PerspectiveCamera, Scene } from "three";
-import { Context, Plot, PlotGroup } from "../../build/dbslice.js";
+import { Box, Context, Plot, PlotGroup } from "../../build/dbslice.js";
 
-// Use the public plot registry through a controlled group, without mounting a canvas.
+// Register a real group, intercepting only the DOM update that mounts its children.
+function attachGroup(group) {
+  const context = new Context();
+  const box = new Box({ component: group });
+  context.addBoard({ boxes: [box] });
+  box.sharedState.events.boxes.update = {};
+  return context;
+}
+
 function createViewer(type, options = {}) {
   const layout = { cameraSync: false, tileOptions: { maxConcurrent: 1 }, ...options };
   const fetchData = { itemIds: ["a"], urlTemplate: "${itemId}" };
   const group = new PlotGroup({ ctrl: { type, layout, fetchData } });
-  const update = {};
-  group.sharedState = { state: { boxes: [] }, events: { boxes: { update } } };
+  const context = attachGroup(group);
   group.refreshItemIds({ itemIds: ["a"] });
-  const viewer = update.state.boxesToAdd[0].component;
+  const viewer = group.boxEvents.boxes.update.state.boxesToAdd[0].component;
+  context.dispose();
   viewer.fetchData = null;
   viewer.scene = new Scene();
   viewer.camera = new PerspectiveCamera();
@@ -57,16 +65,15 @@ test("an empty group source still mounts the viewers specified by ctrl", async (
       fetchData: { itemIds: ["a"], urlTemplate: "${itemId}.gltf", dataMode: "url" },
     },
   });
-  const update = {};
-  group.sharedState = { state: { boxes: [] }, events: { boxes: { update } } };
+  const context = attachGroup(group);
   group.createPlotArea = () => {};
   group.updateHeader = () => {};
   group.updatePlotAreaSize = () => {};
   group.setLasts = () => {};
   await group.make();
-  const [viewer] = update.state.boxesToAdd;
+  const [viewer] = group.boxEvents.boxes.update.state.boxesToAdd;
   assert.equal(viewer.component.fetchData.url, "a.gltf");
-  group.remove();
+  context.dispose();
 });
 
 for (const type of ["GLTFViewer", "ExtractTilesViewer"]) {

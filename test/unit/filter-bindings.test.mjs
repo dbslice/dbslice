@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Filter } from "../../src/core/model/Filter.js";
-import { filterPlotDefinitions } from "../../src/plot/filterPlots.js";
+import { filterPlots } from "../../src/plot/filterPlots.js";
 import { getComponentFromType } from "../../src/plot/getComponentFromType.js";
 
 function makeFilter(id) {
@@ -25,7 +25,7 @@ function makePlot(type, filters, inputs) {
 
 test("each metadata plot follows replaced and cleared inline input IDs", async () => {
   const filters = [makeFilter("first"), makeFilter("second")];
-  for (const { componentType: type } of Object.values(filterPlotDefinitions)) {
+  for (const { definition: { type } } of filterPlots) {
     const plot = makePlot(type, filters, { data: { filterId: "first" } });
     const ready = plot.make();
     assert.equal(plot.filter, filters[0], type);

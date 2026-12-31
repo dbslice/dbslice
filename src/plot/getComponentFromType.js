@@ -1,7 +1,4 @@
-// Look up plot classes by the stable type each class declares for saved boards.
-//
-// getPlotClasses reads the class references on demand because PlotGroup uses
-// this registry for its own children. getComponentFromType resolves a saved type.
+// Resolve saved plot types and generated children through the same definitions.
 
 import * as Group from "./PlotGroup.js";
 import * as TriMesh3D from "./TriMesh3D.js";
@@ -20,8 +17,10 @@ export const plotDefinitions = Object.freeze([
   MetaDataRankCorrBarChart, MetaDataScatter, MetaDataHistogram, ExtractTilesViewer,
 ]);
 
+const byType = new Map(plotDefinitions.map(definition => [definition.type, definition]));
+
 export function getPlotDefinition(type) {
-  return plotDefinitions.find(definition => definition.type === type);
+  return byType.get(type);
 }
 
 export function getPlotClasses() {

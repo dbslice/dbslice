@@ -1,16 +1,15 @@
 // Build the selection forms in the board's modal.
 //
-// PlotInteractionController adds plot groups to the board and sends item selections
-// and filter plot settings to the box that opened the form.
+// PlotInteractionController adds groups to the board and sends selected
+// items or new child boxes to the box that opened the form.
 
 import * as d3 from "d3v7";
 import { Box } from "../Box.js";
 import { createBoxFromJson } from "../composition/createBoxFromJson.js";
-import {
-  getFilterPlotDefinition,
-  getFilterPlotTypes,
-} from "../composition/filterPlotRegistry.js";
-import { PlotGroup } from "../../plot/PlotGroup.js";
+import { createFilterPlot, filterPlots } from "../../plot/filterPlots.js";
+import { getComponentFromType } from "../../plot/getComponentFromType.js";
+
+const PlotGroup = getComponentFromType("PlotGroup");
 
 function appendCancelLink(modalContent, onCancel) {
   modalContent
@@ -265,27 +264,27 @@ class PlotInteractionController {
       .append("div")
       .attr("class", "button-container")
       .selectAll(".button")
-      .data(getFilterPlotTypes())
+      .data(filterPlots)
       .enter()
       .append("button")
       .attr("class", "button")
-      .text((plotType) => plotType)
-      .on("click", (event, plotType) => {
+      .text(entry => entry.name)
+      .on("click", (event, entry) => {
         event.stopPropagation();
-        this.openFilterPlotConfiguration(plot, plotType);
+        this.openFilterPlotConfiguration(plot, entry);
       });
 
     modal.style("display", "block");
   }
 
-  openFilterPlotConfiguration(plot, plotType) {
+  openFilterPlotConfiguration(plot, entry) {
     const { modal, modalContent } = this.board.ensureModal();
     if (!modal || !modalContent) {
       return;
     }
 
-    const requestAddFilterPlot = plot.boxEvents?.plots?.addFilterPlot;
-    if (!requestAddFilterPlot) {
+    const updateBoxes = plot.boxEvents?.boxes?.update;
+    if (!updateBoxes) {
       return;
     }
 
@@ -302,19 +301,14 @@ class PlotInteractionController {
       return;
     }
 
-    const definition = getFilterPlotDefinition(plotType);
-    if (!definition) {
-      return;
-    }
-
     // Sort copies for display. The filter uses its original property order to index dimensions.
     const propertyOptions = {
       continuous: [...(filter.continuousProperties || [])].sort(),
       categorical: [...(filter.categoricalProperties || [])].sort(),
     };
 
-    const singleFields = definition.dataNeeded.filter((field) => !field.array);
-    const multipleFields = definition.dataNeeded.filter((field) => field.array);
+    const singleFields = entry.dataNeeded.filter(field => !field.array);
+    const multipleFields = entry.dataNeeded.filter(field => field.array);
 
     modalContent.on("click", (event) => event.stopPropagation());
     modalContent.append("hr");
@@ -373,7 +367,9 @@ class PlotInteractionController {
         });
 
         try {
-          requestAddFilterPlot.state = { plotType, filterId, dataProperties };
+          const component = createFilterPlot(entry, filterId, dataProperties, plot.contextServices);
+          const box = new Box({ width: 250, height: 200, component });
+          updateBoxes.state = { boxesToAdd: [box], boxesToRemove: [] };
         } catch (error) {
           form.selectAll('[role="alert"]').data([error.message]).join("p")
             .attr("role", "alert")

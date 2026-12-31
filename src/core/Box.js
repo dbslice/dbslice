@@ -4,7 +4,6 @@
 
 import { Box as BaseBox } from "board-box";
 import * as d3 from "d3v7";
-import { createFilterPlotBox } from "./composition/filterPlotRegistry.js";
 import { createCommand } from "./services/createCommand.js";
 
 class Box extends BaseBox {
@@ -29,8 +28,6 @@ class Box extends BaseBox {
 
     const fetchByItemIds = createCommand(this, this.fetchDataByItemIds);
     const fetchByFilter = createCommand(this, this.fetchDataByFilter);
-    const addFilterPlot = createCommand(this, this.addFilterPlot);
-    const removePlot = createCommand(this, this.removePlot);
 
     // board-box replaces the array on every mutation. Read it from the owner
     // so a plot holding onto state always sees the latest child descriptors.
@@ -46,7 +43,6 @@ class Box extends BaseBox {
       events: {
         boxes: { update: this.sharedState.requestUpdateBoxes },
         data: { fetchByItemIds, fetchByFilter },
-        plots: { addFilterPlot, removePlot },
       },
     };
 
@@ -144,26 +140,6 @@ class Box extends BaseBox {
     for (const child of this.boxes) {
       child.selectItems(selection);
     }
-  }
-
-  addFilterPlot(data) {
-    const box = createFilterPlotBox({
-      BoxClass: this.constructor,
-      resources: this.sharedStateByAncestorId?.context?.services,
-      plotType: data.plotType,
-      filterId: data.filterId,
-      dataProperties: data.dataProperties,
-    });
-    if (!box) {
-      return;
-    }
-
-    this.updateBoxes({ boxesToAdd: [box], boxesToRemove: [] });
-  }
-
-  removePlot(data) {
-    const idToRemove = data.id;
-    this.updateBoxes({ boxesToAdd: [], boxesToRemove: [idToRemove] });
   }
 
   customOnUpdateEnd() {

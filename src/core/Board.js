@@ -7,6 +7,7 @@ import { Board as BaseBoard } from "board-box";
 import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
 import { faDownload } from "@fortawesome/free-solid-svg-icons";
+import { createItemBox } from "./composition/createItemBox.js";
 import { createCommand } from "./services/createCommand.js";
 import { Scheduler, WebGLRenderEvent } from "./services/Scheduler.js";
 import { PlotInteractionController } from "./ui/PlotInteractionController.js";
@@ -127,7 +128,7 @@ class Board extends BaseBoard {
     this.sharedState = {
       ...this.sharedState,
       state: { trafficLight: "green", embedded: this.embedded },
-      services: { scheduler, plotInteractions },
+      services: { scheduler, plotInteractions, createItemBox },
       events: {
         boxes: { update: this.sharedState.requestUpdateBoxes },
         webgl: { render },

@@ -7,12 +7,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createBoxFromJson } from "../../src/core/composition/createBoxFromJson.js";
-import {
-  createFilterPlotBox,
-  getFilterPlotTypes,
-} from "../../src/core/composition/filterPlotRegistry.js";
+import { createFilterPlot, filterPlots } from "../../src/plot/filterPlots.js";
 import { Box } from "../../src/core/Box.js";
-import { getPlotClasses } from "../../src/plot/getComponentFromType.js";
+import { getPlotClasses, getPlotDefinition } from "../../src/plot/getComponentFromType.js";
 import { SvgPlotBase } from "../../src/plot/SvgPlotBase.js";
 import { readTM3 } from "../../src/plot/TriMesh3D.js";
 
@@ -31,19 +28,17 @@ test("every registered plot type can reopen its declaration without mounting", (
 });
 
 test("plots added from the filter menu reopen as the same class", () => {
-  for (const plotType of getFilterPlotTypes()) {
-    const properties = {
-      Histogram: { property: "x" },
-      "Bar chart": { property: "tag" },
-      "Scatter plot": { xProperty: "x", yProperty: "y", cProperty: "tag" },
-      "Rank correlation": { inputProperties: ["x"], outputProperty: "y" },
-    };
-    const box = createFilterPlotBox({
-      BoxClass: Box,
-      plotType,
-      filterId: "filter-0",
-      dataProperties: properties[plotType],
-    });
+  const properties = {
+    Histogram: { property: "x" },
+    "Bar chart": { property: "tag" },
+    "Scatter plot": { xProperty: "x", yProperty: "y", cProperty: "tag" },
+    "Rank correlation": { inputProperties: ["x"], outputProperty: "y" },
+  };
+  assert.deepEqual(filterPlots.map(entry => entry.name), Object.keys(properties));
+  for (const entry of filterPlots) {
+    const component = createFilterPlot(entry, "filter-0", properties[entry.name]);
+    assert.equal(getPlotDefinition(component.toSpec().type), entry.definition);
+    const box = new Box({ component });
     const restored = createBoxFromJson(box.toJson());
     assert.equal(restored.component.constructor, box.component.constructor);
   }

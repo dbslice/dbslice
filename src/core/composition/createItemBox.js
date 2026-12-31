@@ -7,6 +7,9 @@ import { getComponentFromType } from "../../plot/getComponentFromType.js";
 
 export function createItemBox(type, inputs, position) {
   const Component = getComponentFromType(type);
+  if (!Component) {
+    throw new TypeError(`Unknown controller plot type "${type}".`);
+  }
   return new Box({
     x: 0,
     y: 0,

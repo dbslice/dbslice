@@ -26,7 +26,6 @@ const allowedCorePlotImports = new Set([
   "Plot.js",
   "SvgPlotBase.js",
   "WebGLPlotBase.js",
-  "PlotGroup.js",
   "getComponentFromType.js",
   "validatePlot.js",
   "plotSchema.js",
@@ -43,6 +42,7 @@ const domSelectorMethods = new Set([
 
 async function main() {
   const files = await collectSourceFiles(srcDir);
+  const imports = new Map();
   const violations = [];
   const allowlisted = [];
 
@@ -64,7 +64,8 @@ async function main() {
       violations.push(finding);
     };
 
-    checkImportBoundaries(relativePath, ast, report);
+    const edges = checkImportBoundaries(relativePath, ast, report);
+    imports.set(relativePath, { edges, report });
     if (relativePath.startsWith("src/core/composition/")) {
       walkAst(ast, node => {
         if (registeredTypes.has(getStaticText(node))) {
@@ -77,6 +78,7 @@ async function main() {
     checkBoardModalDom(relativePath, ast, report);
     checkPlotLifecycle(relativePath, ast, report);
   }
+  checkImportCycles(imports);
 
   if (jsonMode) {
     process.stdout.write(
@@ -123,6 +125,9 @@ async function collectSourceFiles(dir) {
 }
 
 function checkImportBoundaries(relativePath, ast, report) {
+  const edges = [];
+  const plotDefinition = relativePath.startsWith("src/plot/") &&
+    registeredTypes.has(path.basename(relativePath, ".js"));
   walkAst(ast, (node) => {
     if (!moduleReferences.has(node.type)) return;
     const source = node.source?.value;
@@ -131,6 +136,13 @@ function checkImportBoundaries(relativePath, ast, report) {
     const target = source.startsWith(".")
       ? path.join(path.dirname(relativePath), source)
       : source;
+    if (source.startsWith(".") && node.type !== "ImportExpression") {
+      edges.push({ target, node: node.source });
+    }
+    if (target === "src/plot/getComponentFromType.js" &&
+      (plotDefinition || relativePath.startsWith("src/core/services/"))) {
+      report(node.source, "no-registry-import", "Keep registry lookup outside plot definitions and services.");
+    }
     const hostImport = target === "src/index.js" || target.startsWith("src/core/")
       || target.startsWith("src/plot/") || target.startsWith("integrations/")
       || /^(board-box|dbslice|obsidian|markdown-it)(\/|$)/.test(target);
@@ -183,6 +195,29 @@ function checkImportBoundaries(relativePath, ast, report) {
       );
     }
   });
+  return edges;
+}
+
+// An edge back to a module on the current path closes a static import cycle.
+function checkImportCycles(imports) {
+  const visited = new Set();
+  const stack = [];
+  function visit(file) {
+    if (visited.has(file) || !imports.has(file)) return;
+    visited.add(file);
+    stack.push(file);
+    const { edges, report } = imports.get(file);
+    for (const { target, node } of edges) {
+      const start = stack.indexOf(target);
+      if (start === -1) {
+        visit(target);
+      } else {
+        report(node, "static-import-cycle", [...stack.slice(start), target].join(" -> "));
+      }
+    }
+    stack.pop();
+  }
+  for (const file of imports.keys()) visit(file);
 }
 
 function checkAwaitRequestUpdate(relativePath, ast, report) {

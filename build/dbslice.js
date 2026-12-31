@@ -1,13 +1,3 @@
-var Group = /*#__PURE__*/Object.freeze({
-  __proto__: null,
-  get type () { return type; },
-  get container () { return container; },
-  get schema () { return schema; },
-  get prepareInputs () { return prepareInputs; },
-  get PlotGroup () { return PlotGroup; },
-  get Component () { return PlotGroup; }
-});
-
 // Build line series from a derived store, where each row carries its own item ID.
 //
 // lineSeriesFromDerivedData preserves the stored data by default. For a single
@@ -21001,6 +20991,345 @@ function lineColourDomain(plot) {
   // A plot can first mount while the filter excludes some colour keys.
   const keys = (plot.data?.series ?? []).map(row => row.cKey).filter(key => key !== undefined);
   return [...new Set(keys)];
+}
+
+// Coordinate the child plots and shared camera inside a scrollable box.
+
+const type$a = "PlotGroup";
+const container = true;
+
+const schema$a = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      filterId: nonblank,
+      itemIds: { type: "array", items: itemId, uniqueItems: true },
+    },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: { ...commonLayout, margin, filterId: nonblank },
+  },
+  state: emptyState,
+};
+
+function prepareInputs$a(inputs, resources) {
+  const { data = {}, plots = [], ctrl } = inputs;
+  const follows = data.filterId !== undefined;
+  const pinned = data.itemIds !== undefined;
+  if (ctrl && follows === pinned) {
+    throw new TypeError("A controller needs one of data.filterId or data.itemIds on the group.");
+  }
+  if (!ctrl && (follows || pinned)) {
+    throw new TypeError("A group needs a ctrl template to select cases.");
+  }
+  const placed = plots.filter(child => child.position?.x !== undefined);
+  if (placed.length && (placed.length !== plots.length || ctrl)) {
+    throw new TypeError("Cannot mix fixed positions with automatically arranged children.");
+  }
+  return resources ? { ...inputs, autoLayout: !placed.length } : inputs;
+}
+
+// A controller supplies the membership source and a deferred request for each new child.
+function prepareController(ctrl, data, loadItem) {
+  if (ctrl.fetchData) {
+    // Direct JavaScript and older board descriptions carry membership in fetchData.
+    const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } =
+      ctrl.fetchData;
+    return {
+      source: ctrl.fetchData,
+      position: ctrl.layout,
+      request: id => ({ ...request, url: urlTemplate.replace("${itemId}", () => id) }),
+    };
+  }
+  const { filterId, itemIds } = data;
+  return {
+    source: {
+      filterId,
+      itemIds,
+      getItemIdsFromFilter: filterId != null,
+      autoFetchOnFilterChange: true,
+    },
+    position: ctrl.position,
+    request(id) {
+      const url = ctrl.data.url.replaceAll("${itemId}", () => encodeURIComponent(id));
+      return { resolve: signal => loadItem({ url }, signal) };
+    },
+  };
+}
+
+class PlotGroup$1 extends Plot {
+  static componentType = type$a;
+
+  constructor(options = {}) {
+    super(options);
+    this.ctrl = options.ctrl || null;
+    this.autoLayout = options.autoLayout;
+    if (this.ctrl) {
+      this.controller = prepareController(this.ctrl, this.data, options.loadItem);
+    }
+  }
+
+  toSpec() {
+    const spec = super.toSpec();
+    if (!this.itemSelection?.selectionChanged) {
+      return spec;
+    }
+    const { highlightFilterId, itemIds } = this.itemSelection;
+    spec.data = this.filter ? { filterId: this.filter.id } : { itemIds: itemIds.slice() };
+    // Pinning cases stops membership updates but keeps their highlight source.
+    if (highlightFilterId != null &&
+      (spec.layout?.filterId !== undefined || highlightFilterId !== spec.data.filterId)) {
+      spec.layout = { ...spec.layout, filterId: highlightFilterId };
+    }
+    if (spec.ctrl.layout?.filterId && highlightFilterId !== undefined) {
+      spec.ctrl.layout.filterId = highlightFilterId;
+    }
+    return spec;
+  }
+
+  createPlotArea() {
+    this.addPlotAreaDiv();
+    const plotArea = this.plotAreaSel;
+    plotArea
+      .style("will-change", "transform")
+      .style("overflow", "hidden")
+      .style("overflow-y", "auto");
+    this.scrollArea = plotArea.on("scroll.plotGroup", () => {
+      this.boardServices.scheduler?.markDirty();
+    });
+  }
+
+  initBindings() {
+    super.initBindings();
+    this.boxState.sharedCamera ??= { position: null, quaternion: null, zoom: null };
+
+    if (this.controller) {
+      this.itemSelection = new ItemSelection(this, this.controller.source, () => {
+        this.requestUpdate();
+      });
+    }
+  }
+
+  updateContent() {
+    if (this.itemSelection) {
+      this.refreshItemIds({ itemIds: this.itemSelection.itemIds });
+    }
+  }
+
+  refreshItemIds(data) {
+    if (data.brushing || this.removed) {
+      return;
+    }
+
+    const itemIdsToAdd = new Set(data.itemIds);
+    const boxesToRemove = [];
+    for (const box of this.boxState.boxes) {
+      // A hand-placed sibling belongs to the board even when the selection is empty.
+      if (box.persist !== false) {
+        continue;
+      }
+
+      // Keep one viewer per selected item. Unmatched IDs stay in selection order.
+      const keepViewer = itemIdsToAdd.delete(box.itemId);
+      if (!keepViewer) {
+        boxesToRemove.push(box.boxId);
+      }
+    }
+
+    if (itemIdsToAdd.size === 0 && boxesToRemove.length === 0) {
+      return;
+    }
+
+    const highlightFilterId = this.itemSelection?.highlightFilterId;
+    const boxesToAdd = Array.from(itemIdsToAdd, (itemId) => {
+      const layout = { ...this.ctrl.layout };
+      if (highlightFilterId != null) {
+        layout.filterId = highlightFilterId;
+      }
+      if (layout.title) {
+        layout.title = layout.title.replaceAll("${itemId}", () => itemId);
+      }
+      const fetchData = this.controller.request(itemId);
+      return this.boardServices.createItemBox(
+        this.ctrl.type, { itemId, layout, fetchData }, this.controller.position
+      );
+    });
+    this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
+  }
+
+  remove() {
+    this.scrollArea?.on(".plotGroup", null);
+    this.scrollArea = null;
+    super.remove();
+  }
+}
+
+var Group$1 = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$a,
+  container: container,
+  schema: schema$a,
+  prepareInputs: prepareInputs$a,
+  PlotGroup: PlotGroup$1,
+  Component: PlotGroup$1
+});
+
+// Connect an event in shared state to the method that handles its payload.
+
+function createCommand(owner, handler, initialState = {}) {
+  const command = new Observable({ flag: false, state: initialState });
+  command.subscribe(handler.bind(owner));
+  return command;
+}
+
+// Route plot commands to the components owned by this box.
+
+class Box extends Box$1 {
+  static fromSpec({ position, plots }, component) {
+    const box = new Box({
+      width: 300,
+      height: 250,
+      ...position,
+      autoLayout: component.autoLayout,
+      component,
+    });
+    box.specPosition = position;
+    box.hasDeclaredChildren = plots !== undefined;
+    return box;
+  }
+
+  constructor(options) {
+    options ||= {};
+    options.boxesSharedStateKeys = ["boxId", "itemId"];
+    super(options);
+    this._defaultComponentMargin = options.componentMargin == null;
+
+    const fetchByItemIds = createCommand(this, this.fetchDataByItemIds);
+    const fetchByFilter = createCommand(this, this.fetchDataByFilter);
+
+    // board-box replaces the array on every mutation. Read it from the owner
+    // so a plot holding onto state always sees the latest child descriptors.
+    const owner = this;
+    this.sharedState = {
+      ...this.sharedState,
+      state: {
+        get boxes() {
+          return owner.sharedState.boxes;
+        },
+      },
+      services: { canSelectFilter: filter => this.canSelectFilter(filter) },
+      events: {
+        boxes: { update: this.sharedState.requestUpdateBoxes },
+        data: { fetchByItemIds, fetchByFilter },
+      },
+    };
+
+    if (this.component) {
+      this.locationForChildBoxes ??= "component-plot-area";
+    }
+  }
+
+  get embedded() {
+    return this.sharedStateByAncestorId?.[this.boardId]?.state?.embedded;
+  }
+
+  // A box discarded before make() has no DOM to release. Its provisional
+  // ID may belong to an unrelated element in the host document.
+  get ownerDocument() {
+    return this._mounted ? super.ownerDocument : undefined;
+  }
+
+  setSize() {
+    // Embedded boards size their own rows, including on a width change.
+    if (this.embedded && this.parentBoxId === this.boardId) {
+      return;
+    }
+    super.setSize();
+  }
+
+  make() {
+    this._mounted = true;
+    // Frame the plot or group as a unit. Keep the board-box 10px inset
+    // inside the frame without adding a second gutter to nested plots.
+    const framed = this.parentBoxId === this.boardId && this.component != null;
+    if (this.embedded) {
+      this.fixed = true;
+      if (!framed && this._defaultComponentMargin) {
+        this.componentMargin = { top: 0, right: 0, bottom: 0, left: 0 };
+      }
+    }
+    super.make();
+    const box = select$1(this.ownerDocument.getElementById(this.id));
+    if (framed) {
+      box.classed("dbslice-plot-box", true).classed("dbslice-editable", !this.fixed);
+    }
+    // Only a click on the board background should open the plot group selector.
+    box.on("click", (event) => {
+      event.stopPropagation();
+    });
+  }
+
+  fetchDataByItemIds({ itemIds }) {
+    this.selectItems({ itemIds });
+  }
+
+  // Check every target of a group edit before changing the first binding.
+  canSelectFilter(filter) {
+    if (this.component?.itemSelection || this.component?.filter) {
+      return this.component.canBindFilter(filter);
+    }
+    return this.boxes.every(child => child.canSelectFilter(filter));
+  }
+
+  fetchDataByFilter({ filterId }) {
+    const filters = this.sharedStateByAncestorId?.context?.state?.filters ?? [];
+    const filter = filters.find((entry) => entry.id === filterId);
+    if (filter) {
+      if (!this.canSelectFilter(filter)) {
+        throw new TypeError(`Cannot bind all plots to filter "${filterId}".`);
+      }
+      this.selectItems({ filter });
+    }
+  }
+
+  selectItems(selection) {
+    if (this.component?.itemSelection) {
+      this.component.itemSelection.select(selection);
+
+      // A controlled group can retain viewers across filter changes. Update
+      // the highlight source on its generated children after membership settles.
+      if (selection.filter && this.component.ctrl) {
+        for (const child of this.boxes) {
+          if (child.persist === false) {
+            const filterId = this.component.itemSelection.highlightFilterId;
+            child.component.bindHighlight({ filterId });
+          }
+        }
+      }
+      return;
+    }
+
+    if (selection.filter && this.component?.filter) {
+      this.component.bindFilter({ filterId: selection.filter.id });
+      return;
+    }
+
+    // Static groups pass the selection to the plots placed inside them.
+    for (const child of this.boxes) {
+      child.selectItems(selection);
+    }
+  }
+
+  customOnUpdateEnd() {
+    const board = this.sharedStateByAncestorId?.[this.boardId];
+    const render = board?.events?.webgl?.render;
+    if (render) {
+      render.state = true;
+    }
+  }
 }
 
 /**
@@ -47133,7 +47462,7 @@ class ArrayCamera extends PerspectiveCamera {
 
 }
 
-class Group$1 extends Object3D {
+class Group extends Object3D {
 
 	constructor() {
 
@@ -47163,7 +47492,7 @@ class WebXRController {
 
 		if ( this._hand === null ) {
 
-			this._hand = new Group$1();
+			this._hand = new Group();
 			this._hand.matrixAutoUpdate = false;
 			this._hand.visible = false;
 
@@ -47180,7 +47509,7 @@ class WebXRController {
 
 		if ( this._targetRay === null ) {
 
-			this._targetRay = new Group$1();
+			this._targetRay = new Group();
 			this._targetRay.matrixAutoUpdate = false;
 			this._targetRay.visible = false;
 			this._targetRay.hasLinearVelocity = false;
@@ -47198,7 +47527,7 @@ class WebXRController {
 
 		if ( this._grip === null ) {
 
-			this._grip = new Group$1();
+			this._grip = new Group();
 			this._grip.matrixAutoUpdate = false;
 			this._grip.visible = false;
 			this._grip.hasLinearVelocity = false;
@@ -47470,7 +47799,7 @@ class WebXRController {
 
 		if ( hand.joints[ inputjoint.jointName ] === undefined ) {
 
-			const joint = new Group$1();
+			const joint = new Group();
 			joint.matrixAutoUpdate = false;
 			joint.visible = false;
 			hand.joints[ inputjoint.jointName ] = joint;
@@ -62745,12 +63074,12 @@ function bindMeshCutDrag(plot) {
 
 // Display the first timestep of a TM3 mesh in a supplied WebGL scene.
 
-const type$a = "TriMesh3D";
+const type$9 = "TriMesh3D";
 const surface$8 = "webgl";
 
 const flag = { type: "boolean" };
 const ticks = { type: "integer", minimum: 1, maximum: 50 };
-const schema$a = {
+const schema$9 = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -62796,7 +63125,7 @@ const schema$a = {
   state: emptyState,
 };
 
-function prepareInputs$a(inputs) {
+function prepareInputs$9(inputs) {
   const cuts = inputs.layout?.cuts ?? [];
   const names = new Set(cuts.map(cut => cut.dimensionName ?? "dim1"));
   if (names.size !== cuts.length) {
@@ -63227,7 +63556,7 @@ class Renderer$6 {
 }
 
 class Component$8 extends WebGLPlotBase {
-  static componentType = type$a;
+  static componentType = type$9;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -63559,10 +63888,10 @@ class Component$8 extends WebGLPlotBase {
 
 var TriMesh3D = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$a,
+  type: type$9,
   surface: surface$8,
-  schema: schema$a,
-  prepareInputs: prepareInputs$a,
+  schema: schema$9,
+  prepareInputs: prepareInputs$9,
   loadData: loadData$2,
   readTM3: readTM3,
   Renderer: Renderer$6,
@@ -67483,7 +67812,7 @@ class GLTFParser {
 
 			}
 
-			const group = new Group$1();
+			const group = new Group();
 
 			if ( meshDef.extensions ) addUnknownExtensionsToUserData( extensions, group, meshDef );
 
@@ -67864,7 +68193,7 @@ class GLTFParser {
 
 			} else if ( objects.length > 1 ) {
 
-				node = new Group$1();
+				node = new Group();
 
 			} else if ( objects.length === 1 ) {
 
@@ -67954,7 +68283,7 @@ class GLTFParser {
 
 		// Loader returns Group, not Scene.
 		// See: https://github.com/mrdoob/three.js/issues/18342#issuecomment-578981172
-		const scene = new Group$1();
+		const scene = new Group();
 		if ( sceneDef.name ) scene.name = parser.createUniqueName( sceneDef.name );
 
 		assignExtrasToUserData( scene, sceneDef );
@@ -68581,7 +68910,7 @@ function shadeGltfMesh(node, onReplace) {
 
 // Display one glTF model on a standalone or shared WebGL canvas.
 
-const type$9 = "GLTFViewer";
+const type$8 = "GLTFViewer";
 const surface$7 = "webgl";
 
 const vector$1 = {
@@ -68590,7 +68919,7 @@ const vector$1 = {
   maxItems: 3,
   items: { type: "number" },
 };
-const schema$9 = {
+const schema$8 = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -68612,7 +68941,7 @@ const schema$9 = {
   state: emptyState,
 };
 
-function prepareInputs$9(inputs) {
+function prepareInputs$8(inputs) {
   const { layout = {} } = inputs;
   const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
   for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
@@ -68784,7 +69113,7 @@ function frameGLTF(camera, controls, modelRoot, direction = [0, 0, 1]) {
 }
 
 class Component$7 extends WebGLPlotBase {
-  static componentType = type$9;
+  static componentType = type$8;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -68914,10 +69243,10 @@ class Component$7 extends WebGLPlotBase {
 
 var GLTFViewer = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$9,
+  type: type$8,
   surface: surface$7,
-  schema: schema$9,
-  prepareInputs: prepareInputs$9,
+  schema: schema$8,
+  prepareInputs: prepareInputs$8,
   loadData: loadData$1,
   parseGLB: parseGLB,
   Renderer: Renderer$5,
@@ -69146,10 +69475,10 @@ class SvgPlotBase extends Plot {
 
 // Draw profiles, sample statistics and movable cuts.
 
-const type$8 = "LineSeries";
+const type$7 = "LineSeries";
 const surface$6 = "svg";
 
-const schema$8 = {
+const schema$7 = {
   data: lineData,
   layout: {
     type: "object",
@@ -69167,8 +69496,8 @@ const schema$8 = {
   state: emptyState,
 };
 
-function prepareInputs$8(inputs, resources) {
-  const prepared = prepareLineInputs(type$8, inputs, resources);
+function prepareInputs$7(inputs, resources) {
+  const prepared = prepareLineInputs(type$7, inputs, resources);
   const { data, layout = {} } = prepared;
   if (layout.xAxisMean && layout.yAxisMean) {
     throw new TypeError("Choose either layout.xAxisMean or layout.yAxisMean.");
@@ -69711,7 +70040,7 @@ function meanBands(series, axis) {
 }
 
 class Component$6 extends SvgPlotBase {
-  static componentType = type$8;
+  static componentType = type$7;
 
   constructor(options = {}) {
     const { layout = {} } = options;
@@ -69804,20 +70133,20 @@ class Component$6 extends SvgPlotBase {
 
 var LineSeries = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$8,
+  type: type$7,
   surface: surface$6,
-  schema: schema$8,
-  prepareInputs: prepareInputs$8,
+  schema: schema$7,
+  prepareInputs: prepareInputs$7,
   Renderer: Renderer$4,
   Component: Component$6
 });
 
 // Draw profiles and dimension cuts in data coordinates on a supplied scene.
 
-const type$7 = "LineSeriesGL";
+const type$6 = "LineSeriesGL";
 const surface$5 = "webgl";
 
-const schema$7 = {
+const schema$6 = {
   data: lineData,
   layout: {
     type: "object",
@@ -69830,8 +70159,8 @@ const schema$7 = {
   state: emptyState,
 };
 
-function prepareInputs$7(inputs, resources) {
-  return prepareLineInputs(type$7, inputs, resources);
+function prepareInputs$6(inputs, resources) {
+  return prepareLineInputs(type$6, inputs, resources);
 }
 
 function lineMargins(layout) {
@@ -70165,7 +70494,7 @@ class Renderer$3 {
 }
 
 class Component$5 extends WebGLPlotBase {
-  static componentType = type$7;
+  static componentType = type$6;
 
   constructor(options = {}) {
     const { layout = {} } = options;
@@ -70269,17 +70598,17 @@ class Component$5 extends WebGLPlotBase {
 
 var LineSeriesGL = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$7,
+  type: type$6,
   surface: surface$5,
-  schema: schema$7,
-  prepareInputs: prepareInputs$7,
+  schema: schema$6,
+  prepareInputs: prepareInputs$6,
   Renderer: Renderer$3,
   Component: Component$5
 });
 
 // Display one range input for each configured shared dimension.
 
-const type$6 = "DimensionSliders";
+const type$5 = "DimensionSliders";
 
 const slider = {
   type: "object",
@@ -70294,7 +70623,7 @@ const slider = {
   },
 };
 
-const schema$6 = {
+const schema$5 = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -70309,7 +70638,7 @@ const schema$6 = {
   state: emptyState,
 };
 
-function prepareInputs$6(inputs) {
+function prepareInputs$5(inputs) {
   const { data } = inputs;
   const names = new Set();
   for (const { dimensionName, min = 0, max = 1, value = min } of data.sliders) {
@@ -70322,7 +70651,7 @@ function prepareInputs$6(inputs) {
 }
 
 class DimensionSliders extends Plot {
-  static componentType = type$6;
+  static componentType = type$5;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -70483,9 +70812,9 @@ class DimensionSliders extends Plot {
 
 var Sliders = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$6,
-  schema: schema$6,
-  prepareInputs: prepareInputs$6,
+  type: type$5,
+  schema: schema$5,
+  prepareInputs: prepareInputs$5,
   DimensionSliders: DimensionSliders,
   Component: DimensionSliders
 });
@@ -73302,10 +73631,10 @@ function metadataSpec(plot, key) {
 
 // Connect the board's categorical filter to a horizontal bar chart.
 
-const type$5 = "MetaDataBarChart";
+const type$4 = "MetaDataBarChart";
 const surface$4 = "svg";
 
-const schema$5 = {
+const schema$4 = {
   data: metadataData({ property }),
   layout: barLayout,
   state: {
@@ -73315,7 +73644,7 @@ const schema$5 = {
   },
 };
 
-function prepareInputs$5(inputs, resources) {
+function prepareInputs$4(inputs, resources) {
   const { property } = inputs.data;
   return prepareMetadata(inputs, resources, { category: property }, items => {
     if (!inputs.state?.selectedKeys?.length) {
@@ -73337,10 +73666,10 @@ function filterSelection$1({ data, state }) {
 }
 
 class Component$4 extends SvgPlotBase {
-  static componentType = type$5;
+  static componentType = type$4;
 
   constructor(options = {}) {
-    super(metadataOptions(type$5, options, { margin: { left: 24 }, highlightItems: true }));
+    super(metadataOptions(type$4, options, { margin: { left: 24 }, highlightItems: true }));
     this.groupDimension = null;
     this.group = null;
     this.inlineBars = null;
@@ -73452,10 +73781,10 @@ class Component$4 extends SvgPlotBase {
 
 var MetaDataBarChart = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$5,
+  type: type$4,
   surface: surface$4,
-  schema: schema$5,
-  prepareInputs: prepareInputs$5,
+  schema: schema$4,
+  prepareInputs: prepareInputs$4,
   filterSelection: filterSelection$1,
   Renderer: BarChartRenderer,
   Component: Component$4
@@ -73753,10 +74082,10 @@ function rankCorrelations(rows, inputProperties, outputProperty) {
 
 // Compare each input property with one output across the current selection.
 
-const type$4 = "MetaDataRankCorrBarChart";
+const type$3 = "MetaDataRankCorrBarChart";
 const surface$3 = "svg";
 
-const schema$4 = {
+const schema$3 = {
   data: metadataData({
     inputProperties: { type: "array", minItems: 1, items: property, uniqueItems: true },
     outputProperty: property,
@@ -73765,7 +74094,7 @@ const schema$4 = {
   state: emptyState,
 };
 
-function prepareInputs$4(inputs, resources) {
+function prepareInputs$3(inputs, resources) {
   const { inputProperties, outputProperty } = inputs.data;
   if (inputProperties.includes(outputProperty)) {
     throw new TypeError("Rank correlation requires distinct input and output properties.");
@@ -73781,10 +74110,10 @@ function prepareInputs$4(inputs, resources) {
 }
 
 class Component$3 extends SvgPlotBase {
-  static componentType = type$4;
+  static componentType = type$3;
 
   constructor(options = {}) {
-    super(metadataOptions(type$4, options, { margin: { left: 24 } }));
+    super(metadataOptions(type$3, options, { margin: { left: 24 } }));
     this.dimId = null;
     this.barRenderer = null;
   }
@@ -73840,21 +74169,21 @@ class Component$3 extends SvgPlotBase {
 
 var MetaDataRankCorrBarChart = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$4,
+  type: type$3,
   surface: surface$3,
-  schema: schema$4,
-  prepareInputs: prepareInputs$4,
+  schema: schema$3,
+  prepareInputs: prepareInputs$3,
   Renderer: BarChartRenderer,
   Component: Component$3
 });
 
 // Draw an SVG scatter plot with optional joining lines and linked highlights.
 
-const type$3 = "MetaDataScatter";
+const type$2 = "MetaDataScatter";
 const surface$2 = "svg";
 
 const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
-const schema$3 = {
+const schema$2 = {
   data: metadataData(
     { xProperty: property, yProperty: property, cProperty: property },
     ["xProperty", "yProperty"]
@@ -73878,7 +74207,7 @@ const schema$3 = {
   state: emptyState,
 };
 
-function prepareInputs$3(inputs, resources) {
+function prepareInputs$2(inputs, resources) {
   const { data, layout = {} } = inputs;
   const fields = { continuous: [data.xProperty, data.yProperty], colour: data.cProperty };
   return prepareMetadata(inputs, resources, fields, items => {
@@ -74178,10 +74507,10 @@ class Renderer$2 {
 }
 
 class Component$2 extends SvgPlotBase {
-  static componentType = type$3;
+  static componentType = type$2;
 
   constructor(options = {}) {
-    super(metadataOptions(type$3, options, { highlightItems: true }));
+    super(metadataOptions(type$2, options, { highlightItems: true }));
     this.dimId = null;
     this.scatterRenderer = null;
     this.boundFilter = null;
@@ -74273,20 +74602,20 @@ class Component$2 extends SvgPlotBase {
 
 var MetaDataScatter = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$3,
+  type: type$2,
   surface: surface$2,
-  schema: schema$3,
-  prepareInputs: prepareInputs$3,
+  schema: schema$2,
+  prepareInputs: prepareInputs$2,
   Renderer: Renderer$2,
   Component: Component$2
 });
 
 // Draw a histogram and link its brush to a board filter when mounted in a box.
 
-const type$2 = "MetaDataHistogram";
+const type$1 = "MetaDataHistogram";
 const surface$1 = "svg";
 
-const schema$2 = {
+const schema$1 = {
   data: metadataData({ property }),
   layout: {
     type: "object",
@@ -74300,7 +74629,7 @@ const schema$2 = {
   },
 };
 
-function prepareInputs$2(inputs, resources) {
+function prepareInputs$1(inputs, resources) {
   checkRange(inputs.state?.range);
   return prepareMetadata(inputs, resources, { continuous: [inputs.data.property] });
 }
@@ -74437,10 +74766,10 @@ class Renderer$1 {
 }
 
 class Component$1 extends SvgPlotBase {
-  static componentType = type$2;
+  static componentType = type$1;
 
   constructor(options = {}) {
-    super(metadataOptions(type$2, options, { highlightItems: true }));
+    super(metadataOptions(type$1, options, { highlightItems: true }));
     this.dimId = null;
     this.dimension = null;
     this.histogramRenderer = null;
@@ -74552,10 +74881,10 @@ class Component$1 extends SvgPlotBase {
 
 var MetaDataHistogram = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$2,
+  type: type$1,
   surface: surface$1,
-  schema: schema$2,
-  prepareInputs: prepareInputs$2,
+  schema: schema$1,
+  prepareInputs: prepareInputs$1,
   filterSelection: filterSelection,
   Renderer: Renderer$1,
   Component: Component$1
@@ -74563,7 +74892,7 @@ var MetaDataHistogram = /*#__PURE__*/Object.freeze({
 
 // Display the visible tiles of a glTF dataset.
 
-const type$1 = "ExtractTilesViewer";
+const type = "ExtractTilesViewer";
 const surface = "webgl";
 
 const vector = {
@@ -74615,7 +74944,7 @@ const coordinates = {
   ],
 };
 
-const schema$1 = {
+const schema = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -74664,7 +74993,7 @@ const schema$1 = {
   state: emptyState,
 };
 
-function prepareInputs$1(inputs) {
+function prepareInputs(inputs) {
   const { data } = inputs;
   const manifest = data.manifest ?? data;
   const path = data.manifest ? "data.manifest.tiles" : "data.tiles";
@@ -74747,7 +75076,7 @@ class Renderer {
 }
 
 class Component extends WebGLPlotBase {
-  static componentType = type$1;
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout = options.layout || {};
@@ -75454,302 +75783,39 @@ class TileManager {
 
 var ExtractTilesViewer = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$1,
+  type: type,
   surface: surface,
-  schema: schema$1,
-  prepareInputs: prepareInputs$1,
+  schema: schema,
+  prepareInputs: prepareInputs,
   loadData: loadData,
   Renderer: Renderer,
   Component: Component
 });
 
-// Look up plot classes by the stable type each class declares for saved boards.
+// Resolve saved plot types and generated children through the same definitions.
 
 const plotDefinitions = Object.freeze([
-  Group, TriMesh3D, GLTFViewer, LineSeries, LineSeriesGL, Sliders, MetaDataBarChart,
+  Group$1, TriMesh3D, GLTFViewer, LineSeries, LineSeriesGL, Sliders, MetaDataBarChart,
   MetaDataRankCorrBarChart, MetaDataScatter, MetaDataHistogram, ExtractTilesViewer,
 ]);
 
+const byType = new Map(plotDefinitions.map(definition => [definition.type, definition]));
+
 function getPlotDefinition(type) {
-  return plotDefinitions.find(definition => definition.type === type);
+  return byType.get(type);
 }
 
 function getComponentFromType(type) {
   return getPlotDefinition(type)?.Component;
 }
 
-// Validate a complete plot declaration before a host binds data or draws it.
-
-function validatePlot(definition, inputs) {
-  checkJson(inputs, "plot");
-  const schema = {
-    type: "object",
-    required: ["data"],
-    additionalProperties: false,
-    properties: definition.schema,
-  };
-  checkSchema(inputs, schema, definition.type);
-
-  definition.prepareInputs?.(inputs);
-  return inputs;
-}
-
-// Describe the metadata plots available from the filter menu.
-
-const filterPlotDefinitions = {
-  Histogram: {
-    componentType: type$2,
-    dataNeeded: [{ name: "property", type: "continuous" }],
-    getTitle: ({ property }) => property,
-  },
-  "Bar chart": {
-    componentType: type$5,
-    dataNeeded: [{ name: "property", type: "categorical" }],
-    getTitle: ({ property }) => property,
-  },
-  "Scatter plot": {
-    componentType: type$3,
-    dataNeeded: [
-      { name: "xProperty", type: "continuous" },
-      { name: "yProperty", type: "continuous" },
-      { name: "cProperty", type: "categorical" },
-    ],
-    getTitle: ({ yProperty }) => yProperty,
-  },
-  "Rank correlation": {
-    componentType: type$4,
-    dataNeeded: [
-      { name: "outputProperty", type: "continuous" },
-      { name: "inputProperties", type: "continuous", array: true },
-    ],
-    getTitle: ({ outputProperty }) => `Correlation for ${outputProperty}`,
-  },
-};
-
-Object.entries(filterPlotDefinitions).map(([name, definition]) => ({
-  name,
-  dataNeeded: definition.dataNeeded,
-}));
-
-// Create a box from the plot and fields chosen in the filter menu.
-
-function getFilterPlotDefinition(plotType) {
-  return Object.hasOwn(filterPlotDefinitions, plotType) ? filterPlotDefinitions[plotType] : null;
-}
-
-function getFilterPlotTypes() {
-  return Object.keys(filterPlotDefinitions);
-}
-
-function createFilterPlotBox({ BoxClass, resources, plotType, filterId, dataProperties }) {
-  const menu = getFilterPlotDefinition(plotType);
-  if (!menu) {
-    return null;
-  }
-
-  const definition = getPlotDefinition(menu.componentType);
-  const inputs = {
-    data: { filterId, ...dataProperties },
-    layout: { title: menu.getTitle(dataProperties), icons: ["remove"] },
-  };
-  validatePlot(definition, inputs);
-  const prepared = definition.prepareInputs?.(inputs, resources) ?? inputs;
-  const component = new definition.Component({
-    ...prepared,
-    spec: { type: definition.type, ...inputs },
-    layout: structuredClone(prepared.layout),
-  });
-  return new BoxClass({
-    x: 0,
-    y: 0,
-    width: 250,
-    height: 200,
-    component,
-  });
-}
-
-// Connect an event in shared state to the method that handles its payload.
-
-function createCommand(owner, handler, initialState = {}) {
-  const command = new Observable({ flag: false, state: initialState });
-  command.subscribe(handler.bind(owner));
-  return command;
-}
-
-// Route plot commands to the components owned by this box.
-
-class Box extends Box$1 {
-  static fromSpec({ position, plots }, component) {
-    const box = new Box({
-      width: 300,
-      height: 250,
-      ...position,
-      autoLayout: component.autoLayout,
-      component,
-    });
-    box.specPosition = position;
-    box.hasDeclaredChildren = plots !== undefined;
-    return box;
-  }
-
-  constructor(options) {
-    options ||= {};
-    options.boxesSharedStateKeys = ["boxId", "itemId"];
-    super(options);
-    this._defaultComponentMargin = options.componentMargin == null;
-
-    const fetchByItemIds = createCommand(this, this.fetchDataByItemIds);
-    const fetchByFilter = createCommand(this, this.fetchDataByFilter);
-    const addFilterPlot = createCommand(this, this.addFilterPlot);
-    const removePlot = createCommand(this, this.removePlot);
-
-    // board-box replaces the array on every mutation. Read it from the owner
-    // so a plot holding onto state always sees the latest child descriptors.
-    const owner = this;
-    this.sharedState = {
-      ...this.sharedState,
-      state: {
-        get boxes() {
-          return owner.sharedState.boxes;
-        },
-      },
-      services: { canSelectFilter: filter => this.canSelectFilter(filter) },
-      events: {
-        boxes: { update: this.sharedState.requestUpdateBoxes },
-        data: { fetchByItemIds, fetchByFilter },
-        plots: { addFilterPlot, removePlot },
-      },
-    };
-
-    if (this.component) {
-      this.locationForChildBoxes ??= "component-plot-area";
-    }
-  }
-
-  get embedded() {
-    return this.sharedStateByAncestorId?.[this.boardId]?.state?.embedded;
-  }
-
-  // A box discarded before make() has no DOM to release. Its provisional
-  // ID may belong to an unrelated element in the host document.
-  get ownerDocument() {
-    return this._mounted ? super.ownerDocument : undefined;
-  }
-
-  setSize() {
-    // Embedded boards size their own rows, including on a width change.
-    if (this.embedded && this.parentBoxId === this.boardId) {
-      return;
-    }
-    super.setSize();
-  }
-
-  make() {
-    this._mounted = true;
-    // Frame the plot or group as a unit. Keep the board-box 10px inset
-    // inside the frame without adding a second gutter to nested plots.
-    const framed = this.parentBoxId === this.boardId && this.component != null;
-    if (this.embedded) {
-      this.fixed = true;
-      if (!framed && this._defaultComponentMargin) {
-        this.componentMargin = { top: 0, right: 0, bottom: 0, left: 0 };
-      }
-    }
-    super.make();
-    const box = select$1(this.ownerDocument.getElementById(this.id));
-    if (framed) {
-      box.classed("dbslice-plot-box", true).classed("dbslice-editable", !this.fixed);
-    }
-    // Only a click on the board background should open the plot group selector.
-    box.on("click", (event) => {
-      event.stopPropagation();
-    });
-  }
-
-  fetchDataByItemIds({ itemIds }) {
-    this.selectItems({ itemIds });
-  }
-
-  // Check every target of a group edit before changing the first binding.
-  canSelectFilter(filter) {
-    if (this.component?.itemSelection || this.component?.filter) {
-      return this.component.canBindFilter(filter);
-    }
-    return this.boxes.every(child => child.canSelectFilter(filter));
-  }
-
-  fetchDataByFilter({ filterId }) {
-    const filters = this.sharedStateByAncestorId?.context?.state?.filters ?? [];
-    const filter = filters.find((entry) => entry.id === filterId);
-    if (filter) {
-      if (!this.canSelectFilter(filter)) {
-        throw new TypeError(`Cannot bind all plots to filter "${filterId}".`);
-      }
-      this.selectItems({ filter });
-    }
-  }
-
-  selectItems(selection) {
-    if (this.component?.itemSelection) {
-      this.component.itemSelection.select(selection);
-
-      // A controlled group can retain viewers across filter changes. Update
-      // the highlight source on its generated children after membership settles.
-      if (selection.filter && this.component.ctrl) {
-        for (const child of this.boxes) {
-          if (child.persist === false) {
-            const filterId = this.component.itemSelection.highlightFilterId;
-            child.component.bindHighlight({ filterId });
-          }
-        }
-      }
-      return;
-    }
-
-    if (selection.filter && this.component?.filter) {
-      this.component.bindFilter({ filterId: selection.filter.id });
-      return;
-    }
-
-    // Static groups pass the selection to the plots placed inside them.
-    for (const child of this.boxes) {
-      child.selectItems(selection);
-    }
-  }
-
-  addFilterPlot(data) {
-    const box = createFilterPlotBox({
-      BoxClass: this.constructor,
-      resources: this.sharedStateByAncestorId?.context?.services,
-      plotType: data.plotType,
-      filterId: data.filterId,
-      dataProperties: data.dataProperties,
-    });
-    if (!box) {
-      return;
-    }
-
-    this.updateBoxes({ boxesToAdd: [box], boxesToRemove: [] });
-  }
-
-  removePlot(data) {
-    const idToRemove = data.id;
-    this.updateBoxes({ boxesToAdd: [], boxesToRemove: [idToRemove] });
-  }
-
-  customOnUpdateEnd() {
-    const board = this.sharedStateByAncestorId?.[this.boardId];
-    const render = board?.events?.webgl?.render;
-    if (render) {
-      render.state = true;
-    }
-  }
-}
-
 // Instantiate a temporary child. Its owner retains the template for reopening.
 
 function createItemBox(type, inputs, position) {
   const Component = getComponentFromType(type);
+  if (!Component) {
+    throw new TypeError(`Unknown controller plot type "${type}".`);
+  }
   return new Box({
     x: 0,
     y: 0,
@@ -75758,178 +75824,6 @@ function createItemBox(type, inputs, position) {
     component: new Component(inputs),
     persist: false,
   });
-}
-
-// Coordinate the child plots and shared camera inside a scrollable box.
-
-const type = "PlotGroup";
-const container = true;
-
-const schema = {
-  data: {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      filterId: nonblank,
-      itemIds: { type: "array", items: itemId, uniqueItems: true },
-    },
-  },
-  layout: {
-    type: "object",
-    additionalProperties: false,
-    properties: { ...commonLayout, margin, filterId: nonblank },
-  },
-  state: emptyState,
-};
-
-function prepareInputs(inputs, resources) {
-  const { data = {}, plots = [], ctrl } = inputs;
-  const follows = data.filterId !== undefined;
-  const pinned = data.itemIds !== undefined;
-  if (ctrl && follows === pinned) {
-    throw new TypeError("A controller needs one of data.filterId or data.itemIds on the group.");
-  }
-  if (!ctrl && (follows || pinned)) {
-    throw new TypeError("A group needs a ctrl template to select cases.");
-  }
-  const placed = plots.filter(child => child.position?.x !== undefined);
-  if (placed.length && (placed.length !== plots.length || ctrl)) {
-    throw new TypeError("Cannot mix fixed positions with automatically arranged children.");
-  }
-  return resources ? { ...inputs, autoLayout: !placed.length } : inputs;
-}
-
-// A controller supplies the membership source and a deferred request for each new child.
-function prepareController(ctrl, data, assets) {
-  if (ctrl.fetchData) {
-    // Direct JavaScript and older board descriptions carry membership in fetchData.
-    const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } =
-      ctrl.fetchData;
-    return {
-      source: ctrl.fetchData,
-      position: ctrl.layout,
-      request: id => ({ ...request, url: urlTemplate.replace("${itemId}", () => id) }),
-    };
-  }
-  const { filterId, itemIds } = data;
-  return {
-    source: {
-      filterId,
-      itemIds,
-      getItemIdsFromFilter: filterId != null,
-      autoFetchOnFilterChange: true,
-    },
-    position: ctrl.position,
-    request(id) {
-      const url = ctrl.data.url.replaceAll("${itemId}", () => encodeURIComponent(id));
-      return { resolve: signal => assets.resolve({ type: ctrl.type, data: { url } }, signal) };
-    },
-  };
-}
-
-class PlotGroup extends Plot {
-  static componentType = type;
-
-  constructor(options = {}) {
-    super(options);
-    this.ctrl = options.ctrl || null;
-    this.autoLayout = options.autoLayout;
-    if (this.ctrl) {
-      this.controller = prepareController(this.ctrl, this.data, options.sessionAssets);
-    }
-  }
-
-  toSpec() {
-    const spec = super.toSpec();
-    if (!this.itemSelection?.selectionChanged) {
-      return spec;
-    }
-    const { highlightFilterId, itemIds } = this.itemSelection;
-    spec.data = this.filter ? { filterId: this.filter.id } : { itemIds: itemIds.slice() };
-    // Pinning cases stops membership updates but keeps their highlight source.
-    if (highlightFilterId != null &&
-      (spec.layout?.filterId !== undefined || highlightFilterId !== spec.data.filterId)) {
-      spec.layout = { ...spec.layout, filterId: highlightFilterId };
-    }
-    if (spec.ctrl.layout?.filterId && highlightFilterId !== undefined) {
-      spec.ctrl.layout.filterId = highlightFilterId;
-    }
-    return spec;
-  }
-
-  createPlotArea() {
-    this.addPlotAreaDiv();
-    const plotArea = this.plotAreaSel;
-    plotArea
-      .style("will-change", "transform")
-      .style("overflow", "hidden")
-      .style("overflow-y", "auto");
-    this.scrollArea = plotArea.on("scroll.plotGroup", () => {
-      this.boardServices.scheduler?.markDirty();
-    });
-  }
-
-  initBindings() {
-    super.initBindings();
-    this.boxState.sharedCamera ??= { position: null, quaternion: null, zoom: null };
-
-    if (this.controller) {
-      this.itemSelection = new ItemSelection(this, this.controller.source, () => {
-        this.requestUpdate();
-      });
-    }
-  }
-
-  updateContent() {
-    if (this.itemSelection) {
-      this.refreshItemIds({ itemIds: this.itemSelection.itemIds });
-    }
-  }
-
-  refreshItemIds(data) {
-    if (data.brushing || this.removed) {
-      return;
-    }
-
-    const itemIdsToAdd = new Set(data.itemIds);
-    const boxesToRemove = [];
-    for (const box of this.boxState.boxes) {
-      // A hand-placed sibling belongs to the board even when the selection is empty.
-      if (box.persist !== false) {
-        continue;
-      }
-
-      // Keep one viewer per selected item. Unmatched IDs stay in selection order.
-      const keepViewer = itemIdsToAdd.delete(box.itemId);
-      if (!keepViewer) {
-        boxesToRemove.push(box.boxId);
-      }
-    }
-
-    if (itemIdsToAdd.size === 0 && boxesToRemove.length === 0) {
-      return;
-    }
-
-    const highlightFilterId = this.itemSelection?.highlightFilterId;
-    const boxesToAdd = Array.from(itemIdsToAdd, (itemId) => {
-      const layout = { ...this.ctrl.layout };
-      if (highlightFilterId != null) {
-        layout.filterId = highlightFilterId;
-      }
-      if (layout.title) {
-        layout.title = layout.title.replaceAll("${itemId}", () => itemId);
-      }
-      const fetchData = this.controller.request(itemId);
-      return createItemBox(this.ctrl.type, { itemId, layout, fetchData }, this.controller.position);
-    });
-    this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
-  }
-
-  remove() {
-    this.scrollArea?.on(".plotGroup", null);
-    this.scrollArea = null;
-    super.remove();
-  }
 }
 
 // Coalesce redraws and deferred work on the board's animation frame.
@@ -76092,7 +75986,75 @@ function createBoxFromJson(boxJson) {
   return box;
 }
 
+// Validate a complete plot declaration before a host binds data or draws it.
+
+function validatePlot(definition, inputs) {
+  checkJson(inputs, "plot");
+  const schema = {
+    type: "object",
+    required: ["data"],
+    additionalProperties: false,
+    properties: definition.schema,
+  };
+  checkSchema(inputs, schema, definition.type);
+
+  definition.prepareInputs?.(inputs);
+  return inputs;
+}
+
+// Describe the metadata plots available from the filter menu.
+
+const filterPlots = [
+  {
+    name: "Histogram",
+    definition: MetaDataHistogram,
+    dataNeeded: [{ name: "property", type: "continuous" }],
+    getTitle: ({ property }) => property,
+  },
+  {
+    name: "Bar chart",
+    definition: MetaDataBarChart,
+    dataNeeded: [{ name: "property", type: "categorical" }],
+    getTitle: ({ property }) => property,
+  },
+  {
+    name: "Scatter plot",
+    definition: MetaDataScatter,
+    dataNeeded: [
+      { name: "xProperty", type: "continuous" },
+      { name: "yProperty", type: "continuous" },
+      { name: "cProperty", type: "categorical" },
+    ],
+    getTitle: ({ yProperty }) => yProperty,
+  },
+  {
+    name: "Rank correlation",
+    definition: MetaDataRankCorrBarChart,
+    dataNeeded: [
+      { name: "outputProperty", type: "continuous" },
+      { name: "inputProperties", type: "continuous", array: true },
+    ],
+    getTitle: ({ outputProperty }) => `Correlation for ${outputProperty}`,
+  },
+];
+
+function createFilterPlot({ definition, getTitle }, filterId, properties, resources) {
+  const inputs = {
+    data: { filterId, ...properties },
+    layout: { title: getTitle(properties), icons: ["remove"] },
+  };
+  validatePlot(definition, inputs);
+  const prepared = definition.prepareInputs?.(inputs, resources) ?? inputs;
+  return new definition.Component({
+    ...prepared,
+    spec: { type: definition.type, ...inputs },
+    layout: structuredClone(prepared.layout),
+  });
+}
+
 // Build the selection forms in the board's modal.
+
+const PlotGroup = getComponentFromType("PlotGroup");
 
 function appendCancelLink(modalContent, onCancel) {
   modalContent
@@ -76347,27 +76309,27 @@ class PlotInteractionController {
       .append("div")
       .attr("class", "button-container")
       .selectAll(".button")
-      .data(getFilterPlotTypes())
+      .data(filterPlots)
       .enter()
       .append("button")
       .attr("class", "button")
-      .text((plotType) => plotType)
-      .on("click", (event, plotType) => {
+      .text(entry => entry.name)
+      .on("click", (event, entry) => {
         event.stopPropagation();
-        this.openFilterPlotConfiguration(plot, plotType);
+        this.openFilterPlotConfiguration(plot, entry);
       });
 
     modal.style("display", "block");
   }
 
-  openFilterPlotConfiguration(plot, plotType) {
+  openFilterPlotConfiguration(plot, entry) {
     const { modal, modalContent } = this.board.ensureModal();
     if (!modal || !modalContent) {
       return;
     }
 
-    const requestAddFilterPlot = plot.boxEvents?.plots?.addFilterPlot;
-    if (!requestAddFilterPlot) {
+    const updateBoxes = plot.boxEvents?.boxes?.update;
+    if (!updateBoxes) {
       return;
     }
 
@@ -76384,19 +76346,14 @@ class PlotInteractionController {
       return;
     }
 
-    const definition = getFilterPlotDefinition(plotType);
-    if (!definition) {
-      return;
-    }
-
     // Sort copies for display. The filter uses its original property order to index dimensions.
     const propertyOptions = {
       continuous: [...(filter.continuousProperties || [])].sort(),
       categorical: [...(filter.categoricalProperties || [])].sort(),
     };
 
-    const singleFields = definition.dataNeeded.filter((field) => !field.array);
-    const multipleFields = definition.dataNeeded.filter((field) => field.array);
+    const singleFields = entry.dataNeeded.filter(field => !field.array);
+    const multipleFields = entry.dataNeeded.filter(field => field.array);
 
     modalContent.on("click", (event) => event.stopPropagation());
     modalContent.append("hr");
@@ -76455,7 +76412,9 @@ class PlotInteractionController {
         });
 
         try {
-          requestAddFilterPlot.state = { plotType, filterId, dataProperties };
+          const component = createFilterPlot(entry, filterId, dataProperties, plot.contextServices);
+          const box = new Box({ width: 250, height: 200, component });
+          updateBoxes.state = { boxesToAdd: [box], boxesToRemove: [] };
         } catch (error) {
           form.selectAll('[role="alert"]').data([error.message]).join("p")
             .attr("role", "alert")
@@ -76586,7 +76545,7 @@ class Board extends Board$1 {
     this.sharedState = {
       ...this.sharedState,
       state: { trafficLight: "green", embedded: this.embedded },
-      services: { scheduler, plotInteractions },
+      services: { scheduler, plotInteractions, createItemBox },
       events: {
         boxes: { update: this.sharedState.requestUpdateBoxes },
         webgl: { render },
@@ -76913,6 +76872,34 @@ class Board extends Board$1 {
   }
 }
 
+// Keep host access and cancellation together for the lifetime of a board.
+// A generated viewer can cancel its own read without affecting its siblings.
+
+class BoardAssets {
+  constructor({ readAsset, signal } = {}) {
+    this.controller = new AbortController();
+    this.signal = signal
+      ? AbortSignal.any([signal, this.controller.signal])
+      : this.controller.signal;
+    if (typeof readAsset === "function") {
+      this.read = async (url, requestSignal) => {
+        const lifetime = requestSignal && requestSignal !== this.signal
+          ? AbortSignal.any([requestSignal, this.signal])
+          : this.signal;
+        lifetime.throwIfAborted();
+        const bytes = await readAsset(url, lifetime);
+        // A host may finish a read after the board or viewer has gone away.
+        lifetime.throwIfAborted();
+        return bytes;
+      };
+    }
+  }
+
+  dispose() {
+    this.controller.abort();
+  }
+}
+
 // Assemble a checked plot and its persistent children before publishing the board.
 
 async function createSessionBox(plot, resources, assets, collectSelection) {
@@ -76926,63 +76913,27 @@ async function createSessionBox(plot, resources, assets, collectSelection) {
     collectSelection(prepared.filter, selection);
   }
 
-  if (inputs.ctrl && typeof assets.readAsset !== "function") {
-    throw new TypeError("A controller template requires a host readAsset function.");
+  // Resolve the child loader once. The group supplies the per-item request
+  // later, when it knows which cases are visible.
+  const template = inputs.ctrl && getPlotDefinition(inputs.ctrl.type);
+  if ((definition.loadData || template) && !assets.read) {
+    throw new TypeError(`A host readAsset function is required for ${template?.type ?? type}.`);
   }
   const data = definition.loadData
-    ? await assets.resolve({ type, data: prepared.data })
+    ? await definition.loadData(prepared.data, assets.read, assets.signal)
     : prepared.data;
   const component = new definition.Component({
     ...prepared,
     data,
     layout: structuredClone(prepared.layout),
     spec: { type, ...declaration },
-    sessionAssets: inputs.ctrl ? assets : undefined,
+    loadItem: template && ((data, signal) => template.loadData(data, assets.read, signal)),
   });
   const box = Box.fromSpec({ position, plots }, component);
   for (const child of plots ?? []) {
     box.addBox(await createSessionBox(child, resources, assets, collectSelection));
   }
   return box;
-}
-
-// Resolve asset references through the board host's authorised reader.
-
-class SessionAssets {
-  constructor({ readAsset, signal } = {}) {
-    this.readAsset = readAsset;
-    this.controller = new AbortController();
-    this.signal = signal
-      ? AbortSignal.any([signal, this.controller.signal])
-      : this.controller.signal;
-  }
-
-  async read(url, requestSignal) {
-    const signal = requestSignal
-      ? AbortSignal.any([requestSignal, this.signal])
-      : this.signal;
-    signal.throwIfAborted();
-    const bytes = await this.readAsset(url, signal);
-    // The host may finish a read after the viewer has been removed.
-    signal.throwIfAborted();
-    return bytes;
-  }
-
-  async resolve({ type, data }, requestSignal) {
-    this.signal.throwIfAborted();
-    if (typeof this.readAsset !== "function") {
-      throw new TypeError(`A host readAsset function is required for ${type}.`);
-    }
-    const definition = getPlotDefinition(type);
-    if (!definition?.loadData) {
-      throw new TypeError(`Unsupported asset type "${type}".`);
-    }
-    return definition.loadData(data, this.read.bind(this), requestSignal);
-  }
-
-  dispose() {
-    this.controller.abort();
-  }
 }
 
 // Build ordinary, unmounted boards. Only Context can publish them.
@@ -77034,7 +76985,7 @@ async function prepareSession(session, lookups, options) {
   let assets;
   try {
     for (const spec of session.boards) {
-      assets = new SessionAssets(options);
+      assets = new BoardAssets(options);
       const boxes = [];
       for (const plot of spec.plots) {
         boxes.push(await createSessionBox(plot, resources, assets, collectSelection));
@@ -77890,4 +77841,4 @@ async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = 
   });
 }
 
-export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$1 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$4 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, Renderer$2 as ScatterRenderer, TriMesh3D, WebGLManager, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validatePlot };
+export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$1 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$4 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup$1 as PlotGroup, Renderer$2 as ScatterRenderer, TriMesh3D, WebGLManager, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validatePlot };

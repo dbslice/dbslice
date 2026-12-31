@@ -5,8 +5,8 @@
 
 import { Board } from "../Board.js";
 import { Dataset } from "../model/Dataset.js";
+import { BoardAssets } from "../services/BoardAssets.js";
 import { createSessionBox } from "./createSessionBox.js";
-import { SessionAssets } from "./sessionAssets.js";
 
 export async function prepareSession(session, lookups, options) {
   const datasets = new Map();
@@ -55,7 +55,7 @@ export async function prepareSession(session, lookups, options) {
   let assets;
   try {
     for (const spec of session.boards) {
-      assets = new SessionAssets(options);
+      assets = new BoardAssets(options);
       const boxes = [];
       for (const plot of spec.plots) {
         boxes.push(await createSessionBox(plot, resources, assets, collectSelection));

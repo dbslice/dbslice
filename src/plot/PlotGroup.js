@@ -4,7 +4,6 @@
 
 import { ItemSelection } from "./ItemSelection.js";
 import { Plot } from "./Plot.js";
-import { createItemBox } from "../core/composition/createItemBox.js";
 import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
 
 export const type = "PlotGroup";
@@ -45,7 +44,7 @@ export function prepareInputs(inputs, resources) {
 }
 
 // A controller supplies the membership source and a deferred request for each new child.
-function prepareController(ctrl, data, assets) {
+function prepareController(ctrl, data, loadItem) {
   if (ctrl.fetchData) {
     // Direct JavaScript and older board descriptions carry membership in fetchData.
     const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } =
@@ -67,7 +66,7 @@ function prepareController(ctrl, data, assets) {
     position: ctrl.position,
     request(id) {
       const url = ctrl.data.url.replaceAll("${itemId}", () => encodeURIComponent(id));
-      return { resolve: signal => assets.resolve({ type: ctrl.type, data: { url } }, signal) };
+      return { resolve: signal => loadItem({ url }, signal) };
     },
   };
 }
@@ -80,7 +79,7 @@ class PlotGroup extends Plot {
     this.ctrl = options.ctrl || null;
     this.autoLayout = options.autoLayout;
     if (this.ctrl) {
-      this.controller = prepareController(this.ctrl, this.data, options.sessionAssets);
+      this.controller = prepareController(this.ctrl, this.data, options.loadItem);
     }
   }
 
@@ -165,7 +164,9 @@ class PlotGroup extends Plot {
         layout.title = layout.title.replaceAll("${itemId}", () => itemId);
       }
       const fetchData = this.controller.request(itemId);
-      return createItemBox(this.ctrl.type, { itemId, layout, fetchData }, this.controller.position);
+      return this.boardServices.createItemBox(
+        this.ctrl.type, { itemId, layout, fetchData }, this.controller.position
+      );
     });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
   }

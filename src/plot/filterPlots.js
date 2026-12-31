@@ -1,26 +1,30 @@
 // Describe the metadata plots available from the filter menu.
 //
-// filterPlotDefinitions pairs each class's saved type with the inputs and title used
-// by the menu. filterPlots retains the original list of names and required fields.
+// Each entry pairs a definition with the fields and title used by the form.
+// Only the definition's stable type appears in the saved plot.
 
 import * as MetaDataBarChart from "./MetaDataBarChart.js";
 import * as MetaDataRankCorrBarChart from "./MetaDataRankCorrBarChart.js";
 import * as MetaDataScatter from "./MetaDataScatter.js";
 import * as MetaDataHistogram from "./MetaDataHistogram.js";
+import { validatePlot } from "./validatePlot.js";
 
-export const filterPlotDefinitions = {
-  Histogram: {
-    componentType: MetaDataHistogram.type,
+export const filterPlots = [
+  {
+    name: "Histogram",
+    definition: MetaDataHistogram,
     dataNeeded: [{ name: "property", type: "continuous" }],
     getTitle: ({ property }) => property,
   },
-  "Bar chart": {
-    componentType: MetaDataBarChart.type,
+  {
+    name: "Bar chart",
+    definition: MetaDataBarChart,
     dataNeeded: [{ name: "property", type: "categorical" }],
     getTitle: ({ property }) => property,
   },
-  "Scatter plot": {
-    componentType: MetaDataScatter.type,
+  {
+    name: "Scatter plot",
+    definition: MetaDataScatter,
     dataNeeded: [
       { name: "xProperty", type: "continuous" },
       { name: "yProperty", type: "continuous" },
@@ -28,17 +32,27 @@ export const filterPlotDefinitions = {
     ],
     getTitle: ({ yProperty }) => yProperty,
   },
-  "Rank correlation": {
-    componentType: MetaDataRankCorrBarChart.type,
+  {
+    name: "Rank correlation",
+    definition: MetaDataRankCorrBarChart,
     dataNeeded: [
       { name: "outputProperty", type: "continuous" },
       { name: "inputProperties", type: "continuous", array: true },
     ],
     getTitle: ({ outputProperty }) => `Correlation for ${outputProperty}`,
   },
-};
+];
 
-export const filterPlots = Object.entries(filterPlotDefinitions).map(([name, definition]) => ({
-  name,
-  dataNeeded: definition.dataNeeded,
-}));
+export function createFilterPlot({ definition, getTitle }, filterId, properties, resources) {
+  const inputs = {
+    data: { filterId, ...properties },
+    layout: { title: getTitle(properties), icons: ["remove"] },
+  };
+  validatePlot(definition, inputs);
+  const prepared = definition.prepareInputs?.(inputs, resources) ?? inputs;
+  return new definition.Component({
+    ...prepared,
+    spec: { type: definition.type, ...inputs },
+    layout: structuredClone(prepared.layout),
+  });
+}

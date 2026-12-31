@@ -17,18 +17,21 @@ export async function createSessionBox(plot, resources, assets, collectSelection
     collectSelection(prepared.filter, selection);
   }
 
-  if (inputs.ctrl && typeof assets.readAsset !== "function") {
-    throw new TypeError("A controller template requires a host readAsset function.");
+  // Resolve the child loader once. The group supplies the per-item request
+  // later, when it knows which cases are visible.
+  const template = inputs.ctrl && getPlotDefinition(inputs.ctrl.type);
+  if ((definition.loadData || template) && !assets.read) {
+    throw new TypeError(`A host readAsset function is required for ${template?.type ?? type}.`);
   }
   const data = definition.loadData
-    ? await assets.resolve({ type, data: prepared.data })
+    ? await definition.loadData(prepared.data, assets.read, assets.signal)
     : prepared.data;
   const component = new definition.Component({
     ...prepared,
     data,
     layout: structuredClone(prepared.layout),
     spec: { type, ...declaration },
-    sessionAssets: inputs.ctrl ? assets : undefined,
+    loadItem: template && ((data, signal) => template.loadData(data, assets.read, signal)),
   });
   const box = Box.fromSpec({ position, plots }, component);
   for (const child of plots ?? []) {
