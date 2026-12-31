@@ -1,7 +1,7 @@
 // Display one glTF model on a standalone or shared WebGL canvas.
 //
-// Renderer owns a parsed model in a supplied scene. Component loads board URLs
-// and keeps the previous model visible until its replacement is ready.
+// Renderer owns a parsed model in a supplied scene. Component accepts a URL
+// or validated GLB bytes and keeps the previous model until its replacement is ready.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -54,6 +54,15 @@ export function validate({ layout }) {
   if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
     throw new TypeError("The camera direction and up vector must not be parallel.");
   }
+}
+
+/** Parse a validated, self-contained GLB without permitting secondary requests. */
+export function parseGLB(buffer) {
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(() => {
+    throw new Error("External resources are unavailable in a session GLB.");
+  });
+  return new GLTFLoader(manager).parseAsync(buffer, "");
 }
 
 export class Renderer {
@@ -207,13 +216,17 @@ export class Component extends WebGLPlotBase {
 
     this.loader = new GLTFLoader();
     this.modelRenderer = null;
-    this._lastUrl = null;
+    this._lastSource = null;
     this._pendingModel = null;
     this._fitOnResize = false;
   }
 
   get modelRoot() {
     return this.modelRenderer?.modelRoot ?? null;
+  }
+
+  get modelSource() {
+    return this.data?.glb ?? this.data?.url;
   }
 
   getCameraSpec() {
@@ -226,13 +239,6 @@ export class Component extends WebGLPlotBase {
     };
   }
 
-  configureControls(controls) {
-    if (this.boardState?.embedded) {
-      // A reset should stop any residual movement from a drag.
-      controls.enableDamping = false;
-    }
-  }
-
   onControlsChange() {
     // Keep a user-selected or synchronised view when a pane changes width.
     this._fitOnResize = false;
@@ -242,16 +248,21 @@ export class Component extends WebGLPlotBase {
     const aspect = this.camera?.aspect;
     super.resizeCamera();
     if (this._fitOnResize && aspect !== this.camera?.aspect) {
-      this.resetView();
+      this.fitCamera();
     }
+  }
+
+  fitCamera() {
+    frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
+    // Framing can fire a controls change. Resume fitting after that event.
+    this._fitOnResize = true;
   }
 
   resetView() {
     if (!this.modelRoot) {
       return;
     }
-    frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
-    this._fitOnResize = this.boardState?.embedded === true;
+    this.fitCamera();
     this.requestRender();
   }
 
@@ -260,34 +271,37 @@ export class Component extends WebGLPlotBase {
       return;
     }
 
-    const url = this.data?.url;
+    const source = this.modelSource;
     // Invalidate any other load even when returning to the model already on screen.
-    if (this._pendingModel?.url !== url) {
+    if (this._pendingModel?.source !== source) {
       this._pendingModel = null;
     }
-    if (!url) {
+    if (!source) {
       this.modelRenderer?.update({ gltf: null });
-      this._lastUrl = null;
+      this._lastSource = null;
       return;
     }
 
-    if (url !== this._lastUrl) {
+    if (source !== this._lastSource) {
       if (this._pendingModel) {
         return this._pendingModel.ready;
       }
 
-      const request = { url };
+      const request = { source };
       this._pendingModel = request;
-      request.ready = this.loadModel(url, request);
+      request.ready = this.loadModel(request);
       await request.ready;
     }
   }
 
-  async loadModel(url, request) {
+  async loadModel(request) {
     // A URL can be selected again while an older request for it is still in flight.
-    const isCurrent = () => this._pendingModel === request && this.data?.url === url;
+    const { source } = request;
+    const isCurrent = () => this._pendingModel === request && this.modelSource === source;
     try {
-      const gltf = await this.loader.loadAsync(url);
+      const gltf = source instanceof ArrayBuffer
+        ? await parseGLB(source)
+        : await this.loader.loadAsync(source);
       if (!isCurrent()) {
         disposeGLTF(gltf);
         return;
@@ -296,9 +310,9 @@ export class Component extends WebGLPlotBase {
       this.modelRenderer ??= new Renderer({ scene: this.scene });
       this.modelRenderer.update({ gltf });
       if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
-        this.resetView();
+        this.fitCamera();
       }
-      this._lastUrl = url;
+      this._lastSource = source;
     } catch (error) {
       if (isCurrent()) {
         throw error;
@@ -314,7 +328,7 @@ export class Component extends WebGLPlotBase {
     this._pendingModel = null;
     this.modelRenderer?.destroy();
     this.modelRenderer = null;
-    this._lastUrl = null;
+    this._lastSource = null;
     super.remove();
   }
 }

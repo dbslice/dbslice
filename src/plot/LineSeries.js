@@ -41,7 +41,7 @@ export function validate({ data, layout }) {
   if (layout.xAxisMean && layout.yAxisMean) {
     throw new TypeError("Choose either layout.xAxisMean or layout.yAxisMean.");
   }
-  if (layout.xAxisMean || layout.yAxisMean) {
+  if (data.series && (layout.xAxisMean || layout.yAxisMean)) {
     // The mean and deviation compare samples at the same index within a group.
     const counts = new Map();
     for (const [i, profile] of data.series.entries()) {

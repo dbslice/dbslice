@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { Renderer as GLTFRenderer, disposeGLTF } from "./GLTFViewer.js";
+import { Renderer as GLTFRenderer, disposeGLTF, parseGLB } from "./GLTFViewer.js";
 import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
@@ -193,10 +193,6 @@ export class Component extends WebGLPlotBase {
   initBindings() {
     super.initBindings();
     this.initCameraDimensionBindings();
-  }
-
-  configureControls(controls) {
-    controls.enableDamping = false;
   }
 
   onControlsChange() {
@@ -569,6 +565,7 @@ class TileManager {
     // Late results from the previous manifest must not enter the new scene or load count.
     this.version = version;
     this._resetTiles();
+    this.reads = new AbortController();
     this.manifest = manifest;
     this.documentUrl = documentUrl;
     this.tileBaseUrl = deduceTileBaseUrl(manifestUrl, manifest, documentUrl);
@@ -752,15 +749,21 @@ class TileManager {
 
   async _loadTile(tileId) {
     const meta = this.byId.get(tileId);
-    if (!meta || !meta.url) {
+    if (!meta || (!meta.url && !meta.readGLB)) {
       return;
     }
 
     const versionAtStart = this.version;
     this.inflight++;
     try {
-      const tileUrl = resolveTileUrl(meta.url, this.tileBaseUrl, this.documentUrl);
-      const gltf = await this.loader.loadAsync(tileUrl);
+      let gltf;
+      if (meta.readGLB) {
+        const bytes = await meta.readGLB(this.reads.signal);
+        gltf = await parseGLB(bytes);
+      } else {
+        const tileUrl = resolveTileUrl(meta.url, this.tileBaseUrl, this.documentUrl);
+        gltf = await this.loader.loadAsync(tileUrl);
+      }
       if (versionAtStart !== this.version) {
         disposeGLTF(gltf);
         return;
@@ -862,6 +865,7 @@ class TileManager {
   }
 
   _resetTiles() {
+    this.reads?.abort();
     this._tickLock = false;
     this._tickPending = false;
     for (const tileId of this.tiles.keys()) {

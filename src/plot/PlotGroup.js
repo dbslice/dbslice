@@ -5,13 +5,34 @@
 import { ItemSelection } from "./ItemSelection.js";
 import { Plot } from "./Plot.js";
 import { createItemBox } from "../core/composition/createItemBox.js";
+import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
+
+export const type = "PlotGroup";
+
+export const schema = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      filterId: nonblank,
+      itemIds: { type: "array", items: itemId, uniqueItems: true },
+    },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: { ...commonLayout, margin, filterId: nonblank },
+  },
+  state: emptyState,
+};
 
 class PlotGroup extends Plot {
-  static componentType = "PlotGroup";
+  static componentType = type;
 
   constructor(options = {}) {
     super(options);
     this.ctrl = options.ctrl || null;
+    this.sessionAssets = options.sessionAssets;
   }
 
   createPlotArea() {
@@ -28,9 +49,20 @@ class PlotGroup extends Plot {
 
   initBindings() {
     super.initBindings();
-    this.boxState.sharedCamera ??= { position: null, rotation: null, zoom: null };
+    this.boxState.sharedCamera ??= { position: null, quaternion: null, zoom: null };
 
-    const source = this.ctrl?.fetchData;
+    let source = this.ctrl?.fetchData;
+    if (this.ctrl && this.sessionAssets) {
+      // A session declares membership once on the parent. The child only
+      // describes how to display each selected case.
+      const { filterId, itemIds } = this.data;
+      source = {
+        filterId,
+        itemIds,
+        getItemIdsFromFilter: filterId != null,
+        autoFetchOnFilterChange: true,
+      };
+    }
     if (source) {
       this.itemSelection = new ItemSelection(this, source, () => {
         this.requestUpdate();
@@ -70,7 +102,7 @@ class PlotGroup extends Plot {
 
     const highlightFilterId = this.itemSelection?.highlightFilterId;
     const boxesToAdd = Array.from(itemIdsToAdd, (itemId) => {
-      return createItemBox(this.ctrl, itemId, highlightFilterId);
+      return createItemBox(this.ctrl, itemId, highlightFilterId, this.sessionAssets);
     });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
   }
@@ -82,4 +114,4 @@ class PlotGroup extends Plot {
   }
 }
 
-export { PlotGroup };
+export { PlotGroup, PlotGroup as Component };

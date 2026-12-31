@@ -6,6 +6,8 @@ export { Plot } from './plot/Plot.js';
 export { PlotGroup } from './plot/PlotGroup.js';
 export { Box } from './core/Box.js';
 export { Context } from './core/Context.js';
+export { readSessionSpec } from './core/composition/sessionSpec.js';
+export { sessionSchema } from './core/composition/sessionSchema.js';
 export { WebGLManager } from './core/services/WebGLManager.js';
 export { Board } from './core/Board.js';
 export { Dataset } from './core/model/Dataset.js';

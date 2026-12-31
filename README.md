@@ -357,6 +357,136 @@ SVG to the host's rasteriser.
 
 ## Boards
 
+Load [dbslice.css](src/style/dbslice.css) for board styling. Each top-level
+plot or plot group has a light outline and a default 10px inset. Editable
+boxes darken on hover to show the area you can move or resize.
+
+### One session for a dashboard or an embedded page
+
+A session describes datasets, filters, dimensions and boards. Each board
+contains `plots`. The host chooses a layout mode and a place to mount each
+board. Try the [29-case example](test/plot-tests/session-spec/session.js)
+by serving the repository root and opening `/test/plot-tests/session-spec/`.
+Clear the histogram brush, switch layouts and select **Lower loss**.
+The scatter plot and the profiles on the second board follow the histogram.
+
+```js
+import { Context } from "dbslice";
+
+const context = new Context();
+const session = {
+  datasets: [{
+    id: "stator",
+    items: [
+      { itemId: "A", loss: 0.021, angle: 10 },
+      { itemId: "B", loss: 0.037, angle: 15 },
+      { itemId: "C", loss: 0.049, angle: 20 },
+    ],
+  }],
+  filters: [{ id: "cases", datasetId: "stator" }],
+  boards: [{
+    id: "comparison",
+    plots: [
+      {
+        type: "MetaDataHistogram",
+        data: { filterId: "cases", property: "loss" },
+        layout: { title: "Hub loss" },
+        state: { range: [0.02, 0.04] },
+      },
+      {
+        type: "MetaDataScatter",
+        data: { filterId: "cases", xProperty: "angle", yProperty: "loss" },
+      },
+    ],
+  }],
+};
+
+const [board] = await context.addSessionFromSpec(session, { embedded: true });
+board.make(document.getElementById(board.specId));
+const saved = JSON.stringify(context.toSpec());
+// When the view closes, call context.dispose().
+```
+
+Omit `embedded` for an editable dashboard. A plot can specify
+`position: { x, y, width, height }` in CSS pixels. The board places plots
+without coordinates in a grid below any positioned plots. A board's
+`position` can set its width and height. Embedded boards reflow the grid
+without changing the saved dashboard coordinates. The authored `board.specId`
+survives remounting. The mounted element takes the runtime `board.id`.
+
+Use `readSessionSpec(input)` to check JSON text or an object without reading
+files or mounting plots. The exported `sessionSchema` describes the normalised
+version 1 session. The reader also checks IDs, references and relationships
+between fields. A host can supply an array of `type: "Board"` and
+`type: "Context"` blocks. Declare shared resources on any board or in a
+Context block. The reader collects them before resolving plot references.
+Each ID must be unique within its collection.
+
+`context.addSessionFromSpec(input, options)` returns a promise for the boards
+in declaration order. Use `await context.addBoardFromSpec(boardSpec, options)`
+for a single board. When a view recycles a board, its context keeps the
+dataset and live filter, including a selection the reader has cleared.
+Opening `state.range` and `state.selectedKeys` apply to untouched constraints.
+Two filters on one dataset keep independent selections.
+
+**Data and assets**
+
+- Each row needs a unique `itemId`, either a nonblank string or a safe
+  integer. A dataset accepts `items` and optional `series`, or a `url`.
+  The reader infers property types from the first row. Supply
+  `categoricalProperties` and `continuousProperties` for explicit lists.
+  Each category column uses a single value type.
+- `LineSeries` and `LineSeriesGL` can use `data: { filterId: "cases" }`
+  to select profiles from the dataset's `series` by typed `itemId`.
+  A plot may provide its own `series`. Metadata plots can supply private
+  `data.items` in place of a filter ID.
+- For URLs, pass `{ readAsset, signal }` in the options. The host authorises
+  each path and returns the content from `readAsset(url, signal)`. A table
+  can be JSON text or a decoded array, `{ items, series }` or `{ data, header }`.
+  Return an `ArrayBuffer` for a [self-contained GLB](docs/FIGURE_FORMAT.md#gltfviewer)
+  or TM3 surface. A tile manifest lists its GLBs in `data.tiles`.
+  The loader reads selected tiles on demand. Named `datasets[].sources`
+  are preserved as a catalogue. Source lookup and transforms are pending.
+
+**Plot groups**
+
+The following plot keeps an explicit chart and adds a viewer for each
+selected case. The group can also pin cases with `data.itemIds` instead
+of following a filter. A group with fixed child positions uses `plots`
+alone. Automatic groups can combine `plots` and a `ctrl` template for
+`GLTFViewer` or `TriMesh3D`.
+
+```json
+{
+  "type": "PlotGroup",
+  "data": { "filterId": "cases" },
+  "plots": [
+    { "type": "MetaDataHistogram", "data": { "filterId": "cases", "property": "loss" } }
+  ],
+  "ctrl": {
+    "type": "GLTFViewer",
+    "position": { "width": 240, "height": 220 },
+    "data": { "url": "./items/${itemId}/model.glb" },
+    "layout": { "title": "Case ${itemId}" }
+  }
+}
+```
+
+**Saving a session**
+
+`context.toSpec()` saves all session boards, resources, current dimensions
+and filter selections. A constraint normally appears on its histogram or
+bar chart. If the last such control was removed, the filter keeps it in
+`state`, for example `[{ "property": "loss", "range": [0.02, 0.04] }]`.
+The session saves a group template once. It keeps inline data and external
+URLs, so referenced files must accompany the JSON. Transient highlights,
+camera movements and zoom stay local to the view.
+
+`board.toSpec()` and a session board's download button save one board.
+Its destination context supplies the named resources. Use the trusted
+JavaScript API below for custom components, callbacks and `fetchData`.
+The Markdown viewer and Obsidian trial still use their existing readers.
+
 ### Embedding boards in a document
 
 Use one `Context` for a report. Mount a board in each element between
@@ -387,8 +517,14 @@ defaults of `layout: { columns: 2, gap: 16, height: 320, minColumnWidth: 320 }`.
 Sizes are in CSS pixels and `columns` is a maximum. A single box fills the
 board. Narrower containers stack plots in place, preserving selection.
 The page scrolls normally. Hold Shift while scrolling to zoom a plot.
-Embedded boards hide editing controls and fix their boxes. A dashboard with
-only `fixed: true` keeps its toolbar and box controls.
+Embedded boards fix their boxes and omit the toolbar and background menu.
+A dashboard with only `fixed: true` keeps its toolbar and box controls.
+
+In either mode, set `layout.icons` on a plot to offer actions to the reader.
+The default is `[]`. Use `"remove"` to remove that plot, `"filter"` to choose
+cases or follow a named filter, and `"add"` on a plot group to add a filter
+plot. For example, `layout: { title: "Cases", icons: ["add", "filter"] }`
+gives the group two actions while its children keep their own settings.
 
 `addBoard(options)` returns a new board. Passing an existing `Board` to
 `addBoard(board)` registers it and returns its ID. Use `addBoardFromJson()`
@@ -424,14 +560,21 @@ webgl.dispose();   // The application owns this shared manager.
 ```
 
 Mount each board in the manager's window. For a pop-out, create a separate
-manager with that window. The manager redraws the visible plots on scroll
-and resize. Call `webgl.requestRender()` if the host moves a pane without a
-scroll or size change. Use `viewer.resetView()` on a `GLTFViewer.Component`
-to fit its model to the current pane.
+manager with that window. The manager redraws visible plots on scroll and
+window resize. An embedded board with WebGL plots also requests a redraw
+when an ancestor changes size, for example when an image loads above the
+board. Call `webgl.requestRender()` if the host moves a pane without a scroll
+or size change.
 
-### Saving and reopening a board
+On both dashboard and embedded boards, `GLTFViewer` refits the model when
+the plot's aspect ratio changes. Once you adjust the camera or receive a
+synchronised view, resizing preserves that view. Call `viewer.resetView()`
+to restore the opening view and resume automatic fitting.
 
-Use the download button to save `board.json` or call `board.toJson()` for the same
+### Saving and reopening a trusted box description
+
+For a board made with `addBoard()` or `addBoardFromJson()`, use the download
+button to save `board.json` or call `board.toJson()` for the same
 description in memory. A board refers to its host element, datasets and filters by ID.
 Register the corresponding datasets and filters in the destination context first.
 
@@ -536,7 +679,8 @@ Over a single axis, use the wheel to zoom or drag to pan just that axis. Resizin
 the visible data ranges. Changing the configured or automatically computed ranges
 fits the camera to the new bounds.
 
-Controls receive input on the local plot area. With `layout.cameraSync` enabled on
+Controls receive input on the local plot area. Camera damping is off, so
+rotation and panning stop when the drag ends. With `layout.cameraSync` enabled on
 both viewers in a group, a gesture updates the peer on the next render pass.
 Call `board.remove()` or `context.removeBoard(boardOrId)` to stop that board's
 scheduler, release its plots and restore the mount element. Create a new board to

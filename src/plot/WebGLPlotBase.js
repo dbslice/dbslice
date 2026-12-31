@@ -75,17 +75,6 @@ export class WebGLPlotBase extends Plot {
     this.ensureCamera();
     this.ensureControls();
 
-    if (this.boardState?.embedded) {
-      // Text and images above a model can move it without a scroll event or
-      // a change to board width. Follow the surrounding document's reflow.
-      const doc = this.ownerDocument;
-      this._layoutObserver = new doc.defaultView.ResizeObserver(() => this.requestRender());
-      const board = doc.getElementById(this.boardId);
-      for (let parent = board.parentElement; parent; parent = parent.parentElement) {
-        this._layoutObserver.observe(parent);
-      }
-    }
-
     if (this.itemId != null) {
       const filterId = this.layout.filterId ?? this.fetchData?.filterId ?? this.data?.filterId;
       this.bindHighlight({ filterId });
@@ -226,7 +215,6 @@ export class WebGLPlotBase extends Plot {
 
     const controls = new OrbitControls(this.camera, plotElement);
     this.controls = controls;
-    controls.enableDamping = true;
     controls.target.fromArray(this.getCameraSpec().lookAt);
     this.configureControls(controls);
     controls.update();
@@ -265,7 +253,7 @@ export class WebGLPlotBase extends Plot {
 
     group.sharedCamera = {
       position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
+      quaternion: this.camera.quaternion.clone(),
       up: this.camera.up.clone(),
       zoom: this.camera.zoom,
       target: this.controls.target.clone(),
@@ -283,11 +271,11 @@ export class WebGLPlotBase extends Plot {
       return;
     }
 
-    // Copy the view once per snapshot. Calling controls.update() here could apply
-    // local damping and fire another change event during the render pass.
+    // Copy the view once per snapshot without firing another controls change
+    // during the render pass.
     this._lastSharedCamera = snapshot;
     this.camera.position.copy(snapshot.position);
-    this.camera.rotation.copy(snapshot.rotation);
+    this.camera.quaternion.copy(snapshot.quaternion);
     this.camera.up.copy(snapshot.up);
     this.camera.zoom = snapshot.zoom;
     this.controls?.target.copy(snapshot.target);
@@ -324,8 +312,6 @@ export class WebGLPlotBase extends Plot {
   }
 
   remove() {
-    this._layoutObserver?.disconnect();
-    this._layoutObserver = null;
     super.remove();
     this.renderObserverId = null;
 

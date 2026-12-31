@@ -584,9 +584,6 @@ export class Component extends WebGLPlotBase {
     if (this.twoD) {
       controls.enableRotate = false;
     }
-    if (this.twoD || this.boardState?.embedded) {
-      controls.enableDamping = false;
-    }
   }
 
   resetView() {

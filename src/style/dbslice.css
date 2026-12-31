@@ -1,3 +1,35 @@
+.dbslice-plot-box {
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #ced8dc;
+}
+
+.dbslice-plot-box.dbslice-editable:hover {
+  box-shadow: inset 0 0 0 1px #869eaa;
+}
+
+.plot-title .plot-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.plot-title .plot-icon:hover {
+  background: #e9f1f8;
+}
+
+.plot-title .plot-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
 .d3-tip {
   line-height: 1;
   /*font-weight: bold; */

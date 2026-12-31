@@ -392,9 +392,10 @@ export class Component extends SvgPlotBase {
       this.colourDomain = filter.categoricalUniqueValues?.[cProperty];
       if (cProperty && !this.colourDomain) {
         // A continuous coordinate can also be a colour key.
-        const dataset = this.contextState?.datasets?.find(entry => entry.id === filter.datasetId);
-        if (dataset) {
-          this.colourDomain = [...new Set(dataset.data.map(row => row[cProperty]))];
+        const rows = filter === this.inlineFilter ? this.data.items :
+          this.contextState?.datasets?.find(entry => entry.id === filter.datasetId)?.data;
+        if (rows) {
+          this.colourDomain = [...new Set(rows.map(row => row[cProperty]))];
         }
       }
     }

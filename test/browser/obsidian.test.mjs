@@ -312,6 +312,9 @@ test("Obsidian shares cases by document and links only boards naming the same fi
   const all = await caseIds(page, "#lines .plot-series", 29);
   assert.deepEqual(await caseIds(page, "#overview .point", 29), all);
   const overview = page.locator("#overview");
+  const outlines = await overview.locator(".board-box").evaluateAll(nodes =>
+    nodes.map(node => getComputedStyle(node).boxShadow.includes("inset")));
+  assert.deepEqual(outlines, [true, true]);
   await overview.getByRole("button", { name: "Saved range" }).click();
   const lower = Array.from({ length: 16 }, (_, i) => "run_" + (190 + i));
   assert.deepEqual(await caseIds(page, "#lines .plot-series", 16), lower);

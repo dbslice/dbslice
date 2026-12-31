@@ -85,16 +85,18 @@ class Filter {
       const selections = this.categoricalFilterSelected;
       const dimensions = this.categoricalDims;
 
-      // A repeated choice toggles that category off.
-      if (selections[dimId] === undefined) {
-        selections[dimId] = [];
-      }
-      const selected = selections[dimId];
-      const index = selected.indexOf(value);
-      if (index !== -1) {
-        selected.splice(index, 1);
+      // Restoring a session replaces the whole selection in one notification.
+      // A click on a single category still toggles it.
+      if (Array.isArray(request.selectedKeys)) {
+        selections[dimId] = request.selectedKeys.slice();
       } else {
-        selected.push(value);
+        const selected = selections[dimId] ??= [];
+        const index = selected.indexOf(value);
+        if (index !== -1) {
+          selected.splice(index, 1);
+        } else {
+          selected.push(value);
+        }
       }
 
       // Each dimension accepts any of its selected categories. With no choices it accepts all.

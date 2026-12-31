@@ -25,6 +25,8 @@ const allowedCorePlotImports = new Set([
   "WebGLPlotBase.js",
   "PlotGroup.js",
   "getComponentFromType.js",
+  "validatePlot.js",
+  "plotSchema.js",
   "filterPlots.js",
 ]);
 

@@ -7,11 +7,12 @@ import { Board as BaseBoard } from "board-box";
 import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
 import { faDownload } from "@fortawesome/free-solid-svg-icons";
+import { boardSpec } from "./composition/saveSession.js";
 import { createCommand } from "./services/createCommand.js";
 import { Scheduler, WebGLRenderEvent } from "./services/Scheduler.js";
 import { PlotInteractionController } from "./ui/PlotInteractionController.js";
 
-function embeddedLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 } = {}) {
+function gridLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 } = {}) {
   if (!Number.isSafeInteger(columns) || columns < 1) {
     throw new RangeError("Expected a positive integer for layout.columns.");
   }
@@ -24,6 +25,23 @@ function embeddedLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 
   return { columns, gap, height, minColumnWidth };
 }
 
+// The dashboard uses this grid once to position plots without coordinates.
+// An embedded board repeats the arrangement whenever its host changes width.
+export function arrangeGrid(boxes, boardWidth, layout, top = 0) {
+  const { columns, height, gap, minColumnWidth } = gridLayout(layout);
+  const available = Math.floor((boardWidth + gap) / (minColumnWidth + gap));
+  const count = Math.max(1, Math.min(boxes.length, columns, available));
+  const width = (boardWidth - (count - 1) * gap) / count;
+  boxes.forEach((box, index) => {
+    box.width = width;
+    box.height = height;
+    box.x = (index % count) * (width + gap);
+    box.y = top + Math.floor(index / count) * (height + gap);
+  });
+  const rows = Math.ceil(boxes.length / count);
+  return top + rows * height + Math.max(0, rows - 1) * gap;
+}
+
 class Board extends BaseBoard {
   constructor(options) {
     options ||= {};
@@ -32,7 +50,7 @@ class Board extends BaseBoard {
     this.embedded = options.embedded === true;
     if (this.embedded) {
       this.fixed = true;
-      this.layout = embeddedLayout(options.layout);
+      this.layout = gridLayout(options.layout);
     }
 
     // Register the order update before any plot subscribes to the render pass.
@@ -40,7 +58,7 @@ class Board extends BaseBoard {
     render.subscribe(this.webGLRenderOrderUpdate.bind(this));
     const setTrafficLight = createCommand(this, this.setTrafficLightColor, "green");
     const scheduler = new Scheduler(render);
-    const plotInteractions = this.embedded ? null : new PlotInteractionController(this);
+    const plotInteractions = new PlotInteractionController(this);
 
     this.downloadIcon = !this.embedded && (options.downloadIcon ?? true);
     this.sharedState = {
@@ -93,26 +111,10 @@ class Board extends BaseBoard {
           event.stopPropagation();
         }
       }, { capture: true, passive: true });
-
-      const observer = new node.ownerDocument.defaultView.ResizeObserver(() => {
-        if (!this.removed && this.width !== node.clientWidth) {
-          this.update();
-        }
-      });
-      this._mount.observer = observer;
-      observer.observe(node);
       return;
     }
 
-    this._mount.modal = target.append("div")
-      .attr("class", "modal")
-      .attr("id", `${this.id}-modal`)
-      .on("click mousedown wheel", (event) => {
-        event.stopPropagation();
-      });
-    this._mount.modal.append("div")
-      .attr("class", "modal-content")
-      .attr("id", `${this.id}-modal-content`);
+    this.ensureModal();
     target.on("click.dbslice", this.boardClick.bind(this));
 
     const toolbar = target.append("div")
@@ -165,6 +167,41 @@ class Board extends BaseBoard {
     }
   }
 
+  observeLayout(node) {
+    const observer = new node.ownerDocument.defaultView.ResizeObserver(() => {
+      if (this.removed) {
+        return;
+      }
+      if (this.width !== node.clientWidth) {
+        this.update();
+      } else if (this._mount.observingParents) {
+        this.sharedState.services.scheduler.markDirty();
+      }
+    });
+    this._mount.observer = observer;
+    this._mount.observingParents = false;
+    observer.observe(node);
+  }
+
+  // Content above the board can move every WebGL viewport without changing
+  // the board's width. Share the host observer while any WebGL plot is mounted.
+  observeReflow(active) {
+    const mount = this._mount;
+    if (!mount?.observer || mount.observingParents === active) {
+      return;
+    }
+    mount.observingParents = active;
+    const node = mount.target.node();
+    if (!active) {
+      mount.observer.disconnect();
+      mount.observer.observe(node);
+      return;
+    }
+    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+      mount.observer.observe(parent);
+    }
+  }
+
   update() {
     if (this.embedded) {
       if (!this._mount) {
@@ -177,6 +214,7 @@ class Board extends BaseBoard {
         if (className) {
           target.classed(className, true);
         }
+        this.observeLayout(target.node());
       }
       this.width = target.node().clientWidth;
       if (!this.width) {
@@ -191,24 +229,17 @@ class Board extends BaseBoard {
   }
 
   arrangeBoxes() {
-    const { columns, height, gap, minColumnWidth } = this.layout;
-    const available = Math.floor((this.width + gap) / (minColumnWidth + gap));
-    const count = Math.max(1, Math.min(this.boxes.length, columns, available));
-    const rows = Math.ceil(this.boxes.length / count);
-    const width = (this.width - (count - 1) * gap) / count;
-    this.height = rows * height + Math.max(0, rows - 1) * gap;
+    this.height = arrangeGrid(this.boxes, this.width, this.layout);
+  }
 
-    // Only the board's direct children share this grid. Nested boxes retain
-    // their own sizing rules and the same plot instances across resizes.
-    this.boxes.forEach((box, index) => {
-      box.width = width;
-      box.height = height;
-      box.x = (index % count) * (width + gap);
-      box.y = Math.floor(index / count) * (height + gap);
-    });
+  toSpec() {
+    return boardSpec(this);
   }
 
   toJson() {
+    if (this.specId !== undefined) {
+      return this.toSpec();
+    }
     const board = super.toJson();
     board.position.downloadIcon = this.downloadIcon;
     if (this.embedded) {
@@ -223,6 +254,7 @@ class Board extends BaseBoard {
     }
 
     this.removed = true;
+    this.sessionAssets?.dispose();
     this._mount?.observer?.disconnect();
     this.sharedState.preventZoom = true;
     this.sharedState.services.scheduler.stop();
@@ -264,6 +296,26 @@ class Board extends BaseBoard {
     delete this.sharedStateByAncestorId.context;
   }
 
+  // Embedded boards only need a dialog when an author enables a plot action
+  // and a reader opens it. The board owns the dialog for the rest of its mount.
+  ensureModal() {
+    if (!this._mount) {
+      return {};
+    }
+    if (!this._mount.modal) {
+      const modal = this._mount.target.append("div")
+        .attr("class", "modal")
+        .attr("id", `${this.id}-modal`)
+        .on("click mousedown wheel", event => event.stopPropagation());
+      this._mount.modal = modal;
+      this._mount.modalContent = modal.append("div")
+        .attr("class", "modal-content")
+        .attr("id", `${this.id}-modal-content`);
+    }
+    const { modal, modalContent } = this._mount;
+    return { modal, modalContent };
+  }
+
   boardClick() {
     if (this.plotGroupDrop) {
       this.positionPlotGroup();
@@ -294,6 +346,7 @@ class Board extends BaseBoard {
     const { observers } = this.sharedState.events.webgl.render;
     const isMounted = (entry) => boxOrder.has(entry.data?.boxId);
     const plots = observers.filter(isMounted);
+    this.observeReflow(plots.length > 0);
     plots.sort((a, b) => boxOrder.get(a.data.boxId) - boxOrder.get(b.data.boxId));
 
     let nextPlot = 0;

@@ -81,6 +81,35 @@ test("a tiled viewer centres once and keeps a user rotation across timesteps", a
   assert.deepEqual(await pose(), rotated);
 });
 
+test("a dashboard glTF viewer refits on resize until the camera is moved", async (t) => {
+  const page = await openBoard(t);
+  await waitForModels(page, 4);
+  const distances = await page.evaluate(() => {
+    const box = window.testBoard.getAllBoxes.find(box => box.component?.componentType === "GLTFViewer");
+    const viewer = box.component;
+    const distance = () => viewer.controls.getDistance();
+    const resize = (width) => {
+      box.width = width;
+      box.update();
+      return distance();
+    };
+    const width = box.width;
+    const initial = distance();
+    const narrow = resize(120);
+    viewer.camera.position.lerp(viewer.controls.target, 0.25);
+    viewer.controls.update();
+    const chosen = distance();
+    const wider = resize(width);
+    viewer.resetView();
+    const reset = distance();
+    return { initial, narrow, chosen, wider, reset, refitted: resize(120) };
+  });
+  assert.ok(distances.narrow > distances.initial);
+  assert.equal(distances.wider, distances.chosen);
+  assert.ok(Math.abs(distances.reset - distances.initial) < 1e-6);
+  assert.ok(Math.abs(distances.refitted - distances.narrow) < 1e-6);
+});
+
 test("group cameras follow a local drag only when both viewers enable sync", async (t) => {
   const page = await openBoard(t);
   await waitForModels(page, 4);
@@ -171,6 +200,16 @@ test("group cameras follow a local drag only when both viewers enable sync", asy
   assert.deepEqual([...new Set(on.publishers)], [sourceId]);
   assert.equal(on.updates, 0);
   assert.deepEqual(requests, []);
+
+  // Resizing either viewer must preserve the local and synchronised poses.
+  const resized = await fixture.evaluate(({ group, plots, pose }) => {
+    for (const box of group.boxes.slice(0, 2)) {
+      box.width = 120;
+      box.update();
+    }
+    return plots.map(pose);
+  });
+  assert.deepEqual(resized, on.poses);
 
   const cleanup = await fixture.evaluate(({ group, plots }) => {
     const render = group.component.boardEvents.webgl.render;

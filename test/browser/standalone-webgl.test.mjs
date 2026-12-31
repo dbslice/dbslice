@@ -50,6 +50,7 @@ function inspectFrame() {
     coloured,
     position: rounded(camera.position),
     target: rounded(controls.target),
+    damping: controls.enableDamping,
     up: camera.up.toArray(),
     projection: [camera.fov, camera.aspect],
     lights,
@@ -70,6 +71,7 @@ test("the stator has matching geometry, shading, lighting and framing in both ho
   const { coloured, ...model } = await page.evaluate(inspectFrame);
   const { coloured: boardPixels, ...expected } = await board.evaluate(inspectFrame);
   assert.deepEqual(model, expected);
+  assert.equal(model.damping, false);
   assert.equal(model.vertices, 32890);
   assert.equal(model.colours, model.vertices);
   assert.deepEqual(model.material, ["MeshPhongMaterial", true]);

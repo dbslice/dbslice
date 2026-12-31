@@ -34,39 +34,19 @@ class PlotInteractionController {
     this.board = board;
   }
 
-  getModalSelections(board = this.board) {
-    return this.getModalSelectionsByBoardId(board?.id);
-  }
-
-  getModalSelectionsByPlot(plot) {
-    return this.getModalSelectionsByBoardId(plot?.boardId);
-  }
-
-  getModalSelectionsByBoardId(boardId) {
-    if (!boardId) {
-      return { modal: null, modalContent: null };
-    }
-
-    const doc = this.board.ownerDocument;
-    return {
-      modal: d3.select(doc.getElementById(`${boardId}-modal`)),
-      modalContent: d3.select(doc.getElementById(`${boardId}-modal-content`)),
-    };
-  }
-
   clearModal(board = this.board) {
-    const { modalContent } = this.getModalSelections(board);
+    const { modalContent } = board.ensureModal();
     modalContent?.selectAll("*").remove();
   }
 
   closeModal(board = this.board) {
-    const { modal, modalContent } = this.getModalSelections(board);
+    const { modal, modalContent } = board.ensureModal();
     modal?.style("display", "none");
     modalContent?.selectAll("*").remove();
   }
 
   openBoardPlotGroupSelector(board = this.board) {
-    const { modal, modalContent } = this.getModalSelections(board);
+    const { modal, modalContent } = board.ensureModal();
     if (!modal || !modalContent) {
       return;
     }
@@ -147,10 +127,6 @@ class PlotInteractionController {
   createFilterPlotGroup(board = this.board) {
     board.filterContainer = true;
     const contextState = board.sharedStateByAncestorId?.context?.state;
-    if (contextState) {
-      contextState.showFilters = true;
-    }
-
     const datasetId = contextState?.datasets?.[0]?.id;
     const filterId = latestFilterId(contextState?.filters);
     if (!datasetId || !filterId) {
@@ -182,7 +158,7 @@ class PlotInteractionController {
   }
 
   openItemSelector(plot) {
-    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
+    const { modal, modalContent } = this.board.ensureModal();
     if (!modal || !modalContent) {
       return;
     }
@@ -191,17 +167,16 @@ class PlotInteractionController {
     const datasetId = plot.itemSelection?.datasetId;
     const dataset = datasets.find((entry) => entry.id === datasetId) ?? datasets[0];
     const allItemIds = dataset?.data?.map((row) => row.itemId) || [];
-    const showFilters = plot.contextState?.showFilters;
+    const filterIds = (plot.contextState?.filters ?? []).map(filter => filter.id);
     const currentItemIds = plot.itemSelection?.itemIds ?? plot.itemIds ?? [];
 
     this.clearModal(this.board);
     modalContent.append("h4").html("Select items");
     modalContent.append("hr");
 
-    if (showFilters) {
+    if (filterIds.length) {
       modalContent.append("h4").html("Filters:");
       const filtersContainer = modalContent.append("div").attr("class", "button-container");
-      const filterIds = (plot.contextState?.filters || []).map((filter) => filter.id);
 
       // Choosing a filter applies it immediately. The Apply button submits explicit IDs.
       filtersContainer
@@ -252,7 +227,7 @@ class PlotInteractionController {
   }
 
   applySelectedItems(plot) {
-    const { modalContent } = this.getModalSelectionsByPlot(plot);
+    const { modalContent } = this.board.ensureModal();
     if (!modalContent) {
       return;
     }
@@ -277,7 +252,7 @@ class PlotInteractionController {
   }
 
   openFilterPlotSelector(plot) {
-    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
+    const { modal, modalContent } = this.board.ensureModal();
     if (!modal || !modalContent) {
       return;
     }
@@ -305,7 +280,7 @@ class PlotInteractionController {
   }
 
   openFilterPlotConfiguration(plot, plotType) {
-    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
+    const { modal, modalContent } = this.board.ensureModal();
     if (!modal || !modalContent) {
       return;
     }

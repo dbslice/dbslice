@@ -44,6 +44,7 @@ class Plot extends Component {
     this.icons = [];
 
     this.filter = null;
+    this.inlineFilter = options.inlineFilter;
     // Only plots that follow data.filterId replace undefined with an ID or null.
     this._dataFilterId = undefined;
     this.highlightFilter = null;
@@ -207,7 +208,11 @@ class Plot extends Component {
 
       // Keep the resolved URL local until the plot accepts the result.
       const requestState = { ...this.requestState };
-      const result = await fetchPlotData(options, derivedData, dimensions, requestState);
+      // Generated session children read assets through their host. They share
+      // the same cancellation, stale result and error handling as board requests.
+      const result = options.resolve
+        ? await options.resolve(request.signal)
+        : await fetchPlotData(options, derivedData, dimensions, requestState);
       if (!isCurrentRequest()) {
         return false;
       }
@@ -309,7 +314,7 @@ class Plot extends Component {
 
   getFilterById(filterId) {
     if (filterId == null) {
-      return null;
+      return this.inlineFilter ?? null;
     }
     return this.contextState?.filters?.find((entry) => entry.id === filterId) ?? null;
   }
@@ -622,60 +627,47 @@ class Plot extends Component {
 
   // Header and plot actions
 
-  addTitle() {
+  updateHeader() {
     const container = d3.select(this.element);
-    if (!this.layout.title) {
-      container.select(".plot-title").remove();
+    // A group may contain several headers. Only update this component's own
+    // title and actions, including the case of icons without a title.
+    let header = container.selectChild(".plot-title");
+    if (!this.layout.title && !this.icons.length) {
+      header.remove();
       this.headerOffset = 0;
       return;
     }
 
-    let title = container.select(".plot-title");
-    if (title.empty()) {
-      title = container
-        .append("div")
+    if (header.empty()) {
+      header = container.append("div")
         .attr("class", "plot-title")
         .attr("id", `${this.id}-plot-title`)
         .style("position", "absolute")
         .style("top", "0")
         .style("left", "0")
-        .style("width", "100%");
+        .style("width", "100%")
+        .style("display", "flex")
+        .style("align-items", "center");
+      header.append("span");
+      if (this.icons.length) {
+        header.append("div")
+          .attr("class", "plot-icons")
+          .attr("id", `${this.id}-plot-icons`)
+          .style("display", "flex")
+          .style("margin-left", "auto")
+          .selectAll("button")
+          .data(this.icons)
+          .join("button")
+          .attr("class", "plot-icon")
+          .attr("type", "button")
+          .attr("aria-label", entry => entry.label)
+          .attr("title", entry => entry.label)
+          .html(entry => icon(entry.icon).html)
+          .on("click", (event, entry) => entry.action());
+      }
     }
-
-    title.text(this.layout.title);
-    const titleHeight = title.node()?.clientHeight ?? 0;
-    this.headerOffset = titleHeight + 3;
-  }
-
-  addIcons() {
-    const container = d3.select(this.element);
-    const iconList = this.boardState?.embedded ? [] : this.icons;
-    if (!iconList || !iconList.length) {
-      container.select(".plot-icons").remove();
-      return;
-    }
-
-    const title = container.select(".plot-title");
-    let iconContainer = title.select(".plot-icons");
-    if (iconContainer.empty()) {
-      const parent = title.empty() ? container : title;
-      iconContainer = parent
-        .append("div")
-        .attr("class", "plot-icons")
-        .attr("id", `${this.id}-plot-icons`)
-        .style("position", "absolute")
-        .style("top", "0")
-        .style("right", "0");
-    }
-
-    const icons = iconContainer.selectAll(".plot-icon").data(iconList);
-    icons
-      .enter()
-      .append("div")
-      .attr("class", "plot-icon")
-      .html((entry) => icon(entry.icon).html)
-      .on("click", (event, entry) => entry.action());
-    icons.exit().remove();
+    header.selectChild("span").text(this.layout.title ?? "");
+    this.headerOffset = header.node().clientHeight + 3;
   }
 
   setCommonIcons() {
@@ -683,6 +675,7 @@ class Plot extends Component {
     this.layout.icons.forEach((name) => {
       if (name === "remove") {
         icons.push({
+          label: "Remove plot",
           icon: faXmark,
           action: () => {
             this.removePlot();
@@ -690,6 +683,7 @@ class Plot extends Component {
         });
       } else if (name === "filter") {
         icons.push({
+          label: "Select items",
           icon: faFilter,
           action: () => {
             this.selectItemIds();
@@ -697,6 +691,7 @@ class Plot extends Component {
         });
       } else if (name === "add") {
         icons.push({
+          label: "Add plot",
           icon: faPlus,
           action: () => {
             this.addPlot();
@@ -704,11 +699,6 @@ class Plot extends Component {
         });
       }
     });
-  }
-
-  updateHeader() {
-    this.addTitle();
-    this.addIcons();
   }
 
   selectItemIds() {

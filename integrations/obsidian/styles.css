@@ -2,6 +2,10 @@
 body > canvas.dbslice-canvas { --dbslice-canvas-z: var(--layer-cover, 5); }
 
 .dbslice-board { margin-block: 1em; }
+.dbslice-board .dbslice-plot-box {
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #ced8dc;
+}
 .dbslice-board-controls {
   display: flex;
   flex-wrap: wrap;

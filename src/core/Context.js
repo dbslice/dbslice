@@ -6,6 +6,8 @@
 import { Box, Context as BaseContext, Observable } from "board-box";
 import { Board } from "./Board.js";
 import { createBoxFromJson } from "./composition/createBoxFromJson.js";
+import { loadSession } from "./composition/loadSession.js";
+import { sessionSpec } from "./composition/saveSession.js";
 import { createCommand } from "./services/createCommand.js";
 import { WebGLManager } from "./services/WebGLManager.js";
 
@@ -43,6 +45,7 @@ class Context extends BaseContext {
     this.webgl = webgl ?? new WebGLManager();
     this._ownsWebGL = webgl == null;
     this.disposed = false;
+    this._lifetime = new AbortController();
     this.resizeCanvas = this.webgl.resize;
 
     this.metaData = { datasets: [], filters: [] };
@@ -59,7 +62,6 @@ class Context extends BaseContext {
         filters: this.metaData.filters,
         derivedData: [],
         dimensions: [],
-        showFilters: false,
       },
       services: {
         get existingRenderer() {
@@ -131,6 +133,7 @@ class Context extends BaseContext {
       return;
     }
     this.disposed = true;
+    this._lifetime.abort();
     for (const board of [...this.boards]) {
       board.remove();
     }
@@ -262,7 +265,25 @@ class Context extends BaseContext {
     }
   }
 
+  async addSessionFromSpec(input, options) {
+    this._assertActive();
+    return loadSession(this, input, options);
+  }
+
+  async addBoardFromSpec(input, options) {
+    const board = typeof input === "string" ? JSON.parse(input) : input;
+    const [created] = await this.addSessionFromSpec({ boards: [board] }, options);
+    return created;
+  }
+
+  toSpec() {
+    return sessionSpec(this);
+  }
+
   addBoardFromJson(boardJson) {
+    if (boardJson.plots || boardJson.boards) {
+      throw new TypeError("Use addBoardFromSpec or addSessionFromSpec for plot declarations.");
+    }
     // Resolve all declarations first. An unknown plot must not register a partial board.
     const boxes = (boardJson.boxes ?? []).map(createBoxFromJson);
     const board = this.addBoard({ ...boardJson.position, ...boardJson.options, boxes });

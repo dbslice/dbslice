@@ -136,6 +136,8 @@ test("WebGL plots resize, clear, restore and release their surfaces on the share
       tiles.tileManager?.tiles.size && plots.every((plot) => draws.get(plot.scene) > 0);
   };
   await page.waitForFunction(ready, fixture);
+  assert.equal(await fixture.evaluate(({ plots }) =>
+    plots.every(plot => plot.controls.enableDamping === false)), true);
 
   const before = await fixture.evaluate(({ plots, events, Plot }) => {
     const [, lines, mesh] = plots;

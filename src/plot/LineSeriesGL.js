@@ -396,7 +396,6 @@ export class Component extends WebGLPlotBase {
 
   configureControls(controls) {
     controls.enableRotate = false;
-    controls.enableDamping = false;
     controls.zoomSpeed = 3;
   }
 

@@ -4,9 +4,50 @@
 // subscriptions when replacement data drops a slider.
 
 import { Plot } from "./Plot.js";
+import { commonLayout, emptyState, margin, nonblank } from "./plotSchema.js";
+
+export const type = "DimensionSliders";
+
+const slider = {
+  type: "object",
+  additionalProperties: false,
+  required: ["dimensionName"],
+  properties: {
+    dimensionName: nonblank,
+    min: { type: "number" },
+    max: { type: "number" },
+    step: { type: "number", exclusiveMinimum: 0 },
+    value: { type: "number" },
+  },
+};
+
+export const schema = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    required: ["sliders"],
+    properties: { sliders: { type: "array", items: slider } },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: { ...commonLayout, margin },
+  },
+  state: emptyState,
+};
+
+export function validate({ data }) {
+  const names = new Set();
+  for (const { dimensionName, min = 0, max = 1, value = min } of data.sliders) {
+    if (names.has(dimensionName) || min >= max || value < min || value > max) {
+      throw new TypeError(`Invalid range, value or repeated slider for "${dimensionName}".`);
+    }
+    names.add(dimensionName);
+  }
+}
 
 class DimensionSliders extends Plot {
-  static componentType = "DimensionSliders";
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -47,7 +88,7 @@ class DimensionSliders extends Plot {
       slider.max = config.max ?? 1;
       slider.step = config.step ?? 0.01;
       slidersByName.set(name, slider);
-      initialValues.set(name, config.value ?? 0);
+      initialValues.set(name, config.value ?? slider.min);
     }
 
     for (const [name, slider] of previousByName) {
@@ -165,4 +206,4 @@ class DimensionSliders extends Plot {
   }
 }
 
-export { DimensionSliders };
+export { DimensionSliders, DimensionSliders as Component };

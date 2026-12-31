@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One session, two layouts · dbslice</title>
+  <link rel="stylesheet" href="../../../src/style/dbslice.css">
+  <link rel="stylesheet" href="../fixed-board-documents/report.css">
+  <style>
+    .frame { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>dbslice</strong>
+      <span>Stator study</span>
+      <a href="session.js">View the session code</a>
+    </header>
+
+    <h1>One session, two layouts</h1>
+    <p class="lead">Brush the hub loss histogram, then switch layouts. The same cases stay
+      selected across both boards. The dashboard lets you move and resize plots.
+      The embedded view fits each board to the page.</p>
+
+    <div class="controls">
+      <div role="group" aria-label="Layout">
+        <button data-mode="dashboard" disabled>Dashboard</button>
+        <button data-mode="embedded" disabled>Embedded</button>
+      </div>
+      <div role="group" aria-label="Select by hub loss">
+        <button id="lower" disabled>Lower loss</button>
+        <button id="all" disabled>All cases</button>
+      </div>
+      <output aria-live="polite">Loading cases…</output>
+    </div>
+
+    <figure aria-label="Distribution of hub loss and its relationship to lean">
+      <div class="frame comparison"><div id="comparison"></div></div>
+    </figure>
+    <p>Hover over a point or a profile to highlight the same design on the other board.
+      Each curve retains its own 55 span coordinates.</p>
+    <figure aria-label="Exit loss by span">
+      <div class="frame"><div id="profiles"></div></div>
+    </figure>
+    <footer>
+      <p>These 29 stators come from the
+        <a href="../fixed-board-documents/index.html#source">hub loss and stator lean study</a>.</p>
+    </footer>
+  </main>
+  <script type="module" src="session.js"></script>
+</body>
+</html>

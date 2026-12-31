@@ -55,15 +55,22 @@ class Box extends BaseBox {
   }
 
   make() {
+    // Frame the plot or group as a unit. Keep the board-box 10px inset
+    // inside the frame without adding a second gutter to nested plots.
+    const framed = this.parentBoxId === this.boardId && this.component != null;
     if (this.embedded) {
       this.fixed = true;
-      if (this._defaultComponentMargin) {
+      if (!framed && this._defaultComponentMargin) {
         this.componentMargin = { top: 0, right: 0, bottom: 0, left: 0 };
       }
     }
     super.make();
+    const box = d3.select(this.ownerDocument.getElementById(this.id));
+    if (framed) {
+      box.classed("dbslice-plot-box", true).classed("dbslice-editable", !this.fixed);
+    }
     // Only a click on the board background should open the plot group selector.
-    d3.select(this.ownerDocument.getElementById(this.id)).on("click", (event) => {
+    box.on("click", (event) => {
       event.stopPropagation();
     });
   }

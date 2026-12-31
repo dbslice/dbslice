@@ -51,7 +51,8 @@ test("embedded plots reflow in place and retain the linked brush and page scroll
   const board = page.locator("#note-board-0");
   await board.locator(".gbrush .overlay").waitFor();
   assert.equal(await board.locator(".point").count(), 29);
-  assert.equal(await board.locator(".modal, .board-top-right-container, .plot-icons").count(), 0);
+  assert.equal(await board.locator(".modal, .board-top-right-container").count(), 0);
+  assert.equal(await board.locator(".plot-icon").count(), 1);
   assert.equal(await board.locator('[class$="-drag"]').count(), 0);
   assert.equal(await board.locator(".plot-title").textContent(), "Hub loss");
 
@@ -95,6 +96,11 @@ test("embedded plots reflow in place and retain the linked brush and page scroll
   await zoom.dispatchEvent("wheel", { deltaY: -200, shiftKey: true });
   assert.notEqual(await point.getAttribute("cx"), initial);
 
+  await board.getByRole("button", { name: "Remove plot" }).click();
+  assert.deepEqual(await boxes(), [[0, 0, 480, 260]]);
+  assert.equal(await board.locator(".gbrush, .plot-icons, .modal").count(), 0);
+  assert.equal(await board.locator(".point").count(), 16);
+
   const removed = await fixture.evaluate(({ context, board, target, filter }) => {
     board.remove();
     const probe = document.createElement("div");
@@ -107,6 +113,48 @@ test("embedded plots reflow in place and retain the linked brush and page scroll
     return { id: target.getAttribute("id"), className: target.className, listeners, received };
   });
   assert.deepEqual(removed, { id: null, className: "host", listeners: 0, received: true });
+});
+
+test("embedded groups open only the plot actions requested by the author", async t => {
+  const page = await report(t);
+  await page.addStyleTag({ path: "src/style/dbslice.css" });
+  const fixture = await page.evaluateHandle(async () => {
+    const { Context } = await import("/build/dbslice.js");
+    const context = new Context();
+    const items = [{ itemId: 1, loss: 1 }, { itemId: 2, loss: 2 }];
+    const board = await context.addBoardFromSpec({
+      id: "study",
+      datasets: [{ id: "stator", items }],
+      filters: [{ id: "all", datasetId: "stator" }, { id: "subset", datasetId: "stator" }],
+      plots: [{
+        type: "PlotGroup",
+        layout: { icons: ["add", "filter"], filterId: "all" },
+      }],
+    }, { embedded: true });
+    board.make(document.querySelector(".host"));
+    return { context, board };
+  });
+
+  const button = name => page.getByRole("button", { name, exact: true });
+  assert.equal(await page.locator(".modal, .board-top-right-container").count(), 0);
+  await button("Add plot").click();
+  await button("Histogram").click();
+  await button("Make plot").click();
+  await page.locator(".gbrush").waitFor();
+  const child = () => fixture.evaluate(({ board }) => board.toSpec().plots[0].plots?.[0]);
+  assert.deepEqual((await child()).data, { filterId: "all", property: "loss" });
+
+  await button("Select items").click();
+  await button("subset").click();
+  assert.equal((await child()).data.filterId, "subset");
+  assert.equal(await page.locator(".modal").count(), 1);
+  await button("Remove plot").click();
+  assert.equal(await child(), undefined);
+  assert.equal(await page.locator(".plot-icon").count(), 2);
+  assert.equal(await page.locator('[class$="-drag"], .board-top-right-container').count(), 0);
+  await button("Add plot").click();
+  await fixture.evaluate(({ context }) => context.dispose());
+  assert.equal(await page.locator(".modal, .plot-icon").count(), 0);
 });
 
 test("a single embedded box fills its host and preserves nested layout through reopening", async t => {
@@ -233,6 +281,53 @@ test("the HTML report links its embedded boards through a resize and a reset", a
   await checkCases(29);
 });
 
+test("an embedded board shares one reflow observer across nested WebGL plots", async t => {
+  const page = await report(t);
+  const result = await page.evaluate(async () => {
+    const { Context, Box, GLTFViewer } = await import("/build/dbslice.js");
+    const host = document.querySelector(".host");
+    const parent = host.parentElement;
+    const observers = [];
+    const Resize = window.ResizeObserver;
+    window.ResizeObserver = class extends Resize {
+      constructor(callback) {
+        super(callback);
+        this.targets = new Set();
+        observers.push(this.targets);
+      }
+      observe(node) { this.targets.add(node); super.observe(node); }
+      unobserve(node) { this.targets.delete(node); super.unobserve(node); }
+      disconnect() { this.targets.clear(); super.disconnect(); }
+    };
+    const watched = () => observers.map(targets => [targets.has(host), targets.has(parent)]);
+    const context = new Context();
+    const group = new Box();
+    const board = context.addBoard({ embedded: true, boxes: [group] });
+    board.make(host);
+    const initial = watched();
+    const lazy = context.webgl.existingRenderer === null;
+    const viewers = [0, 1].map(() => new Box({ component: new GLTFViewer.Component() }));
+    group.updateBoxes({ boxesToAdd: viewers });
+    const both = watched();
+    group.updateBoxes({ boxesToRemove: [viewers[0].id] });
+    const one = watched();
+    group.updateBoxes({ boxesToRemove: [viewers[1].id] });
+    const empty = watched();
+    parent.style.width = "480px";
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const width = group.width;
+    group.updateBoxes({ boxesToAdd: [new Box({ component: new GLTFViewer.Component() })] });
+    const again = watched();
+    context.dispose();
+    window.ResizeObserver = Resize;
+    return { initial, lazy, both, one, empty, width, again, removed: watched() };
+  });
+  assert.deepEqual(result, {
+    initial: [[true, false]], lazy: true, both: [[true, true]], one: [[true, true]],
+    empty: [[true, false]], width: 480, again: [[true, true]], removed: [[false, false]],
+  });
+});
+
 test("an embedded model follows reflow and keeps a chosen view on resize", async t => {
   const page = await report(t);
   const fixture = await page.evaluateHandle(async () => {
@@ -248,6 +343,7 @@ test("an embedded model follows reflow and keeps a chosen view on resize", async
     return { context, viewer };
   });
   const distance = () => fixture.evaluate(({ viewer }) => viewer.controls.getDistance());
+  assert.equal(await fixture.evaluate(({ viewer }) => viewer.controls.enableDamping), false);
   const position = () => fixture.evaluate(({ viewer }) => viewer.camera.position.toArray());
   const width = async value => {
     await page.locator("main").evaluate((node, w) => { node.style.width = w + "px"; }, value);

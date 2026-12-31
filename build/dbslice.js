@@ -1,3 +1,11 @@
+var Group = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  get type () { return type; },
+  get schema () { return schema; },
+  get PlotGroup () { return PlotGroup; },
+  get Component () { return PlotGroup; }
+});
+
 // Build line series from a derived store, where each row carries its own item ID.
 //
 // lineSeriesFromDerivedData preserves the stored data by default. For a single
@@ -133,13 +141,13 @@ function zero$3() {
   return 0;
 }
 
-function number$3(x) {
+function number$4(x) {
   return x === null ? NaN : +x;
 }
 
 const ascendingBisect = bisector(ascending$2);
 const bisectRight = ascendingBisect.right;
-bisector(number$3).center;
+bisector(number$4).center;
 var bisect$1 = bisectRight;
 
 function count(values, valueof) {
@@ -646,7 +654,7 @@ function translateY(y) {
   return "translate(0," + y + ")";
 }
 
-function number$2(scale) {
+function number$3(scale) {
   return d => +scale(d);
 }
 
@@ -679,7 +687,7 @@ function axis(orient, scale) {
         range = scale.range(),
         range0 = +range[0] + offset,
         range1 = +range[range.length - 1] + offset,
-        position = (scale.bandwidth ? center : number$2)(scale.copy(), offset),
+        position = (scale.bandwidth ? center : number$3)(scale.copy(), offset),
         selection = context.selection ? context.selection() : context,
         path = selection.selectAll(".domain").data([null]),
         tick = selection.selectAll(".tick").data(values, scale).order(),
@@ -4813,14 +4821,14 @@ function number2(e) {
 
 var X = {
   name: "x",
-  handles: ["w", "e"].map(type$9),
+  handles: ["w", "e"].map(type$b),
   input: function(x, e) { return x == null ? null : [[+x[0], e[0][1]], [+x[1], e[1][1]]]; },
   output: function(xy) { return xy && [xy[0][0], xy[1][0]]; }
 };
 
 var Y = {
   name: "y",
-  handles: ["n", "s"].map(type$9),
+  handles: ["n", "s"].map(type$b),
   input: function(y, e) { return y == null ? null : [[e[0][0], +y[0]], [e[1][0], +y[1]]]; },
   output: function(xy) { return xy && [xy[0][1], xy[1][1]]; }
 };
@@ -4882,7 +4890,7 @@ var signsY = {
   sw: +1
 };
 
-function type$9(t) {
+function type$b(t) {
   return {type: t};
 }
 
@@ -4932,7 +4940,7 @@ function brush(dim) {
     var overlay = group
         .property("__brush", initialize)
       .selectAll(".overlay")
-      .data([type$9("overlay")]);
+      .data([type$b("overlay")]);
 
     overlay.enter().append("rect")
         .attr("class", "overlay")
@@ -4949,7 +4957,7 @@ function brush(dim) {
         });
 
     group.selectAll(".selection")
-      .data([type$9("selection")])
+      .data([type$b("selection")])
       .enter().append("rect")
         .attr("class", "selection")
         .attr("cursor", cursors.selection)
@@ -6770,7 +6778,7 @@ function constants(x) {
   };
 }
 
-function number$1(x) {
+function number$2(x) {
   return +x;
 }
 
@@ -6862,7 +6870,7 @@ function transformer$1() {
   };
 
   scale.domain = function(_) {
-    return arguments.length ? (domain = Array.from(_, number$1), rescale()) : domain.slice();
+    return arguments.length ? (domain = Array.from(_, number$2), rescale()) : domain.slice();
   };
 
   scale.range = function(_) {
@@ -8088,7 +8096,7 @@ function date$1(t) {
   return new Date(t);
 }
 
-function number(t) {
+function number$1(t) {
   return t instanceof Date ? +t : +new Date(+t);
 }
 
@@ -8121,7 +8129,7 @@ function calendar(ticks, tickInterval, year, month, week, day, hour, minute, sec
   };
 
   scale.domain = function(_) {
-    return arguments.length ? domain(Array.from(_, number)) : domain().map(date$1);
+    return arguments.length ? domain(Array.from(_, number$1)) : domain().map(date$1);
   };
 
   scale.ticks = function(interval) {
@@ -9593,7 +9601,7 @@ const points = {
 const lineData = {
   type: "object",
   additionalProperties: false,
-  required: ["series"],
+  anyOf: [{ required: ["series"] }, { required: ["filterId"] }],
   properties: {
     filterId: nonblank,
     series: {
@@ -9611,12 +9619,12 @@ const lineData = {
 
 function validateLineData(data, layout = {}) {
   validateFormats(layout);
-  checkItemIds(data.series, "data.series");
+  checkItemIds(data.series ?? [], "data.series");
   if (layout.legendFormat) {
     if (Array.isArray(layout.cSet) && layout.cSet.some(key => typeof key !== "number")) {
       throw new TypeError("layout.legendFormat requires numeric keys in layout.cSet.");
     }
-    for (const [i, row] of data.series.entries()) {
+    for (const [i, row] of (data.series ?? []).entries()) {
       if (typeof row.cKey === "string") {
         throw new TypeError(`layout.legendFormat requires a numeric key at data.series[${i}].cKey.`);
       }
@@ -18353,6 +18361,7 @@ class Plot extends Component$9 {
     this.icons = [];
 
     this.filter = null;
+    this.inlineFilter = options.inlineFilter;
     // Only plots that follow data.filterId replace undefined with an ID or null.
     this._dataFilterId = undefined;
     this.highlightFilter = null;
@@ -18516,7 +18525,11 @@ class Plot extends Component$9 {
 
       // Keep the resolved URL local until the plot accepts the result.
       const requestState = { ...this.requestState };
-      const result = await fetchPlotData(options, derivedData, dimensions, requestState);
+      // Generated session children read assets through their host. They share
+      // the same cancellation, stale result and error handling as board requests.
+      const result = options.resolve
+        ? await options.resolve(request.signal)
+        : await fetchPlotData(options, derivedData, dimensions, requestState);
       if (!isCurrentRequest()) {
         return false;
       }
@@ -18618,7 +18631,7 @@ class Plot extends Component$9 {
 
   getFilterById(filterId) {
     if (filterId == null) {
-      return null;
+      return this.inlineFilter ?? null;
     }
     return this.contextState?.filters?.find((entry) => entry.id === filterId) ?? null;
   }
@@ -18931,60 +18944,47 @@ class Plot extends Component$9 {
 
   // Header and plot actions
 
-  addTitle() {
+  updateHeader() {
     const container = select$1(this.element);
-    if (!this.layout.title) {
-      container.select(".plot-title").remove();
+    // A group may contain several headers. Only update this component's own
+    // title and actions, including the case of icons without a title.
+    let header = container.selectChild(".plot-title");
+    if (!this.layout.title && !this.icons.length) {
+      header.remove();
       this.headerOffset = 0;
       return;
     }
 
-    let title = container.select(".plot-title");
-    if (title.empty()) {
-      title = container
-        .append("div")
+    if (header.empty()) {
+      header = container.append("div")
         .attr("class", "plot-title")
         .attr("id", `${this.id}-plot-title`)
         .style("position", "absolute")
         .style("top", "0")
         .style("left", "0")
-        .style("width", "100%");
+        .style("width", "100%")
+        .style("display", "flex")
+        .style("align-items", "center");
+      header.append("span");
+      if (this.icons.length) {
+        header.append("div")
+          .attr("class", "plot-icons")
+          .attr("id", `${this.id}-plot-icons`)
+          .style("display", "flex")
+          .style("margin-left", "auto")
+          .selectAll("button")
+          .data(this.icons)
+          .join("button")
+          .attr("class", "plot-icon")
+          .attr("type", "button")
+          .attr("aria-label", entry => entry.label)
+          .attr("title", entry => entry.label)
+          .html(entry => icon(entry.icon).html)
+          .on("click", (event, entry) => entry.action());
+      }
     }
-
-    title.text(this.layout.title);
-    const titleHeight = title.node()?.clientHeight ?? 0;
-    this.headerOffset = titleHeight + 3;
-  }
-
-  addIcons() {
-    const container = select$1(this.element);
-    const iconList = this.boardState?.embedded ? [] : this.icons;
-    if (!iconList || !iconList.length) {
-      container.select(".plot-icons").remove();
-      return;
-    }
-
-    const title = container.select(".plot-title");
-    let iconContainer = title.select(".plot-icons");
-    if (iconContainer.empty()) {
-      const parent = title.empty() ? container : title;
-      iconContainer = parent
-        .append("div")
-        .attr("class", "plot-icons")
-        .attr("id", `${this.id}-plot-icons`)
-        .style("position", "absolute")
-        .style("top", "0")
-        .style("right", "0");
-    }
-
-    const icons = iconContainer.selectAll(".plot-icon").data(iconList);
-    icons
-      .enter()
-      .append("div")
-      .attr("class", "plot-icon")
-      .html((entry) => icon(entry.icon).html)
-      .on("click", (event, entry) => entry.action());
-    icons.exit().remove();
+    header.selectChild("span").text(this.layout.title ?? "");
+    this.headerOffset = header.node().clientHeight + 3;
   }
 
   setCommonIcons() {
@@ -18992,6 +18992,7 @@ class Plot extends Component$9 {
     this.layout.icons.forEach((name) => {
       if (name === "remove") {
         icons.push({
+          label: "Remove plot",
           icon: faXmark,
           action: () => {
             this.removePlot();
@@ -18999,6 +19000,7 @@ class Plot extends Component$9 {
         });
       } else if (name === "filter") {
         icons.push({
+          label: "Select items",
           icon: faFilter,
           action: () => {
             this.selectItemIds();
@@ -19006,6 +19008,7 @@ class Plot extends Component$9 {
         });
       } else if (name === "add") {
         icons.push({
+          label: "Add plot",
           icon: faPlus,
           action: () => {
             this.addPlot();
@@ -19013,11 +19016,6 @@ class Plot extends Component$9 {
         });
       }
     });
-  }
-
-  updateHeader() {
-    this.addTitle();
-    this.addIcons();
   }
 
   selectItemIds() {
@@ -19120,10 +19118,10 @@ class SvgPlotBase extends Plot {
 
 // Draw a histogram and link its brush to a board filter when mounted in a box.
 
-const type$8 = "MetaDataHistogram";
+const type$a = "MetaDataHistogram";
 const surface$8 = "svg";
 
-const schema$8 = {
+const schema$a = {
   data: metadataData({ property }),
   layout: {
     type: "object",
@@ -19144,7 +19142,7 @@ const schema$8 = {
   },
 };
 
-function validate$9({ data, layout, state }) {
+function validate$a({ data, layout, state }) {
   validateFormats(layout);
   validateRows(data.items, [data.property]);
   const { range } = state;
@@ -19279,7 +19277,7 @@ class Renderer$6 {
 }
 
 class Component$8 extends SvgPlotBase {
-  static componentType = type$8;
+  static componentType = type$a;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -19381,10 +19379,10 @@ class Component$8 extends SvgPlotBase {
 
 var MetaDataHistogram = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$8,
+  type: type$a,
   surface: surface$8,
-  schema: schema$8,
-  validate: validate$9,
+  schema: schema$a,
+  validate: validate$a,
   Renderer: Renderer$6,
   Component: Component$8
 });
@@ -19716,10 +19714,10 @@ function lineColourDomain(plot) {
 
 // Draw profiles, sample statistics and movable cuts.
 
-const type$7 = "LineSeries";
+const type$9 = "LineSeries";
 const surface$7 = "svg";
 
-const schema$7 = {
+const schema$9 = {
   data: lineData,
   layout: {
     type: "object",
@@ -19737,12 +19735,12 @@ const schema$7 = {
   state: emptyState,
 };
 
-function validate$8({ data, layout }) {
+function validate$9({ data, layout }) {
   validateLineData(data, layout);
   if (layout.xAxisMean && layout.yAxisMean) {
     throw new TypeError("Choose either layout.xAxisMean or layout.yAxisMean.");
   }
-  if (layout.xAxisMean || layout.yAxisMean) {
+  if (data.series && (layout.xAxisMean || layout.yAxisMean)) {
     // The mean and deviation compare samples at the same index within a group.
     const counts = new Map();
     for (const [i, profile] of data.series.entries()) {
@@ -20279,7 +20277,7 @@ function meanBands(series, axis) {
 }
 
 class Component$7 extends SvgPlotBase {
-  static componentType = type$7;
+  static componentType = type$9;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -20359,21 +20357,21 @@ class Component$7 extends SvgPlotBase {
 
 var LineSeries = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$7,
+  type: type$9,
   surface: surface$7,
-  schema: schema$7,
-  validate: validate$8,
+  schema: schema$9,
+  validate: validate$9,
   Renderer: Renderer$5,
   Component: Component$7
 });
 
 // Draw an SVG scatter plot with optional joining lines and linked highlights.
 
-const type$6 = "MetaDataScatter";
+const type$8 = "MetaDataScatter";
 const surface$6 = "svg";
 
 const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
-const schema$6 = {
+const schema$8 = {
   data: metadataData(
     { xProperty: property, yProperty: property, cProperty: property },
     ["xProperty", "yProperty"]
@@ -20397,7 +20395,7 @@ const schema$6 = {
   state: emptyState,
 };
 
-function validate$7({ data, layout }) {
+function validate$8({ data, layout }) {
   validateFormats(layout);
   validateRows(data.items, [data.xProperty, data.yProperty], data.cProperty, layout);
   const columns = [...(layout.groupBy ?? []), ...(layout.toolTipProperties ?? [])];
@@ -20695,7 +20693,7 @@ class Renderer$4 {
 }
 
 class Component$6 extends SvgPlotBase {
-  static componentType = type$6;
+  static componentType = type$8;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -20747,9 +20745,10 @@ class Component$6 extends SvgPlotBase {
       this.colourDomain = filter.categoricalUniqueValues?.[cProperty];
       if (cProperty && !this.colourDomain) {
         // A continuous coordinate can also be a colour key.
-        const dataset = this.contextState?.datasets?.find(entry => entry.id === filter.datasetId);
-        if (dataset) {
-          this.colourDomain = [...new Set(dataset.data.map(row => row[cProperty]))];
+        const rows = filter === this.inlineFilter ? this.data.items :
+          this.contextState?.datasets?.find(entry => entry.id === filter.datasetId)?.data;
+        if (rows) {
+          this.colourDomain = [...new Set(rows.map(row => row[cProperty]))];
         }
       }
     }
@@ -20781,10 +20780,10 @@ class Component$6 extends SvgPlotBase {
 
 var MetaDataScatter = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$6,
+  type: type$8,
   surface: surface$6,
-  schema: schema$6,
-  validate: validate$7,
+  schema: schema$8,
+  validate: validate$8,
   Renderer: Renderer$4,
   Component: Component$6
 });
@@ -46991,7 +46990,7 @@ class ArrayCamera extends PerspectiveCamera {
 
 }
 
-class Group extends Object3D {
+class Group$1 extends Object3D {
 
 	constructor() {
 
@@ -47021,7 +47020,7 @@ class WebXRController {
 
 		if ( this._hand === null ) {
 
-			this._hand = new Group();
+			this._hand = new Group$1();
 			this._hand.matrixAutoUpdate = false;
 			this._hand.visible = false;
 
@@ -47038,7 +47037,7 @@ class WebXRController {
 
 		if ( this._targetRay === null ) {
 
-			this._targetRay = new Group();
+			this._targetRay = new Group$1();
 			this._targetRay.matrixAutoUpdate = false;
 			this._targetRay.visible = false;
 			this._targetRay.hasLinearVelocity = false;
@@ -47056,7 +47055,7 @@ class WebXRController {
 
 		if ( this._grip === null ) {
 
-			this._grip = new Group();
+			this._grip = new Group$1();
 			this._grip.matrixAutoUpdate = false;
 			this._grip.visible = false;
 			this._grip.hasLinearVelocity = false;
@@ -47328,7 +47327,7 @@ class WebXRController {
 
 		if ( hand.joints[ inputjoint.jointName ] === undefined ) {
 
-			const joint = new Group();
+			const joint = new Group$1();
 			joint.matrixAutoUpdate = false;
 			joint.visible = false;
 			hand.joints[ inputjoint.jointName ] = joint;
@@ -60372,17 +60371,6 @@ class WebGLPlotBase extends Plot {
     this.ensureCamera();
     this.ensureControls();
 
-    if (this.boardState?.embedded) {
-      // Text and images above a model can move it without a scroll event or
-      // a change to board width. Follow the surrounding document's reflow.
-      const doc = this.ownerDocument;
-      this._layoutObserver = new doc.defaultView.ResizeObserver(() => this.requestRender());
-      const board = doc.getElementById(this.boardId);
-      for (let parent = board.parentElement; parent; parent = parent.parentElement) {
-        this._layoutObserver.observe(parent);
-      }
-    }
-
     if (this.itemId != null) {
       const filterId = this.layout.filterId ?? this.fetchData?.filterId ?? this.data?.filterId;
       this.bindHighlight({ filterId });
@@ -60523,7 +60511,6 @@ class WebGLPlotBase extends Plot {
 
     const controls = new OrbitControls(this.camera, plotElement);
     this.controls = controls;
-    controls.enableDamping = true;
     controls.target.fromArray(this.getCameraSpec().lookAt);
     this.configureControls(controls);
     controls.update();
@@ -60562,7 +60549,7 @@ class WebGLPlotBase extends Plot {
 
     group.sharedCamera = {
       position: this.camera.position.clone(),
-      rotation: this.camera.rotation.clone(),
+      quaternion: this.camera.quaternion.clone(),
       up: this.camera.up.clone(),
       zoom: this.camera.zoom,
       target: this.controls.target.clone(),
@@ -60580,11 +60567,11 @@ class WebGLPlotBase extends Plot {
       return;
     }
 
-    // Copy the view once per snapshot. Calling controls.update() here could apply
-    // local damping and fire another change event during the render pass.
+    // Copy the view once per snapshot without firing another controls change
+    // during the render pass.
     this._lastSharedCamera = snapshot;
     this.camera.position.copy(snapshot.position);
-    this.camera.rotation.copy(snapshot.rotation);
+    this.camera.quaternion.copy(snapshot.quaternion);
     this.camera.up.copy(snapshot.up);
     this.camera.zoom = snapshot.zoom;
     this.controls?.target.copy(snapshot.target);
@@ -60621,8 +60608,6 @@ class WebGLPlotBase extends Plot {
   }
 
   remove() {
-    this._layoutObserver?.disconnect();
-    this._layoutObserver = null;
     super.remove();
     this.renderObserverId = null;
 
@@ -62515,12 +62500,12 @@ function bindMeshCutDrag(plot) {
 
 // Display the first timestep of a TM3 mesh in a supplied WebGL scene.
 
-const type$5 = "TriMesh3D";
+const type$7 = "TriMesh3D";
 const surface$5 = "webgl";
 
 const flag = { type: "boolean" };
 const ticks = { type: "integer", minimum: 1, maximum: 50 };
-const schema$5 = {
+const schema$7 = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -62566,7 +62551,7 @@ const schema$5 = {
   state: emptyState,
 };
 
-function validate$6({ layout }) {
+function validate$7({ layout }) {
   const cuts = layout.cuts ?? [];
   const names = new Set(cuts.map(cut => cut.dimensionName ?? "dim1"));
   if (names.size !== cuts.length) {
@@ -62990,7 +62975,7 @@ class Renderer$3 {
 }
 
 class Component$5 extends WebGLPlotBase {
-  static componentType = type$5;
+  static componentType = type$7;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -63082,9 +63067,6 @@ class Component$5 extends WebGLPlotBase {
     controls.saveState();
     if (this.twoD) {
       controls.enableRotate = false;
-    }
-    if (this.twoD || this.boardState?.embedded) {
-      controls.enableDamping = false;
     }
   }
 
@@ -63325,10 +63307,10 @@ class Component$5 extends WebGLPlotBase {
 
 var TriMesh3D = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$5,
+  type: type$7,
   surface: surface$5,
-  schema: schema$5,
-  validate: validate$6,
+  schema: schema$7,
+  validate: validate$7,
   readTM3: readTM3,
   Renderer: Renderer$3,
   Component: Component$5
@@ -67247,7 +67229,7 @@ class GLTFParser {
 
 			}
 
-			const group = new Group();
+			const group = new Group$1();
 
 			if ( meshDef.extensions ) addUnknownExtensionsToUserData( extensions, group, meshDef );
 
@@ -67628,7 +67610,7 @@ class GLTFParser {
 
 			} else if ( objects.length > 1 ) {
 
-				node = new Group();
+				node = new Group$1();
 
 			} else if ( objects.length === 1 ) {
 
@@ -67718,7 +67700,7 @@ class GLTFParser {
 
 		// Loader returns Group, not Scene.
 		// See: https://github.com/mrdoob/three.js/issues/18342#issuecomment-578981172
-		const scene = new Group();
+		const scene = new Group$1();
 		if ( sceneDef.name ) scene.name = parser.createUniqueName( sceneDef.name );
 
 		assignExtrasToUserData( scene, sceneDef );
@@ -68135,7 +68117,7 @@ function shadeGltfMesh(node, onReplace) {
 
 // Display one glTF model on a standalone or shared WebGL canvas.
 
-const type$4 = "GLTFViewer";
+const type$6 = "GLTFViewer";
 const surface$4 = "webgl";
 
 const vector$1 = {
@@ -68144,7 +68126,7 @@ const vector$1 = {
   maxItems: 3,
   items: { type: "number" },
 };
-const schema$4 = {
+const schema$6 = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -68166,7 +68148,7 @@ const schema$4 = {
   state: emptyState,
 };
 
-function validate$5({ layout }) {
+function validate$6({ layout }) {
   const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
   for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
     const lengthSquared = axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2;
@@ -68180,6 +68162,15 @@ function validate$5({ layout }) {
   if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
     throw new TypeError("The camera direction and up vector must not be parallel.");
   }
+}
+
+/** Parse a validated, self-contained GLB without permitting secondary requests. */
+function parseGLB(buffer) {
+  const manager = new LoadingManager();
+  manager.setURLModifier(() => {
+    throw new Error("External resources are unavailable in a session GLB.");
+  });
+  return new GLTFLoader(manager).parseAsync(buffer, "");
 }
 
 class Renderer$2 {
@@ -68322,7 +68313,7 @@ function frameGLTF(camera, controls, modelRoot, direction = [0, 0, 1]) {
 }
 
 class Component$4 extends WebGLPlotBase {
-  static componentType = type$4;
+  static componentType = type$6;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -68333,13 +68324,17 @@ class Component$4 extends WebGLPlotBase {
 
     this.loader = new GLTFLoader();
     this.modelRenderer = null;
-    this._lastUrl = null;
+    this._lastSource = null;
     this._pendingModel = null;
     this._fitOnResize = false;
   }
 
   get modelRoot() {
     return this.modelRenderer?.modelRoot ?? null;
+  }
+
+  get modelSource() {
+    return this.data?.glb ?? this.data?.url;
   }
 
   getCameraSpec() {
@@ -68352,13 +68347,6 @@ class Component$4 extends WebGLPlotBase {
     };
   }
 
-  configureControls(controls) {
-    if (this.boardState?.embedded) {
-      // A reset should stop any residual movement from a drag.
-      controls.enableDamping = false;
-    }
-  }
-
   onControlsChange() {
     // Keep a user-selected or synchronised view when a pane changes width.
     this._fitOnResize = false;
@@ -68368,16 +68356,21 @@ class Component$4 extends WebGLPlotBase {
     const aspect = this.camera?.aspect;
     super.resizeCamera();
     if (this._fitOnResize && aspect !== this.camera?.aspect) {
-      this.resetView();
+      this.fitCamera();
     }
+  }
+
+  fitCamera() {
+    frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
+    // Framing can fire a controls change. Resume fitting after that event.
+    this._fitOnResize = true;
   }
 
   resetView() {
     if (!this.modelRoot) {
       return;
     }
-    frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
-    this._fitOnResize = this.boardState?.embedded === true;
+    this.fitCamera();
     this.requestRender();
   }
 
@@ -68386,34 +68379,37 @@ class Component$4 extends WebGLPlotBase {
       return;
     }
 
-    const url = this.data?.url;
+    const source = this.modelSource;
     // Invalidate any other load even when returning to the model already on screen.
-    if (this._pendingModel?.url !== url) {
+    if (this._pendingModel?.source !== source) {
       this._pendingModel = null;
     }
-    if (!url) {
+    if (!source) {
       this.modelRenderer?.update({ gltf: null });
-      this._lastUrl = null;
+      this._lastSource = null;
       return;
     }
 
-    if (url !== this._lastUrl) {
+    if (source !== this._lastSource) {
       if (this._pendingModel) {
         return this._pendingModel.ready;
       }
 
-      const request = { url };
+      const request = { source };
       this._pendingModel = request;
-      request.ready = this.loadModel(url, request);
+      request.ready = this.loadModel(request);
       await request.ready;
     }
   }
 
-  async loadModel(url, request) {
+  async loadModel(request) {
     // A URL can be selected again while an older request for it is still in flight.
-    const isCurrent = () => this._pendingModel === request && this.data?.url === url;
+    const { source } = request;
+    const isCurrent = () => this._pendingModel === request && this.modelSource === source;
     try {
-      const gltf = await this.loader.loadAsync(url);
+      const gltf = source instanceof ArrayBuffer
+        ? await parseGLB(source)
+        : await this.loader.loadAsync(source);
       if (!isCurrent()) {
         disposeGLTF(gltf);
         return;
@@ -68422,9 +68418,9 @@ class Component$4 extends WebGLPlotBase {
       this.modelRenderer ??= new Renderer$2({ scene: this.scene });
       this.modelRenderer.update({ gltf });
       if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
-        this.resetView();
+        this.fitCamera();
       }
-      this._lastUrl = url;
+      this._lastSource = source;
     } catch (error) {
       if (isCurrent()) {
         throw error;
@@ -68440,17 +68436,18 @@ class Component$4 extends WebGLPlotBase {
     this._pendingModel = null;
     this.modelRenderer?.destroy();
     this.modelRenderer = null;
-    this._lastUrl = null;
+    this._lastSource = null;
     super.remove();
   }
 }
 
 var GLTFViewer = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$4,
+  type: type$6,
   surface: surface$4,
-  schema: schema$4,
-  validate: validate$5,
+  schema: schema$6,
+  validate: validate$6,
+  parseGLB: parseGLB,
   Renderer: Renderer$2,
   disposeGLTF: disposeGLTF,
   frameGLTF: frameGLTF,
@@ -68459,10 +68456,10 @@ var GLTFViewer = /*#__PURE__*/Object.freeze({
 
 // Draw profiles and dimension cuts in data coordinates on a supplied scene.
 
-const type$3 = "LineSeriesGL";
+const type$5 = "LineSeriesGL";
 const surface$3 = "webgl";
 
-const schema$3 = {
+const schema$5 = {
   data: lineData,
   layout: {
     type: "object",
@@ -68475,7 +68472,7 @@ const schema$3 = {
   state: emptyState,
 };
 
-function validate$4({ data, layout }) {
+function validate$5({ data, layout }) {
   validateLineData(data, layout);
 }
 
@@ -68810,7 +68807,7 @@ class Renderer$1 {
 }
 
 class Component$3 extends WebGLPlotBase {
-  static componentType = type$3;
+  static componentType = type$5;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -68839,7 +68836,6 @@ class Component$3 extends WebGLPlotBase {
 
   configureControls(controls) {
     controls.enableRotate = false;
-    controls.enableDamping = false;
     controls.zoomSpeed = 3;
   }
 
@@ -68902,18 +68898,58 @@ class Component$3 extends WebGLPlotBase {
 
 var LineSeriesGL = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$3,
+  type: type$5,
   surface: surface$3,
-  schema: schema$3,
-  validate: validate$4,
+  schema: schema$5,
+  validate: validate$5,
   Renderer: Renderer$1,
   Component: Component$3
 });
 
 // Display one range input for each configured shared dimension.
 
+const type$4 = "DimensionSliders";
+
+const slider = {
+  type: "object",
+  additionalProperties: false,
+  required: ["dimensionName"],
+  properties: {
+    dimensionName: nonblank,
+    min: { type: "number" },
+    max: { type: "number" },
+    step: { type: "number", exclusiveMinimum: 0 },
+    value: { type: "number" },
+  },
+};
+
+const schema$4 = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    required: ["sliders"],
+    properties: { sliders: { type: "array", items: slider } },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: { ...commonLayout, margin },
+  },
+  state: emptyState,
+};
+
+function validate$4({ data }) {
+  const names = new Set();
+  for (const { dimensionName, min = 0, max = 1, value = min } of data.sliders) {
+    if (names.has(dimensionName) || min >= max || value < min || value > max) {
+      throw new TypeError(`Invalid range, value or repeated slider for "${dimensionName}".`);
+    }
+    names.add(dimensionName);
+  }
+}
+
 class DimensionSliders extends Plot {
-  static componentType = "DimensionSliders";
+  static componentType = type$4;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -68954,7 +68990,7 @@ class DimensionSliders extends Plot {
       slider.max = config.max ?? 1;
       slider.step = config.step ?? 0.01;
       slidersByName.set(name, slider);
-      initialValues.set(name, config.value ?? 0);
+      initialValues.set(name, config.value ?? slider.min);
     }
 
     for (const [name, slider] of previousByName) {
@@ -69072,12 +69108,21 @@ class DimensionSliders extends Plot {
   }
 }
 
+var Sliders = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$4,
+  schema: schema$4,
+  validate: validate$4,
+  DimensionSliders: DimensionSliders,
+  Component: DimensionSliders
+});
+
 // Connect the board's categorical filter to a horizontal bar chart.
 
-const type$2 = "MetaDataBarChart";
+const type$3 = "MetaDataBarChart";
 const surface$2 = "svg";
 
-const schema$2 = {
+const schema$3 = {
   data: metadataData({ property }),
   layout: barLayout,
   state: {
@@ -69101,7 +69146,7 @@ function validate$3({ data, layout, state }) {
 }
 
 class Component$2 extends SvgPlotBase {
-  static componentType = type$2;
+  static componentType = type$3;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -69195,9 +69240,9 @@ class Component$2 extends SvgPlotBase {
 
 var MetaDataBarChart = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$2,
+  type: type$3,
   surface: surface$2,
-  schema: schema$2,
+  schema: schema$3,
   validate: validate$3,
   Renderer: BarChartRenderer,
   Component: Component$2
@@ -69495,10 +69540,10 @@ function rankCorrelations(rows, inputProperties, outputProperty) {
 
 // Compare each input property with one output across the current selection.
 
-const type$1 = "MetaDataRankCorrBarChart";
+const type$2 = "MetaDataRankCorrBarChart";
 const surface$1 = "svg";
 
-const schema$1 = {
+const schema$2 = {
   data: metadataData({
     inputProperties: { type: "array", minItems: 1, items: property, uniqueItems: true },
     outputProperty: property,
@@ -69526,7 +69571,7 @@ function validate$2({ data, layout }) {
 }
 
 class Component$1 extends SvgPlotBase {
-  static componentType = type$1;
+  static componentType = type$2;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -69576,9 +69621,9 @@ class Component$1 extends SvgPlotBase {
 
 var MetaDataRankCorrBarChart = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$1,
+  type: type$2,
   surface: surface$1,
-  schema: schema$1,
+  schema: schema$2,
   validate: validate$2,
   Renderer: BarChartRenderer,
   Component: Component$1
@@ -69586,7 +69631,7 @@ var MetaDataRankCorrBarChart = /*#__PURE__*/Object.freeze({
 
 // Display the visible tiles of a glTF dataset.
 
-const type = "ExtractTilesViewer";
+const type$1 = "ExtractTilesViewer";
 const surface = "webgl";
 
 const vector = {
@@ -69638,7 +69683,7 @@ const coordinates = {
   ],
 };
 
-const schema = {
+const schema$1 = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -69752,7 +69797,7 @@ class Renderer {
 }
 
 class Component extends WebGLPlotBase {
-  static componentType = type;
+  static componentType = type$1;
 
   constructor(options = {}) {
     options.layout = options.layout || {};
@@ -69770,10 +69815,6 @@ class Component extends WebGLPlotBase {
   initBindings() {
     super.initBindings();
     this.initCameraDimensionBindings();
-  }
-
-  configureControls(controls) {
-    controls.enableDamping = false;
   }
 
   onControlsChange() {
@@ -70146,6 +70187,7 @@ class TileManager {
     // Late results from the previous manifest must not enter the new scene or load count.
     this.version = version;
     this._resetTiles();
+    this.reads = new AbortController();
     this.manifest = manifest;
     this.documentUrl = documentUrl;
     this.tileBaseUrl = deduceTileBaseUrl(manifestUrl, manifest, documentUrl);
@@ -70329,15 +70371,21 @@ class TileManager {
 
   async _loadTile(tileId) {
     const meta = this.byId.get(tileId);
-    if (!meta || !meta.url) {
+    if (!meta || (!meta.url && !meta.readGLB)) {
       return;
     }
 
     const versionAtStart = this.version;
     this.inflight++;
     try {
-      const tileUrl = resolveTileUrl(meta.url, this.tileBaseUrl, this.documentUrl);
-      const gltf = await this.loader.loadAsync(tileUrl);
+      let gltf;
+      if (meta.readGLB) {
+        const bytes = await meta.readGLB(this.reads.signal);
+        gltf = await parseGLB(bytes);
+      } else {
+        const tileUrl = resolveTileUrl(meta.url, this.tileBaseUrl, this.documentUrl);
+        gltf = await this.loader.loadAsync(tileUrl);
+      }
       if (versionAtStart !== this.version) {
         disposeGLTF(gltf);
         return;
@@ -70439,6 +70487,7 @@ class TileManager {
   }
 
   _resetTiles() {
+    this.reads?.abort();
     this._tickLock = false;
     this._tickPending = false;
     for (const tileId of this.tiles.keys()) {
@@ -70455,9 +70504,9 @@ class TileManager {
 
 var ExtractTilesViewer = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type,
+  type: type$1,
   surface: surface,
-  schema: schema,
+  schema: schema$1,
   validate: validate$1,
   Renderer: Renderer,
   Component: Component
@@ -70465,44 +70514,38 @@ var ExtractTilesViewer = /*#__PURE__*/Object.freeze({
 
 // Look up plot classes by the stable type each class declares for saved boards.
 
+const definitions = [
+  Group, TriMesh3D, GLTFViewer, LineSeries, LineSeriesGL, Sliders, MetaDataBarChart,
+  MetaDataRankCorrBarChart, MetaDataScatter, MetaDataHistogram, ExtractTilesViewer,
+];
+
+function getPlotDefinition(type) {
+  return definitions.find(definition => definition.type === type);
+}
+
 function getPlotClasses() {
-  return [
-    PlotGroup,
-    Component$5,
-    Component$4,
-    Component$7,
-    Component$3,
-    DimensionSliders,
-    Component$2,
-    Component$1,
-    Component$6,
-    Component$8,
-    Component,
-  ];
+  return definitions.map(definition => definition.Component);
 }
 
 function getComponentFromType(type) {
-  if (!type) {
-    return;
-  }
-  return getPlotClasses().find((PlotClass) => PlotClass.componentType === type);
+  return getPlotDefinition(type)?.Component;
 }
 
 // Describe the metadata plots available from the filter menu.
 
 const filterPlotDefinitions = {
   Histogram: {
-    componentType: type$8,
+    componentType: type$a,
     dataNeeded: [{ name: "property", type: "continuous" }],
     getTitle: ({ property }) => property,
   },
   "Bar chart": {
-    componentType: type$2,
+    componentType: type$3,
     dataNeeded: [{ name: "property", type: "categorical" }],
     getTitle: ({ property }) => property,
   },
   "Scatter plot": {
-    componentType: type$6,
+    componentType: type$8,
     dataNeeded: [
       { name: "xProperty", type: "continuous" },
       { name: "yProperty", type: "continuous" },
@@ -70511,7 +70554,7 @@ const filterPlotDefinitions = {
     getTitle: ({ yProperty }) => yProperty,
   },
   "Rank correlation": {
-    componentType: type$1,
+    componentType: type$2,
     dataNeeded: [
       { name: "outputProperty", type: "continuous" },
       { name: "inputProperties", type: "continuous", array: true },
@@ -70615,15 +70658,22 @@ class Box extends Box$1 {
   }
 
   make() {
+    // Frame the plot or group as a unit. Keep the board-box 10px inset
+    // inside the frame without adding a second gutter to nested plots.
+    const framed = this.parentBoxId === this.boardId && this.component != null;
     if (this.embedded) {
       this.fixed = true;
-      if (this._defaultComponentMargin) {
+      if (!framed && this._defaultComponentMargin) {
         this.componentMargin = { top: 0, right: 0, bottom: 0, left: 0 };
       }
     }
     super.make();
+    const box = select$1(this.ownerDocument.getElementById(this.id));
+    if (framed) {
+      box.classed("dbslice-plot-box", true).classed("dbslice-editable", !this.fixed);
+    }
     // Only a click on the board background should open the plot group selector.
-    select$1(this.ownerDocument.getElementById(this.id)).on("click", (event) => {
+    box.on("click", (event) => {
       event.stopPropagation();
     });
   }
@@ -70697,32 +70747,44 @@ class Box extends Box$1 {
 
 // Instantiate a single controlled child from a PlotGroup template.
 
-function createItemBox(ctrl, itemId, highlightFilterId) {
-  // Each child requests one file. The group alone follows changes to the item list.
-  const fetchData = { ...ctrl.fetchData };
-  fetchData.url = fetchData.urlTemplate.replace("${itemId}", itemId);
-  delete fetchData.urlTemplate;
-  delete fetchData.itemIds;
-  delete fetchData.getItemIdsFromFilter;
-  delete fetchData.autoFetchOnFilterChange;
+function createItemBox(ctrl, itemId, highlightFilterId, sessionAssets) {
+  let fetchData;
+  if (sessionAssets) {
+    // Defer reading the selected case until the child mounts. Plot.getData
+    // aborts this request if a filter change removes the child.
+    const url = ctrl.data.url.replaceAll("${itemId}", () => encodeURIComponent(itemId));
+    const plot = { type: ctrl.type, data: { url } };
+    fetchData = { resolve: signal => sessionAssets.resolve(plot, signal) };
+  } else {
+    // The trusted board format carries membership on the controller.
+    fetchData = { ...ctrl.fetchData };
+    fetchData.url = fetchData.urlTemplate.replace("${itemId}", itemId);
+    delete fetchData.urlTemplate;
+    delete fetchData.itemIds;
+    delete fetchData.getItemIdsFromFilter;
+    delete fetchData.autoFetchOnFilterChange;
+  }
 
-  const layout = { ...ctrl.layout };
+  const layout = sessionAssets ? structuredClone(ctrl.layout ?? {}) : { ...ctrl.layout };
   if (highlightFilterId != null) {
     layout.filterId = highlightFilterId;
   }
   if (layout.title) {
-    layout.title = layout.title.replace("${itemId}", itemId);
+    layout.title = sessionAssets
+      ? layout.title.replaceAll("${itemId}", () => itemId)
+      : layout.title.replace("${itemId}", itemId);
   }
 
   const ComponentClass = getComponentFromType(ctrl.type);
   const component = new ComponentClass({ itemId, fetchData, layout });
+  const size = sessionAssets ? ctrl.position : layout;
 
   // The group's saved controller will create this viewer again on load.
   return new Box({
     x: 0,
     y: 0,
-    width: layout.width,
-    height: layout.height,
+    width: size?.width,
+    height: size?.height,
     component,
     persist: false,
   });
@@ -70730,12 +70792,32 @@ function createItemBox(ctrl, itemId, highlightFilterId) {
 
 // Coordinate the child plots and shared camera inside a scrollable box.
 
+const type = "PlotGroup";
+
+const schema = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      filterId: nonblank,
+      itemIds: { type: "array", items: itemId, uniqueItems: true },
+    },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: { ...commonLayout, margin, filterId: nonblank },
+  },
+  state: emptyState,
+};
+
 class PlotGroup extends Plot {
-  static componentType = "PlotGroup";
+  static componentType = type;
 
   constructor(options = {}) {
     super(options);
     this.ctrl = options.ctrl || null;
+    this.sessionAssets = options.sessionAssets;
   }
 
   createPlotArea() {
@@ -70752,9 +70834,20 @@ class PlotGroup extends Plot {
 
   initBindings() {
     super.initBindings();
-    this.boxState.sharedCamera ??= { position: null, rotation: null, zoom: null };
+    this.boxState.sharedCamera ??= { position: null, quaternion: null, zoom: null };
 
-    const source = this.ctrl?.fetchData;
+    let source = this.ctrl?.fetchData;
+    if (this.ctrl && this.sessionAssets) {
+      // A session declares membership once on the parent. The child only
+      // describes how to display each selected case.
+      const { filterId, itemIds } = this.data;
+      source = {
+        filterId,
+        itemIds,
+        getItemIdsFromFilter: filterId != null,
+        autoFetchOnFilterChange: true,
+      };
+    }
     if (source) {
       this.itemSelection = new ItemSelection(this, source, () => {
         this.requestUpdate();
@@ -70794,7 +70887,7 @@ class PlotGroup extends Plot {
 
     const highlightFilterId = this.itemSelection?.highlightFilterId;
     const boxesToAdd = Array.from(itemIdsToAdd, (itemId) => {
-      return createItemBox(this.ctrl, itemId, highlightFilterId);
+      return createItemBox(this.ctrl, itemId, highlightFilterId, this.sessionAssets);
     });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
   }
@@ -70806,1304 +70899,2025 @@ class PlotGroup extends Plot {
   }
 }
 
-// Coalesce redraws and deferred work on the board's animation frame.
+// Restore each shared filter constraint once, before mounting the boards.
+//
+// SessionSelections collects initial values while plots are prepared. An
+// existing selection, including an explicit clear, wins on a later mount.
 
-function runFrameTask(description, callback) {
-  const report = (error) => console.error(description, error);
-  try {
-    // Dispatch stays synchronous even when a callback starts asynchronous work.
-    const result = callback();
-    if (result?.then) {
-      Promise.resolve(result).catch(report);
-    }
-  } catch (error) {
-    report(error);
+const bindings = {
+  range: {
+    properties: "continuousProperties",
+    selections: "continuousFilterSelectedRanges",
+    request: "requestSetContinuousFilterRange",
+  },
+  selectedKeys: {
+    properties: "categoricalProperties",
+    selections: "categoricalFilterSelected",
+    request: "requestSetCategoricalFilter",
+  },
+};
+
+function selectionKey(type) {
+  if (type === "MetaDataHistogram") {
+    return "range";
+  }
+  if (type === "MetaDataBarChart") {
+    return "selectedKeys";
   }
 }
 
-class WebGLRenderEvent extends Observable {
-  get state() {
-    return super.state;
+function saveSelection(filter, plot) {
+  const key = selectionKey(plot.type);
+  if (!key) {
+    return;
   }
-
-  set state(value) {
-    if (this.manager?.existingRenderer) {
-      this.manager.redraw(this, value);
-      return;
-    }
-    this.draw(value);
+  const binding = bindings[key];
+  const dimId = filter[binding.properties].indexOf(plot.data.property);
+  const current = filter[binding.selections][dimId];
+  if (current !== undefined) {
+    plot.state = { [key]: current.slice() };
+  } else if (plot.state?.[key]) {
+    // Rebinding to an untouched filter must discard the old opening state.
+    delete plot.state;
   }
+}
 
-  draw(value) {
-    this._state = value;
-    // A flagged Observable signals a redraw without arguments and resets after delivery.
-    const pulse = this.flag && value;
-    const args = pulse ? [] : [value];
-
-    // The board's first listener sorts this array in place for the current draw.
-    // Unsubscribing during a draw replaces the array and can remove a later plot.
-    const observers = this.observers;
-    observers.forEach((entry) => {
-      if (observers !== this.observers && !this.observers.includes(entry)) {
-        return;
+// Store a constraint on the filter only if no saved plot carries it.
+function filterSpecs(filters, boards) {
+  const covered = new Map();
+  function visit(plot) {
+    const id = plot.data?.filterId;
+    const key = selectionKey(plot.type);
+    if (id && key) {
+      if (!covered.has(id)) {
+        covered.set(id, new Set());
       }
-      const source = entry.data?.boxId ?? `observer ${entry.id}`;
-      runFrameTask(`WebGL render failed for ${source}`, () => entry.observer(...args));
-    });
-    if (pulse) {
-      this._state = false;
+      covered.get(id).add(key + plot.data.property);
+    }
+    plot.plots?.forEach(visit);
+  }
+  for (const board of boards) {
+    board.plots.forEach(visit);
+  }
+  return filters.map(filter => {
+    const { id, datasetId } = filter;
+    const state = [];
+    for (const [key, binding] of Object.entries(bindings)) {
+      filter[binding.selections].forEach((values, index) => {
+        const property = filter[binding.properties][index];
+        if (values.length && !covered.get(id)?.has(key + property)) {
+          state.push({ property, [key]: values.slice() });
+        }
+      });
+    }
+    return state.length ? { id, datasetId, state } : { id, datasetId };
+  });
+}
+
+class SessionSelections {
+  constructor() {
+    this.pending = new Map();
+  }
+
+  collect(filter, property, state) {
+    const key = state?.range ? "range" : "selectedKeys";
+    const values = state?.[key];
+    if (!values) {
+      return;
+    }
+    const binding = bindings[key];
+    const dimId = filter[binding.properties].indexOf(property);
+    if (dimId < 0) {
+      throw new TypeError(`Unknown ${key} property "${property}" on filter "${filter.id}".`);
+    }
+    if (key === "selectedKeys") {
+      const categories = filter.categoricalUniqueValues[property];
+      if (values.some(value => !categories.includes(value))) {
+        throw new TypeError(`Unknown category for "${property}" on filter "${filter.id}".`);
+      }
+    }
+    if (filter[binding.selections][dimId] !== undefined) {
+      return;
+    }
+    if (!this.pending.has(filter)) {
+      this.pending.set(filter, new Map());
+    }
+    const selections = this.pending.get(filter);
+    const name = key + dimId;
+    const previous = selections.get(name)?.values;
+    if (previous && (previous.length !== values.length ||
+      previous.some((value, i) => key === "range" ? value !== values[i] : !values.includes(value)))) {
+      throw new TypeError(`Conflicting state for "${property}" on filter "${filter.id}".`);
+    }
+    selections.set(name, { binding, dimId, key, values });
+  }
+
+  apply() {
+    for (const [filter, selections] of this.pending) {
+      for (const { binding, dimId, key, values } of selections.values()) {
+        // The user might have changed this filter during an asset read.
+        if (filter[binding.selections][dimId] === undefined) {
+          filter[binding.request].state = { dimId, [key]: values, brushing: false };
+        }
+      }
     }
   }
 }
 
-class Scheduler {
-  constructor(renderEvent) {
-    this.renderEvent = renderEvent || null;
-    this.dirty = false;
-    this.stopped = false;
-    this.jobs = new Map();
-    this._loop = this._loop.bind(this);
-    this.window = globalThis;
-    this._frame = this.window.requestAnimationFrame(this._loop);
-  }
-
-  setWindow(win) {
-    if (win && win !== this.window && !this.stopped) {
-      this.window.cancelAnimationFrame(this._frame);
-      this.window = win;
-      this._frame = win.requestAnimationFrame(this._loop);
+function deepCompareStrict(a, b) {
+    const typeofa = typeof a;
+    if (typeofa !== typeof b) {
+        return false;
     }
-  }
-
-  markDirty() {
-    if (!this.stopped) {
-      this.dirty = true;
+    const aIsArray = Array.isArray(a);
+    const bIsArray = Array.isArray(b);
+    if (aIsArray !== bIsArray) {
+        return false;
     }
-  }
-
-  // A sibling board may already have started this frame's shared draw.
-  takeRedraw() {
-    const requested = this.dirty;
-    this.dirty = false;
-    return requested;
-  }
-
-  scheduleJob(key, job) {
-    if (this.stopped || !key || !job) {
-      return;
+    if (aIsArray) {
+        const length = a.length;
+        if (length !== b.length) {
+            return false;
+        }
+        for (let i = 0; i < length; i++) {
+            if (!deepCompareStrict(a[i], b[i])) {
+                return false;
+            }
+        }
+        return true;
     }
-    this.jobs.set(key, job);
-  }
-
-  cancelJob(key) {
-    this.jobs.delete(key);
-  }
-
-  stop() {
-    this.stopped = true;
-    if (this._frame !== null) {
-      this.window.cancelAnimationFrame(this._frame);
-      this._frame = null;
+    if (typeofa === 'object') {
+        if (!a || !b) {
+            return a === b;
+        }
+        const aKeys = Object.keys(a);
+        const bKeys = Object.keys(b);
+        const length = aKeys.length;
+        if (length !== bKeys.length) {
+            return false;
+        }
+        for (const k of aKeys) {
+            if (!Object.prototype.hasOwnProperty.call(b, k)) {
+                return false;
+            }
+            if (!deepCompareStrict(a[k], b[k])) {
+                return false;
+            }
+        }
+        return true;
     }
-    this.dirty = false;
-    this.jobs.clear();
-    this.renderEvent = null;
-  }
+    return a === b;
+}
 
-  _loop() {
-    this._frame = null;
-    if (this.stopped) {
-      return;
-    }
-
+function encodePointer(p) {
+    return encodeURITotal(escapePointer(p)).replace(/#/g, '%23');
+}
+function escapePointer(p) {
+    return p.replace(/~/g, '~0').replace(/\//g, '~1');
+}
+const loneSurrogateOrOtherText = /([\ud800-\udfff])|[^\ud800-\udfff]+/gu;
+function encodeURITotal(text) {
     try {
-      if (this.renderEvent && this.takeRedraw()) {
-        runFrameTask("Board render failed", () => {
-          this.renderEvent.state = { redraw: true };
-        });
-      }
+        return encodeURI(text);
+    }
+    catch {
+        return text.replace(loneSurrogateOrOtherText, (part, surrogate) => surrogate ? encodeLoneSurrogate(surrogate) : encodeURI(part));
+    }
+}
+function encodeLoneSurrogate(surrogate) {
+    const code = surrogate.charCodeAt(0);
+    const second = 0x80 | ((code >> 6) & 0x3f);
+    const third = 0x80 | (code & 0x3f);
+    return `%ED%${second.toString(16)}%${third.toString(16)}`.toUpperCase();
+}
 
-      if (!this.jobs.size) {
+const hasDynamicRef = Symbol('hasDynamicRef');
+const dialects = Symbol('dialects');
+const retrievalAliases = Symbol('retrievalAliases');
+
+const draft2019 = 'https://json-schema.org/draft/2019-09/vocab/';
+const draft2020 = 'https://json-schema.org/draft/2020-12/vocab/';
+var Vocabulary;
+(function (Vocabulary) {
+    Vocabulary[Vocabulary["Applicator2019"] = 1] = "Applicator2019";
+    Vocabulary[Vocabulary["Applicator2020"] = 2] = "Applicator2020";
+    Vocabulary[Vocabulary["Applicator"] = 3] = "Applicator";
+    Vocabulary[Vocabulary["Validation"] = 4] = "Validation";
+    Vocabulary[Vocabulary["Unevaluated"] = 8] = "Unevaluated";
+    Vocabulary[Vocabulary["Format"] = 16] = "Format";
+    Vocabulary[Vocabulary["FormatAssertion"] = 32] = "FormatAssertion";
+    Vocabulary[Vocabulary["Legacy"] = 64] = "Legacy";
+})(Vocabulary || (Vocabulary = {}));
+const supported = {
+    [draft2019 + 'core']: 0,
+    [draft2019 + 'applicator']: Vocabulary.Applicator2019 | Vocabulary.Unevaluated,
+    [draft2019 + 'validation']: Vocabulary.Validation,
+    [draft2019 + 'format']: Vocabulary.Format,
+    [draft2019 + 'meta-data']: 0,
+    [draft2019 + 'content']: 0,
+    [draft2020 + 'core']: 0,
+    [draft2020 + 'applicator']: Vocabulary.Applicator2020,
+    [draft2020 + 'validation']: Vocabulary.Validation,
+    [draft2020 + 'unevaluated']: Vocabulary.Unevaluated,
+    [draft2020 + 'format-annotation']: 0,
+    [draft2020 + 'format-assertion']: Vocabulary.Format | Vocabulary.FormatAssertion,
+    [draft2020 + 'meta-data']: 0,
+    [draft2020 + 'content']: 0
+};
+const defaultVocabularies = Vocabulary.Legacy |
+    Vocabulary.Applicator |
+    Vocabulary.Validation |
+    Vocabulary.Unevaluated |
+    Vocabulary.Format;
+const defaults = { vocabularies: defaultVocabularies };
+const legacyVocabularies = defaultVocabularies & ~(Vocabulary.Applicator2020 | Vocabulary.Unevaluated);
+const byDraft = {
+    '4': { draft: '4', vocabularies: legacyVocabularies },
+    '7': { draft: '7', vocabularies: legacyVocabularies },
+    '2019-09': {
+        draft: '2019-09',
+        vocabularies: defaultVocabularies & ~Vocabulary.Applicator2020
+    },
+    '2020-12': {
+        draft: '2020-12',
+        vocabularies: defaultVocabularies & ~Vocabulary.Applicator2019
+    }
+};
+const standardDialects = new Map([
+    ['http://json-schema.org/draft-04/schema', byDraft['4']],
+    ['https://json-schema.org/draft-04/schema', byDraft['4']],
+    ['http://json-schema.org/draft-07/schema', byDraft['7']],
+    ['https://json-schema.org/draft-07/schema', byDraft['7']],
+    ['https://json-schema.org/draft/2019-09/schema', byDraft['2019-09']],
+    ['https://json-schema.org/draft/2020-12/schema', byDraft['2020-12']]
+]);
+const cache = new WeakMap();
+function resolveDialect(schema, draft, lookup) {
+    const dialect = lookup[dialects]?.get(schema);
+    if (typeof dialect === 'object')
+        return dialect;
+    const fallback = draft === undefined ? defaults : byDraft[draft];
+    if (!dialect || draft === '4' || draft === '7')
+        return fallback;
+    const meta = lookup[dialect];
+    if (typeof meta !== 'object' || !meta.$vocabulary)
+        return fallback;
+    const declaration = meta.$vocabulary;
+    const cached = cache.get(declaration);
+    if (cached !== undefined)
+        return cached;
+    let active = 0;
+    for (const [id, required] of Object.entries(declaration)) {
+        if (Object.hasOwn(supported, id)) {
+            active |= supported[id];
+        }
+        else if (required) {
+            throw new Error(`Unsupported required vocabulary "${id}" in "${dialect}".`);
+        }
+    }
+    if (declaration[draft2019 + 'core'] !== true &&
+        declaration[draft2020 + 'core'] !== true) {
+        throw new Error(`The core vocabulary must be required in "${dialect}".`);
+    }
+    const custom = {
+        draft: declaration[draft2020 + 'core'] ? '2020-12' : '2019-09',
+        vocabularies: active
+    };
+    cache.set(declaration, custom);
+    return custom;
+}
+
+const uriFragmentCharacter = /^[A-Za-z0-9._~!$&'()*+,;=:@/?-]$/;
+const uriPercentEncoding = /^%[0-9A-Fa-f]{2}$/;
+const uriUnreservedCharacter = /^[A-Za-z0-9._~-]$/;
+function normalizeURIFragment(fragment) {
+    let normalized = '';
+    for (let index = 0; index < fragment.length;) {
+        const character = fragment[index];
+        const encoded = fragment.slice(index, index + 3);
+        if (character === '%' && uriPercentEncoding.test(encoded)) {
+            const decoded = String.fromCharCode(parseInt(encoded.slice(1), 16));
+            normalized += uriUnreservedCharacter.test(decoded)
+                ? decoded
+                : encoded.toUpperCase();
+            index += 3;
+            continue;
+        }
+        const codePoint = String.fromCodePoint(fragment.codePointAt(index));
+        normalized += uriFragmentCharacter.test(codePoint)
+            ? codePoint
+            : encodeURIComponent(codePoint);
+        index += codePoint.length;
+    }
+    return normalized;
+}
+const loneSurrogate = /[\ud800-\udfff]/gu;
+function resolveURI(reference, baseURI) {
+    const url = new URL(reference.replace(loneSurrogate, encodePointer), baseURI.href);
+    url.hash = url.hash ? normalizeURIFragment(url.hash.slice(1)) : '';
+    return url;
+}
+function indexDialect(uri, baseURI) {
+    const standard = standardDialects.get(uri.endsWith('#') ? uri.slice(0, -1) : uri);
+    if (standard)
+        return standard;
+    const resolved = resolveURI(uri, baseURI).href.replace(/#$/, '');
+    return standardDialects.get(resolved) ?? resolved;
+}
+const schemaKeyword = {
+    additionalItems: true,
+    unevaluatedItems: true,
+    items: true,
+    contains: true,
+    contentSchema: true,
+    additionalProperties: true,
+    unevaluatedProperties: true,
+    propertyNames: true,
+    not: true,
+    if: true,
+    then: true,
+    else: true
+};
+const schemaArrayKeyword = {
+    prefixItems: true,
+    items: true,
+    allOf: true,
+    anyOf: true,
+    oneOf: true
+};
+const schemaMapKeyword = {
+    $defs: true,
+    definitions: true,
+    properties: true,
+    patternProperties: true,
+    dependencies: true,
+    dependentSchemas: true
+};
+const ignoredKeyword = {
+    id: true,
+    $id: true,
+    $ref: true,
+    $schema: true,
+    $anchor: true,
+    $dynamicRef: true,
+    $dynamicAnchor: true,
+    $vocabulary: true,
+    $comment: true,
+    default: true,
+    enum: true,
+    const: true,
+    required: true,
+    dependentRequired: true,
+    type: true,
+    maximum: true,
+    minimum: true,
+    exclusiveMaximum: true,
+    exclusiveMinimum: true,
+    multipleOf: true,
+    maxLength: true,
+    minLength: true,
+    pattern: true,
+    format: true,
+    maxItems: true,
+    minItems: true,
+    uniqueItems: true,
+    maxProperties: true,
+    minProperties: true
+};
+let initialBaseURI = typeof self !== 'undefined' &&
+    self.location &&
+    self.location.origin !== 'null'
+    ?
+        new URL(self.location.origin + self.location.pathname + location.search)
+    : new URL('https://github.com/cfworker');
+function dereference(schema, lookup = Object.create(null), baseURI = initialBaseURI, basePointer = '', registerIdentifiers = true) {
+    const retrievalURI = basePointer === '' && baseURI !== initialBaseURI
+        ? baseURI.href.split('#')[0]
+        : undefined;
+    const keys = retrievalURI !== undefined && lookup[retrievalURI] === undefined
+        ? []
+        : undefined;
+    const canonicalURI = indexSchema(schema, lookup, baseURI, basePointer, registerIdentifiers, keys);
+    if (keys &&
+        retrievalURI !== undefined &&
+        canonicalURI !== undefined &&
+        canonicalURI !== retrievalURI &&
+        lookup[retrievalURI] === undefined) {
+        registerAliases(lookup, keys, canonicalURI, retrievalURI);
+    }
+    return lookup;
+}
+function registerAliases(lookup, keys, canonicalURI, retrievalURI) {
+    let aliases = lookup[retrievalAliases];
+    if (!aliases) {
+        aliases = new Map();
+        Object.defineProperty(lookup, retrievalAliases, { value: aliases });
+    }
+    const added = new Map();
+    const prefix = canonicalURI + '#';
+    for (const key of keys) {
+        if (key !== canonicalURI && !key.startsWith(prefix))
+            continue;
+        const alias = retrievalURI + key.slice(canonicalURI.length);
+        const target = lookup[key];
+        if (target !== undefined && lookup[alias] === undefined) {
+            lookup[alias] = target;
+            added.set(alias, target);
+        }
+    }
+    aliases.set(retrievalURI, added);
+}
+function indexSchema(schema, lookup, baseURI, basePointer, registerIdentifiers, keys, dialect) {
+    let canonicalURI;
+    if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
+        const id = schema.$id || schema['id'];
+        if (id && registerIdentifiers) {
+            const url = resolveURI(id, baseURI);
+            if (url.hash.length > 1) {
+                lookup[url.href] = schema;
+                keys?.push(url.href);
+            }
+            else {
+                url.hash = '';
+                if (basePointer === '') {
+                    baseURI = url;
+                    canonicalURI = url.href;
+                }
+                else {
+                    indexSchema(schema, lookup, baseURI, '', true, undefined, dialect);
+                    registerIdentifiers = false;
+                    dialect = undefined;
+                }
+            }
+        }
+    }
+    else if (schema !== true && schema !== false) {
         return;
-      }
-
-      // Work queued by a job waits for the next frame. An earlier job may
-      // cancel or replace one in this snapshot, so check its identity again.
-      const pending = [...this.jobs];
-      for (const [key, job] of pending) {
-        if (this.jobs.get(key) !== job) {
-          continue;
+    }
+    const schemaURI = baseURI.href + (basePointer ? '#' + basePointer : '');
+    const aliases = basePointer === '' && lookup[retrievalAliases];
+    if (aliases) {
+        const added = aliases.get(schemaURI);
+        if (added) {
+            for (const [key, target] of added) {
+                if (lookup[key] === target)
+                    delete lookup[key];
+            }
+            aliases.delete(schemaURI);
         }
-        this.jobs.delete(key);
-        runFrameTask(`Scheduled job failed for ${String(key)}`, job);
-      }
-    } finally {
-      if (!this.stopped) {
-        this._frame = this.window.requestAnimationFrame(this._loop);
-      }
     }
-  }
-}
-
-// Rebuild a static box subtree before board-box assigns its runtime IDs.
-
-function createBoxFromJson(boxJson) {
-  const position = boxJson.position ?? { x: 0, y: 0, width: 250, height: 250 };
-  const options = boxJson.options ?? {};
-
-  // A plain container can still have children. Validate a group's controller
-  // here even though the group will create its viewers later.
-  const description = boxJson.component;
-  let component = null;
-  if (description != null) {
-    const Component = getComponentFromType(description.type);
-    if (!Component) {
-      throw new TypeError(`Unknown plot type "${description.type}"`);
+    if (lookup[schemaURI] !== undefined && lookup[schemaURI] !== schema) {
+        throw new Error(`Duplicate schema URI "${schemaURI}".`);
     }
-    const inputs = loadPlotInputs(description);
-    const { layout, data, fetchData, type, ctrl, itemId } = inputs;
-    if (ctrl && !getComponentFromType(ctrl.type)) {
-      throw new TypeError(`Unknown controller plot type "${ctrl.type}"`);
-    }
-    component = new Component({ layout, data, fetchData, type, ctrl, itemId });
-  }
-
-  const box = new Box({ ...position, ...options, component });
-  for (const child of boxJson.boxes ?? []) {
-    const childBox = createBoxFromJson(child);
-    box.addBox(childBox);
-  }
-  return box;
-}
-
-// Build the selection forms in the board's modal.
-
-function appendCancelLink(modalContent, onCancel) {
-  modalContent
-    .append("a")
-    .attr("class", "cancel")
-    .style("text-decoration", "none")
-    .style("position", "absolute")
-    .style("top", "0")
-    .style("right", "10px")
-    .style("cursor", "pointer")
-    .html("cancel")
-    .on("click", onCancel);
-}
-
-function latestFilterId(filters) {
-  return filters?.length ? filters[filters.length - 1].id : null;
-}
-
-class PlotInteractionController {
-  constructor(board) {
-    this.board = board;
-  }
-
-  getModalSelections(board = this.board) {
-    return this.getModalSelectionsByBoardId(board?.id);
-  }
-
-  getModalSelectionsByPlot(plot) {
-    return this.getModalSelectionsByBoardId(plot?.boardId);
-  }
-
-  getModalSelectionsByBoardId(boardId) {
-    if (!boardId) {
-      return { modal: null, modalContent: null };
-    }
-
-    const doc = this.board.ownerDocument;
-    return {
-      modal: select$1(doc.getElementById(`${boardId}-modal`)),
-      modalContent: select$1(doc.getElementById(`${boardId}-modal-content`)),
-    };
-  }
-
-  clearModal(board = this.board) {
-    const { modalContent } = this.getModalSelections(board);
-    modalContent?.selectAll("*").remove();
-  }
-
-  closeModal(board = this.board) {
-    const { modal, modalContent } = this.getModalSelections(board);
-    modal?.style("display", "none");
-    modalContent?.selectAll("*").remove();
-  }
-
-  openBoardPlotGroupSelector(board = this.board) {
-    const { modal, modalContent } = this.getModalSelections(board);
-    if (!modal || !modalContent) {
-      return;
-    }
-
-    board.clearWebGLRenderer();
-    this.clearModal(board);
-
-    appendCancelLink(modalContent, () => this.closeModal(board));
-    modalContent.append("h4").html("Add plot container");
-    modalContent.append("hr");
-
-    const buttonContainer = modalContent.append("div").attr("class", "button-container");
-
-    const detailedButton = buttonContainer
-      .append("button")
-      .attr("class", "button")
-      .html("Detail")
-      .on("click", () => {
-        this.createDetailedPlotGroup(board);
-        this.closeModal(board);
-      });
-    if (board.detailedContainer) {
-      detailedButton.attr("disabled", true);
-    }
-
-    const filterButton = buttonContainer
-      .append("button")
-      .attr("class", "button")
-      .html("Filters")
-      .on("click", () => {
-        this.createFilterPlotGroup(board);
-        this.closeModal(board);
-      });
-    if (board.filterContainer) {
-      filterButton.attr("disabled", true);
-    }
-
-    modal.style("display", "block");
-  }
-
-  createDetailedPlotGroup(board = this.board) {
-    board.detailedContainer = true;
-    const contextState = board.sharedStateByAncestorId?.context?.state;
-    const dataset = contextState?.datasets?.[0];
-    if (!dataset) {
-      return;
-    }
-
-    const detailBoxes = dataset.availablePlots.map((plotJson) => createBoxFromJson(plotJson));
-    const plotGroupBox = new Box({
-      x: 200,
-      y: 100,
-      width: 800,
-      height: 500,
-      margin: 0,
-      autoLayout: true,
-      component: new PlotGroup({
-        layout: { title: "Detail plots", icons: ["filter"] },
-      }),
-    });
-
-    // The board assigns the group's ID before its child boxes can be added.
-    board.sharedState.events.boxes.update.state = {
-      boxesToAdd: [plotGroupBox],
-      boxesToRemove: [],
-    };
-
-    const parentBox = board.boxes.find((box) => box.id === plotGroupBox.id);
-    const updateChildren = parentBox?.sharedState?.events?.boxes?.update;
-    if (updateChildren) {
-      updateChildren.state = {
-        boxesToAdd: detailBoxes,
-        boxesToRemove: [],
-      };
-    }
-  }
-
-  createFilterPlotGroup(board = this.board) {
-    board.filterContainer = true;
-    const contextState = board.sharedStateByAncestorId?.context?.state;
-    if (contextState) {
-      contextState.showFilters = true;
-    }
-
-    const datasetId = contextState?.datasets?.[0]?.id;
-    const filterId = latestFilterId(contextState?.filters);
-    if (!datasetId || !filterId) {
-      return;
-    }
-
-    const plotGroupBox = new Box({
-      x: 200,
-      y: 100,
-      width: 500,
-      height: 500,
-      margin: 0,
-      autoLayout: true,
-      component: new PlotGroup({
-        layout: {
-          title: "Filter plots",
-          filterPlots: true,
-          datasetId,
-          filterId,
-          icons: ["add"],
-        },
-      }),
-    });
-
-    board.sharedState.events.boxes.update.state = {
-      boxesToAdd: [plotGroupBox],
-      boxesToRemove: [],
-    };
-  }
-
-  openItemSelector(plot) {
-    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
-    if (!modal || !modalContent) {
-      return;
-    }
-
-    const datasets = plot.contextState?.datasets ?? [];
-    const datasetId = plot.itemSelection?.datasetId;
-    const dataset = datasets.find((entry) => entry.id === datasetId) ?? datasets[0];
-    const allItemIds = dataset?.data?.map((row) => row.itemId) || [];
-    const showFilters = plot.contextState?.showFilters;
-    const currentItemIds = plot.itemSelection?.itemIds ?? plot.itemIds ?? [];
-
-    this.clearModal(this.board);
-    modalContent.append("h4").html("Select items");
-    modalContent.append("hr");
-
-    if (showFilters) {
-      modalContent.append("h4").html("Filters:");
-      const filtersContainer = modalContent.append("div").attr("class", "button-container");
-      const filterIds = (plot.contextState?.filters || []).map((filter) => filter.id);
-
-      // Choosing a filter applies it immediately. The Apply button submits explicit IDs.
-      filtersContainer
-        .append("div")
-        .selectAll(".button")
-        .data(filterIds)
-        .enter()
-        .append("button")
-        .attr("class", "button")
-        .text((filterId) => filterId)
-        .on("click", (event, filterId) => {
-          this.applyFilterSelection(plot, filterId);
-          this.closeModal(this.board);
-        });
-      modalContent.append("hr");
-    }
-
-    modalContent.append("h4").html("Items:");
-    const checkboxContainer = modalContent.append("div").attr("class", "checkbox-container");
-    allItemIds.forEach((itemId) => {
-      const row = checkboxContainer.append("div").attr("class", "checkbox");
-      const checkbox = row
-        .append("input")
-        .datum(itemId)
-        .attr("type", "checkbox")
-        .attr("id", `checkbox-${itemId}`)
-        .attr("value", itemId);
-      if (currentItemIds.includes(itemId)) {
-        checkbox.attr("checked", true);
-      }
-
-      row.append("label")
-        .attr("for", `checkbox-${itemId}`)
-        .text(` ${itemId}`);
-    });
-
-    modalContent
-      .append("div")
-      .attr("class", "button-container")
-      .append("button")
-      .attr("class", "button")
-      .html("Apply")
-      .on("click", () => this.applySelectedItems(plot));
-
-    modal.node().scrollTop = 0;
-    modalContent.node().scrollTop = 0;
-    modal.style("display", "block");
-  }
-
-  applySelectedItems(plot) {
-    const { modalContent } = this.getModalSelectionsByPlot(plot);
-    if (!modalContent) {
-      return;
-    }
-
-    // D3 retains the original ID type and returns checked items in dataset order.
-    const itemIds = modalContent.selectAll("input:checked").data();
-    plot.itemIds = itemIds;
-
-    const fetchByItems = plot.boxEvents?.data?.fetchByItemIds;
-    if (fetchByItems) {
-      fetchByItems.state = { itemIds };
-    }
-
-    this.closeModal(this.board);
-  }
-
-  applyFilterSelection(plot, filterId) {
-    const fetchByFilter = plot.boxEvents?.data?.fetchByFilter;
-    if (fetchByFilter) {
-      fetchByFilter.state = { filterId };
-    }
-  }
-
-  openFilterPlotSelector(plot) {
-    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
-    if (!modal || !modalContent) {
-      return;
-    }
-
-    this.clearModal(this.board);
-    appendCancelLink(modalContent, () => this.closeModal(this.board));
-    modalContent.append("h4").html("Select plot type");
-    modalContent.append("hr");
-
-    modalContent
-      .append("div")
-      .attr("class", "button-container")
-      .selectAll(".button")
-      .data(getFilterPlotTypes())
-      .enter()
-      .append("button")
-      .attr("class", "button")
-      .text((plotType) => plotType)
-      .on("click", (event, plotType) => {
-        event.stopPropagation();
-        this.openFilterPlotConfiguration(plot, plotType);
-      });
-
-    modal.style("display", "block");
-  }
-
-  openFilterPlotConfiguration(plot, plotType) {
-    const { modal, modalContent } = this.getModalSelectionsByPlot(plot);
-    if (!modal || !modalContent) {
-      return;
-    }
-
-    const requestAddFilterPlot = plot.boxEvents?.plots?.addFilterPlot;
-    if (!requestAddFilterPlot) {
-      return;
-    }
-
-    const filterId =
-      plot.layout?.filterId ??
-      plot.data?.filterId ??
-      latestFilterId(plot.contextState?.filters);
-    if (!filterId) {
-      return;
-    }
-
-    const filter = (plot.contextState?.filters || []).find((entry) => entry.id === filterId);
-    if (!filter) {
-      return;
-    }
-
-    const definition = getFilterPlotDefinition(plotType);
-    if (!definition) {
-      return;
-    }
-
-    // Sort copies for display. The filter uses its original property order to index dimensions.
-    const propertyOptions = {
-      continuous: [...(filter.continuousProperties || [])].sort(),
-      categorical: [...(filter.categoricalProperties || [])].sort(),
-    };
-
-    const singleFields = definition.dataNeeded.filter((field) => !field.array);
-    const multipleFields = definition.dataNeeded.filter((field) => field.array);
-
-    modalContent.on("click", (event) => event.stopPropagation());
-    modalContent.append("hr");
-    modalContent.select(".dropdown-container").remove();
-
-    const form = modalContent.append("div").attr("class", "dropdown-container");
-    const dropdowns = form
-      .selectAll(".dropdown")
-      .data(singleFields)
-      .enter()
-      .append("div");
-
-    dropdowns.append("label").text((field) => field.name);
-    const selects = dropdowns
-      .append("select")
-      .on("click", (event) => event.stopPropagation())
-      .on("change input drag", (event) => event.stopPropagation());
-    selects.selectAll("option")
-      .data((field) => propertyOptions[field.type] || [])
-      .enter()
-      .append("option")
-      .text((property) => property);
-
-    // Property names can contain spaces and punctuation. Keep the controls scoped
-    // to their field and use the original names only as values and visible text.
-    const checkboxGroups = form.selectAll(".checkbox-group")
-      .data(multipleFields)
-      .join("div")
-      .attr("class", "checkbox-group");
-    checkboxGroups.append("p").text((field) => field.name);
-
-    const labels = checkboxGroups.selectAll(".checkbox")
-      .data((field) => propertyOptions[field.type] || [])
-      .join("div")
-      .attr("class", "checkbox")
-      .append("label");
-    labels.append("input")
-      .attr("type", "checkbox")
-      .attr("value", (property) => property);
-    labels.append("span").text((property) => ` ${property}`);
-
-    form
-      .append("button")
-      .attr("class", "button")
-      .text("Make plot")
-      .on("click", () => {
-        const dataProperties = {};
-        dropdowns.each(function (field, index) {
-          const selectedValue = select$1(this).select("select").property("value");
-          dataProperties[singleFields[index].name] = selectedValue;
-        });
-
-        checkboxGroups.each(function (field) {
-          const checked = select$1(this).selectAll("input:checked");
-          dataProperties[field.name] = checked.nodes().map((input) => input.value);
-        });
-
-        requestAddFilterPlot.state = { plotType, filterId, dataProperties };
-        modal.style("display", "none");
-        modalContent.selectAll("*").remove();
-      });
-  }
-}
-
-// Host a board-box tree and coordinate its plots on the shared renderer.
-
-function embeddedLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 } = {}) {
-  if (!Number.isSafeInteger(columns) || columns < 1) {
-    throw new RangeError("Expected a positive integer for layout.columns.");
-  }
-  if (!Number.isFinite(gap) || gap < 0) {
-    throw new RangeError("Expected a nonnegative layout.gap.");
-  }
-  if (![height, minColumnWidth].every(size => Number.isFinite(size) && size > 0)) {
-    throw new RangeError("Expected positive values for layout.height and layout.minColumnWidth.");
-  }
-  return { columns, gap, height, minColumnWidth };
-}
-
-class Board extends Board$1 {
-  constructor(options) {
-    options ||= {};
-    super(options);
-
-    this.embedded = options.embedded === true;
-    if (this.embedded) {
-      this.fixed = true;
-      this.layout = embeddedLayout(options.layout);
-    }
-
-    // Register the order update before any plot subscribes to the render pass.
-    const render = new WebGLRenderEvent({ flag: true, state: false });
-    render.subscribe(this.webGLRenderOrderUpdate.bind(this));
-    const setTrafficLight = createCommand(this, this.setTrafficLightColor, "green");
-    const scheduler = new Scheduler(render);
-    const plotInteractions = this.embedded ? null : new PlotInteractionController(this);
-
-    this.downloadIcon = !this.embedded && (options.downloadIcon ?? true);
-    this.sharedState = {
-      ...this.sharedState,
-      state: { trafficLight: "green", embedded: this.embedded },
-      services: { scheduler, plotInteractions },
-      events: {
-        boxes: { update: this.sharedState.requestUpdateBoxes },
-        webgl: { render },
-        ui: { setTrafficLight },
-      },
-    };
-    this.fetchCount = 0;
-    this.removed = false;
-    this._mount = null;
-  }
-
-  make(element) {
-    if (this.removed || this._mount) {
-      return;
-    }
-
-    // board-box renames and styles the caller's element in place. Save the
-    // original attributes before mounting so remove() can return the element.
-    const node = element ?? this.ownerDocument.getElementById(this.targetId);
-    if (!node?.isConnected) {
-      throw new Error("A board needs a connected target element.");
-    }
-    if (this.sharedState.ownerDocument && node.ownerDocument !== this.sharedState.ownerDocument) {
-      throw new Error("Mount the board in the same window as its WebGL manager.");
-    }
-    // When the caller passed the element directly, remember where to reopen it.
-    if (node.id) {
-      this.targetId = node.id;
-    }
-    const target = select$1(node);
-    this._mount = {
-      target,
-      id: target.attr("id"),
-      className: target.attr("class"),
-      style: target.attr("style"),
-      width: node.style.width,
-    };
-    super.make(node);
-
-    if (this.embedded) {
-      // Leave ordinary scrolling to the page. Shift-wheel reaches plot zoom controls.
-      target.on("wheel.dbslice", (event) => {
-        if (!event.shiftKey) {
-          event.stopPropagation();
-        }
-      }, { capture: true, passive: true });
-
-      const observer = new node.ownerDocument.defaultView.ResizeObserver(() => {
-        if (!this.removed && this.width !== node.clientWidth) {
-          this.update();
-        }
-      });
-      this._mount.observer = observer;
-      observer.observe(node);
-      return;
-    }
-
-    this._mount.modal = target.append("div")
-      .attr("class", "modal")
-      .attr("id", `${this.id}-modal`)
-      .on("click mousedown wheel", (event) => {
-        event.stopPropagation();
-      });
-    this._mount.modal.append("div")
-      .attr("class", "modal-content")
-      .attr("id", `${this.id}-modal-content`);
-    target.on("click.dbslice", this.boardClick.bind(this));
-
-    const toolbar = target.append("div")
-      .attr("class", "board-top-right-container")
-      .style("position", "absolute")
-      .style("top", "3px")
-      .style("right", "3px")
-      .style("display", "flex")
-      .style("align-items", "center")
-      .style("pointer-events", "auto")
-      .style("border", "1px solid lightgrey")
-      .style("border-radius", "4px")
-      .style("background-color", "white")
-      .style("padding", "2px");
-    this._mount.toolbar = toolbar;
-
-    const icons = toolbar.append("div")
-      .attr("class", "board-icons-container plot-icons");
-    const trafficLight = toolbar.append("div")
-      .attr("class", "board-traffic-light-container plot-icons")
-      .style("width", "20px")
-      .style("height", "20px");
-
-    if (this.downloadIcon) {
-      icons.append("div")
-        .attr("class", "plot-icon")
-        .style("display", "flex")
-        .style("justify-content", "center")
-        .style("align-items", "center")
-        .style("border-radius", "4px")
-        .style("background-color", "lightgrey")
-        .style("width", "20px")
-        .style("height", "20px")
-        .html(icon(faDownload).html)
-        .on("click", (event) => {
-          event.stopPropagation();
-          this.downloadJson();
-        });
-    }
-
-    trafficLight.append("svg").append("circle")
-      .attr("class", "board-traffic-light")
-      .attr("cx", 10)
-      .attr("cy", 10)
-      .attr("r", 8)
-      .attr("fill", "green");
-
-    if (this.showPlotGroupModalOnStart) {
-      this.plotGroupModal();
-    }
-  }
-
-  update() {
-    if (this.embedded) {
-      if (!this._mount) {
+    lookup[schemaURI] = schema;
+    keys?.push(schemaURI);
+    if (schema === true || schema === false) {
         return;
-      }
-      const { target, observer, width, className } = this._mount;
-      if (!observer) {
-        // board-box sets pixel dimensions before calling update() on first mount.
-        target.style("width", width || null);
-        if (className) {
-          target.classed(className, true);
+    }
+    if (basePointer === '' && schema.$schema) {
+        dialect = indexDialect(schema.$schema, baseURI);
+    }
+    if (dialect) {
+        (lookup[dialects] ??= new WeakMap()).set(schema, dialect);
+    }
+    if (schema.__absolute_uri__ === undefined) {
+        Object.defineProperty(schema, '__absolute_uri__', {
+            enumerable: false,
+            value: schemaURI
+        });
+    }
+    if (schema.$ref && schema.__absolute_ref__ === undefined) {
+        const url = resolveURI(schema.$ref, baseURI);
+        Object.defineProperty(schema, '__absolute_ref__', {
+            enumerable: false,
+            value: url.href
+        });
+    }
+    if (schema.$recursiveRef && schema.__absolute_recursive_ref__ === undefined) {
+        const url = resolveURI(schema.$recursiveRef, baseURI);
+        Object.defineProperty(schema, '__absolute_recursive_ref__', {
+            enumerable: false,
+            value: url.href
+        });
+    }
+    if (typeof schema.$dynamicRef === 'string') {
+        lookup[hasDynamicRef] = true;
+        if (schema.__absolute_dynamic_ref__ === undefined) {
+            const url = resolveURI(schema.$dynamicRef, baseURI);
+            Object.defineProperty(schema, '__absolute_dynamic_ref__', {
+                enumerable: false,
+                value: url.href
+            });
         }
-      }
-      this.width = target.node().clientWidth;
-      if (!this.width) {
-        // A hidden pane still needs to clear its former area on the shared canvas.
-        this.sharedState.services.scheduler.markDirty();
-        return;
-      }
-      this.arrangeBoxes();
-      target.style("height", `${this.height}px`);
     }
-    super.update();
-  }
-
-  arrangeBoxes() {
-    const { columns, height, gap, minColumnWidth } = this.layout;
-    const available = Math.floor((this.width + gap) / (minColumnWidth + gap));
-    const count = Math.max(1, Math.min(this.boxes.length, columns, available));
-    const rows = Math.ceil(this.boxes.length / count);
-    const width = (this.width - (count - 1) * gap) / count;
-    this.height = rows * height + Math.max(0, rows - 1) * gap;
-
-    // Only the board's direct children share this grid. Nested boxes retain
-    // their own sizing rules and the same plot instances across resizes.
-    this.boxes.forEach((box, index) => {
-      box.width = width;
-      box.height = height;
-      box.x = (index % count) * (width + gap);
-      box.y = Math.floor(index / count) * (height + gap);
-    });
-  }
-
-  toJson() {
-    const board = super.toJson();
-    board.position.downloadIcon = this.downloadIcon;
-    if (this.embedded) {
-      board.options = { embedded: true, layout: { ...this.layout } };
+    if (schema.$anchor && registerIdentifiers) {
+        const url = resolveURI('#' + schema.$anchor, baseURI);
+        lookup[url.href] = schema;
+        keys?.push(url.href);
     }
-    return board;
-  }
-
-  remove() {
-    if (this.removed) {
-      return;
+    if (typeof schema.$dynamicAnchor === 'string' && registerIdentifiers) {
+        const url = resolveURI('#' + schema.$dynamicAnchor, baseURI);
+        lookup[url.href] = schema;
+        keys?.push(url.href);
     }
-
-    this.removed = true;
-    this._mount?.observer?.disconnect();
-    this.sharedState.preventZoom = true;
-    this.sharedState.services.scheduler.stop();
-
-    // A late fetch or queued command must no longer reach the board's DOM,
-    // even during child teardown. These channels belong only to this board.
-    const { boxes, webgl, ui } = this.sharedState.events;
-    boxes.update.observers.length = 0;
-    webgl.render.observers.length = 0;
-    ui.setTrafficLight.observers.length = 0;
-    boxes.update.state = { boxesToAdd: [], boxesToRemove: [] };
-    this.fetchCount = 0;
-
-    for (const box of [...this.boxes]) {
-      this.removeBox(box.id);
-    }
-
-    const mounted = this._mount !== null;
-    if (mounted) {
-      const { target, id, className, style, modal, toolbar } = this._mount;
-      target.on(".dbslice", null);
-      if (!this.fixed) {
-        target.interrupt().on(".zoom", null).property("__zoom", null);
-      }
-      modal?.remove();
-      toolbar?.remove();
-      // Editors may detach a section before teardown. In that case board-box
-      // has disposed the plots but document lookups cannot remove their nodes.
-      if (!target.node().isConnected) {
-        target.selectAll(":scope > .board-box").remove();
-      }
-      target.attr("id", id).attr("class", className).attr("style", style);
-      this._mount = null;
-    }
-
-    this._unregister?.(mounted);
-    this._unregister = null;
-    delete this.sharedState.ownerDocument;
-    delete this.sharedStateByAncestorId.context;
-  }
-
-  boardClick() {
-    if (this.plotGroupDrop) {
-      this.positionPlotGroup();
-    } else {
-      this.plotGroupModal();
-    }
-  }
-
-  plotGroupModal() {
-    this.sharedState.services.plotInteractions?.openBoardPlotGroupSelector(this);
-  }
-
-  positionPlotGroup() {}
-
-  webGLRenderOrderUpdate() {
-    const board = this.ownerDocument?.getElementById(this.id);
-    if (!board) {
-      return;
-    }
-
-    const boxOrder = new Map();
-    board.querySelectorAll(".board-box").forEach((box, index) => {
-      boxOrder.set(box.id, index);
-    });
-
-    // Sort mounted plots in DOM order. Observers for the same box keep their
-    // subscription order and other listeners stay in their original slots.
-    const { observers } = this.sharedState.events.webgl.render;
-    const isMounted = (entry) => boxOrder.has(entry.data?.boxId);
-    const plots = observers.filter(isMounted);
-    plots.sort((a, b) => boxOrder.get(a.data.boxId) - boxOrder.get(b.data.boxId));
-
-    let nextPlot = 0;
-    observers.forEach((entry, index) => {
-      if (isMounted(entry)) {
-        observers[index] = plots[nextPlot];
-        nextPlot++;
-      }
-    });
-  }
-
-  customOnUpdateEnd() {
-    this.sharedState.events.webgl.render.state = true;
-  }
-
-  clearWebGLRenderer() {
-    // The shared drawing buffer must include the other boards after a clear.
-    this.sharedState.events.webgl.render.manager?.redraw();
-  }
-
-  setTrafficLightColor(status) {
-    if (status == "fetching") {
-      this.fetchCount++;
-    }
-    if (status == "fetched") {
-      this.fetchCount--;
-    }
-
-    const board = select$1(this.ownerDocument?.getElementById(this.id));
-    const colour = this.fetchCount > 0 ? "yellow" : "green";
-    board.select(".board-traffic-light").attr("fill", colour);
-  }
-}
-
-// Share a lazy Three.js renderer across boards in one application window.
-
-class WebGLManager {
-  constructor({ window: win = globalThis.window } = {}) {
-    this.window = win;
-    this.boards = new Set();
-    this._renderer = null;
-    this.disposed = false;
-    this.resize = this.resize.bind(this);
-    this.requestRender = this.requestRender.bind(this);
-  }
-
-  get existingRenderer() {
-    return this._renderer;
-  }
-
-  get renderer() {
-    if (this.disposed) {
-      throw new Error("The WebGL manager has been disposed.");
-    }
-    if (this._renderer) {
-      return this._renderer;
-    }
-
-    const doc = this.window.document;
-    const canvas = doc.createElement("canvas");
-    const renderer = new WebGLRenderer({
-      canvas,
-      alpha: true,
-      logarithmicDepthBuffer: true,
-      stencil: true,
-      antialias: true,
-    });
-    renderer.setScissorTest(true);
-    renderer.outputColorSpace = SRGBColorSpace;
-
-    canvas.className = "dbslice-canvas";
-    if (!doc.getElementById("dbslice-canvas")) {
-      canvas.id = "dbslice-canvas";
-    }
-    Object.assign(canvas.style, {
-      position: "fixed",
-      top: "0",
-      left: "0",
-      width: "100%",
-      height: "100%",
-      zIndex: "var(--dbslice-canvas-z, 1)",
-      pointerEvents: "none",
-    });
-    doc.body.append(canvas);
-    this._renderer = renderer;
-    this.window.addEventListener("resize", this.resize);
-    // Scroll does not bubble. Capture it from the page and nested pane scrollers.
-    this.window.addEventListener("scroll", this.requestRender, true);
-    this.resize();
-    return renderer;
-  }
-
-  register(board) {
-    if (this.disposed) {
-      throw new Error("The WebGL manager has been disposed.");
-    }
-    this.boards.add(board);
-    board.sharedState.ownerDocument = this.window?.document;
-    board.sharedState.events.webgl.render.manager = this;
-    board.sharedState.services.scheduler.setWindow(this.window);
-  }
-
-  unregister(board, mounted) {
-    this.boards.delete(board);
-    board.sharedState.events.webgl.render.manager = null;
-    if (mounted && this._renderer) {
-      this.redraw();
-    }
-  }
-
-  resize() {
-    const renderer = this._renderer;
-    if (!renderer) {
-      return;
-    }
-    const { clientWidth, clientHeight } = renderer.domElement;
-    const size = renderer.getSize(new Vector2());
-    const ratio = this.window.devicePixelRatio;
-    if (ratio === renderer.getPixelRatio() &&
-        size.width === clientWidth && size.height === clientHeight) {
-      return;
-    }
-
-    // Supply CSS pixels. The drawing buffer follows the window's pixel ratio.
-    renderer.setDrawingBufferSize(clientWidth, clientHeight, ratio);
-    this.requestRender();
-  }
-
-  requestRender() {
-    if (!this._renderer) {
-      return;
-    }
-    // The first live board's scheduler coalesces scroll and resize events.
-    const [board] = this.boards;
-    board?.sharedState.services.scheduler.markDirty();
-  }
-
-  redraw(source, value) {
-    const renderer = this._renderer;
-    if (!renderer || this.drawing) {
-      return;
-    }
-    this.drawing = true;
-    try {
-      // Clear stale pixels left by a scroll or a removed plot before applying
-      // the per-plot scissor and depth clears.
-      renderer.setScissorTest(false);
-      renderer.setClearColor(0x000000, 0);
-      renderer.clear();
-      renderer.setScissorTest(true);
-
-      for (const board of this.boards) {
-        const { events, services } = board.sharedState;
-        const render = events.webgl.render;
-        if (render === source) {
-          render.draw(value);
-        } else if (services.scheduler.takeRedraw()) {
-          render.draw({ redraw: true });
-        } else if (render.observers.some(entry => entry.data?.boxId)) {
-          render.draw(true);
+    for (let key in schema) {
+        if (ignoredKeyword[key]) {
+            continue;
         }
-      }
-    } finally {
-      this.drawing = false;
+        const keyBase = `${basePointer}/${encodePointer(key)}`;
+        const subSchema = schema[key];
+        if (Array.isArray(subSchema)) {
+            if (schemaArrayKeyword[key]) {
+                const length = subSchema.length;
+                for (let i = 0; i < length; i++) {
+                    indexSchema(subSchema[i], lookup, baseURI, `${keyBase}/${i}`, registerIdentifiers, keys, dialect);
+                }
+            }
+        }
+        else if (schemaMapKeyword[key]) {
+            for (let subKey in subSchema) {
+                indexSchema(subSchema[subKey], lookup, baseURI, `${keyBase}/${encodePointer(subKey)}`, registerIdentifiers, keys, dialect);
+            }
+        }
+        else {
+            indexSchema(subSchema, lookup, baseURI, keyBase, registerIdentifiers && schemaKeyword[key] === true, keys, dialect);
+        }
     }
-  }
-
-  dispose() {
-    if (this.disposed) {
-      return;
-    }
-    this.disposed = true;
-    for (const board of this.boards) {
-      this.unregister(board, false);
-    }
-    const renderer = this._renderer;
-    if (renderer) {
-      this.window.removeEventListener("resize", this.resize);
-      this.window.removeEventListener("scroll", this.requestRender, true);
-      renderer.domElement.remove();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      this._renderer = null;
-    }
-  }
+    return canonicalURI;
 }
 
-// Share named datasets, filters and WebGL services between a context's boards.
+const separator = /[\u002e\u3002\uff0e\uff61]/u;
+const disallowed = /[\p{Cn}\u0080-\u009f\u0600-\u0605\u061c\u06dd\u070f\u0890-\u0891\u08e2\u1680\u200e-\u200f\u2024-\u2026\u2028-\u202e\u2066-\u2069\u2488-\u249b\u2ff0-\u2fff\u31ef\u33c2\u33c7\u33d8\ud800-\uf8ff\ufe12\ufe19\ufe30\ufe52\ufff9-\ufffd\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1f100}\u{e0001}\u{e0020}-\u{e007f}\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]/u;
+const ignored = /[\u00ad\u034f\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b\u2060-\u2064\u206a-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0100}-\u{e01ef}]/u;
+const keepCase = /[\u00df\u0131\u03c2\u13a0-\u13f5\u{1d6a4}]/u;
+const uppercase = /[\u13f8-\u13fd\uab70-\uabbf]/u;
+const invalidLabelCharacter = /[^\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd}\u002d\u00b7\u0375\u05f3-\u05f4\u06fd-\u06fe\u0f0b\u13a0-\u13f5\u200c-\u200d\u3007\u30fb]|[\u00aa\u00b5\u00ba\u0133\u0140\u0149\u017f\u01c6\u01c9\u01cc\u01f3\u02b0-\u02b8\u02e0-\u02e4\u0340-\u0341\u0343-\u0345\u034f\u0374\u037a\u03d0-\u03d1\u03d5-\u03d6\u03f0-\u03f2\u03f5\u0587\u0640\u0675-\u0678\u07fa\u0958-\u095f\u09dc-\u09dd\u09df\u0a33\u0a36\u0a59-\u0a5b\u0a5e\u0b5c-\u0b5d\u0e33\u0eb3\u0edc-\u0edd\u0f43\u0f4d\u0f52\u0f57\u0f5c\u0f69\u0f73\u0f75-\u0f79\u0f81\u0f93\u0f9d\u0fa2\u0fa7\u0fac\u0fb9\u10fc\u1100-\u11ff\u13f8-\u13fd\u17b4-\u17b5\u180b-\u180d\u180f\u1c80-\u1c88\u1d2c-\u1d2e\u1d30-\u1d3a\u1d3c-\u1d4d\u1d4f-\u1d6a\u1d78\u1d9b-\u1dbf\u1e9a-\u1e9b\u1f71\u1f73\u1f75\u1f77\u1f79\u1f7b\u1f7d\u1f80-\u1f87\u1f90-\u1f97\u1fa0-\u1fa7\u1fb2-\u1fb4\u1fb7\u1fbe\u1fc2-\u1fc4\u1fc7\u1fd3\u1fe3\u1ff2-\u1ff4\u1ff7\u2071\u207f\u2090-\u209c\u20d0-\u20dc\u20e1\u20e5-\u20f0\u210a\u210e-\u210f\u2113\u212f\u2134-\u2139\u213c-\u213d\u2146-\u2149\u2c7c-\u2c7d\u2d6f\u302e-\u302f\u3031-\u3035\u303b\u309f\u30ff\u3131-\u318e\ua69c-\ua69d\ua770\ua7f1-\ua7f4\ua7f8-\ua7f9\ua960-\ua97c\uab5c-\uab5f\uab69\uab70-\uabbf\ud7b0-\ud7c6\ud7cb-\ud7fb\uf900-\ufa0d\ufa10\ufa12\ufa15-\ufa1e\ufa20\ufa22\ufa25-\ufa26\ufa2a-\ufa6d\ufa70-\ufad9\ufb00-\ufb06\ufb13-\ufb17\ufb1d\ufb1f-\ufb28\ufb2a-\ufb36\ufb38-\ufb3c\ufb3e\ufb40-\ufb41\ufb43-\ufb44\ufb46-\ufbb1\ufbd3-\ufd3d\ufd50-\ufd8f\ufd92-\ufdc7\ufdf0-\ufdfb\ufe00-\ufe0f\ufe70-\ufe72\ufe74\ufe76-\ufefc\uff10-\uff19\uff41-\uff5a\uff66-\uffbe\uffc2-\uffc7\uffca-\uffcf\uffd2-\uffd7\uffda-\uffdc\u{10781}-\u{10785}\u{10787}-\u{107b0}\u{107b2}-\u{107ba}\u{1ccf0}-\u{1ccf9}\u{1d165}-\u{1d169}\u{1d16d}-\u{1d172}\u{1d17b}-\u{1d182}\u{1d185}-\u{1d18b}\u{1d1aa}-\u{1d1ad}\u{1d242}-\u{1d244}\u{1d41a}-\u{1d433}\u{1d44e}-\u{1d454}\u{1d456}-\u{1d467}\u{1d482}-\u{1d49b}\u{1d4b6}-\u{1d4b9}\u{1d4bb}\u{1d4bd}-\u{1d4c3}\u{1d4c5}-\u{1d4cf}\u{1d4ea}-\u{1d503}\u{1d51e}-\u{1d537}\u{1d552}-\u{1d56b}\u{1d586}-\u{1d59f}\u{1d5ba}-\u{1d5d3}\u{1d5ee}-\u{1d607}\u{1d622}-\u{1d63b}\u{1d656}-\u{1d66f}\u{1d68a}-\u{1d6a5}\u{1d6c2}-\u{1d6da}\u{1d6dc}-\u{1d6e1}\u{1d6fc}-\u{1d714}\u{1d716}-\u{1d71b}\u{1d736}-\u{1d74e}\u{1d750}-\u{1d755}\u{1d770}-\u{1d788}\u{1d78a}-\u{1d78f}\u{1d7aa}-\u{1d7c2}\u{1d7c4}-\u{1d7c9}\u{1d7cb}\u{1d7ce}-\u{1d7ff}\u{1e030}-\u{1e06d}\u{1ee00}-\u{1ee03}\u{1ee05}-\u{1ee1f}\u{1ee21}-\u{1ee22}\u{1ee24}\u{1ee27}\u{1ee29}-\u{1ee32}\u{1ee34}-\u{1ee37}\u{1ee39}\u{1ee3b}\u{1ee42}\u{1ee47}\u{1ee49}\u{1ee4b}\u{1ee4d}-\u{1ee4f}\u{1ee51}-\u{1ee52}\u{1ee54}\u{1ee57}\u{1ee59}\u{1ee5b}\u{1ee5d}\u{1ee5f}\u{1ee61}-\u{1ee62}\u{1ee64}\u{1ee67}-\u{1ee6a}\u{1ee6c}-\u{1ee72}\u{1ee74}-\u{1ee77}\u{1ee79}-\u{1ee7c}\u{1ee7e}\u{1ee80}-\u{1ee89}\u{1ee8b}-\u{1ee9b}\u{1eea1}-\u{1eea3}\u{1eea5}-\u{1eea9}\u{1eeab}-\u{1eebb}\u{1fbf0}-\u{1fbf9}\u{2f800}-\u{2fa1d}\u{e0100}-\u{e01ef}]/u;
+const virama = /[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d3b-\u0d3c\u0d4d\u0dca\u0e3a\u0eba\u0f84\u1039-\u103a\u1714-\u1715\u1734\u17d2\u1a60\u1b44\u1baa-\u1bab\u1bf2-\u1bf3\u2d7f\ua806\ua82c\ua8c4\ua953\ua9c0\uaaf6\uabed\u{10a3f}\u{11046}\u{11070}\u{1107f}\u{110b9}\u{11133}-\u{11134}\u{111c0}\u{11235}\u{112ea}\u{1134d}\u{113ce}-\u{113d0}\u{11442}\u{114c2}\u{115bf}\u{1163f}\u{116b6}\u{1172b}\u{11839}\u{1193d}-\u{1193e}\u{119e0}\u{11a34}\u{11a47}\u{11a99}\u{11c3f}\u{11d44}-\u{11d45}\u{11d97}\u{11f41}-\u{11f42}\u{1612f}]/u;
+const joinsLeft = /[\u0620\u0626\u0628\u062a-\u062e\u0633-\u063f\u0641-\u0647\u0649-\u064a\u066e-\u066f\u0679-\u0687\u069a-\u06bf\u06c1-\u06c2\u06cc\u06ce\u06d0-\u06d1\u06fa-\u06fc\u06ff\u0712-\u0714\u071a-\u071d\u071f-\u0727\u0729\u072b\u072d-\u072e\u074e-\u0758\u075c-\u076a\u076d-\u0770\u0772\u0775-\u0777\u077a-\u077f\u07ca-\u07ea\u0841-\u0845\u0848\u084a-\u0853\u0855\u0860\u0862-\u0865\u0868\u0886\u0889-\u088d\u088f\u08a0-\u08a9\u08af-\u08b0\u08b3-\u08b8\u08ba-\u08c8\u1820-\u1878\u1887-\u18a8\u18aa\ua840-\ua872\u{10ac0}-\u{10ac4}\u{10acd}\u{10ad3}-\u{10adc}\u{10ade}-\u{10ae0}\u{10b80}\u{10b82}\u{10b86}-\u{10b88}\u{10b8a}-\u{10b8b}\u{10b8d}\u{10b90}\u{10d00}-\u{10d21}\u{10d23}\u{10ec3}-\u{10ec4}\u{10ec6}-\u{10ec7}\u{10f30}-\u{10f32}\u{10f34}-\u{10f44}\u{10f70}-\u{10f73}\u{10f76}-\u{10f81}\u{10fb0}\u{10fb2}-\u{10fb3}\u{10fb8}\u{10fbb}-\u{10fbc}\u{10fbe}-\u{10fbf}\u{10fc1}\u{10fc4}\u{1e922}-\u{1e943}]/u;
+const joinsRight = /[\u0620\u0622-\u063f\u0641-\u064a\u066e-\u066f\u0671-\u0673\u0679-\u06d3\u06d5\u06ee-\u06ef\u06fa-\u06fc\u06ff\u0710\u0712-\u072f\u074d-\u077f\u07ca-\u07ea\u0840-\u0858\u0860\u0862-\u0865\u0867-\u086a\u0870-\u0882\u0886\u0889-\u088f\u08a0-\u08ac\u08ae-\u08c8\u1820-\u1878\u1887-\u18a8\u18aa\ua840-\ua871\u{10ac0}-\u{10ac5}\u{10ac7}\u{10ac9}-\u{10aca}\u{10ace}-\u{10ad6}\u{10ad8}-\u{10ae1}\u{10ae4}\u{10b80}-\u{10b91}\u{10d01}-\u{10d23}\u{10ec2}-\u{10ec4}\u{10ec6}-\u{10ec7}\u{10f30}-\u{10f44}\u{10f70}-\u{10f81}\u{10fb0}\u{10fb2}-\u{10fb6}\u{10fb8}-\u{10fbf}\u{10fc1}-\u{10fc4}\u{1e922}-\u{1e943}]/u;
+const transparent = /[\p{Mn}\u{1e94b}]/u;
+const rtl = /[\u05d0-\u05ea\u05ef-\u05f4\u0620-\u063f\u0641-\u064a\u066e-\u066f\u0671-\u0674\u0679-\u06d3\u06d5\u06e5-\u06e6\u06ee-\u06ef\u06fa-\u06ff\u0710\u0712-\u072f\u074d-\u07a5\u07b1\u07c0-\u07ea\u07f4-\u07f5\u0800-\u0815\u081a\u0824\u0828\u0840-\u0858\u0860-\u086a\u0870-\u0887\u0889-\u088f\u08a0-\u08c9\ufe73\u{10800}-\u{10805}\u{10808}\u{1080a}-\u{10835}\u{10837}-\u{10838}\u{1083c}\u{1083f}-\u{10855}\u{10860}-\u{10876}\u{10880}-\u{1089e}\u{108e0}-\u{108f2}\u{108f4}-\u{108f5}\u{10900}-\u{10915}\u{10920}-\u{10939}\u{10940}-\u{10959}\u{10980}-\u{109b7}\u{109be}-\u{109bf}\u{10a00}\u{10a10}-\u{10a13}\u{10a15}-\u{10a17}\u{10a19}-\u{10a35}\u{10a60}-\u{10a7c}\u{10a80}-\u{10a9c}\u{10ac0}-\u{10ac7}\u{10ac9}-\u{10ae4}\u{10b00}-\u{10b35}\u{10b40}-\u{10b55}\u{10b60}-\u{10b72}\u{10b80}-\u{10b91}\u{10c00}-\u{10c48}\u{10cc0}-\u{10cf2}\u{10d00}-\u{10d23}\u{10d4a}-\u{10d4f}\u{10d6f}-\u{10d85}\u{10e80}-\u{10ea9}\u{10eb0}-\u{10eb1}\u{10ec2}-\u{10ec7}\u{10f00}-\u{10f1c}\u{10f27}\u{10f30}-\u{10f45}\u{10f70}-\u{10f81}\u{10fb0}-\u{10fc4}\u{10fe0}-\u{10ff6}\u{1e800}-\u{1e8c4}\u{1e922}-\u{1e943}\u{1e94b}\u{1e950}-\u{1e959}]/u;
+const arabicNumber = /[\u0660-\u0669\u{10d30}-\u{10d39}\u{10d40}-\u{10d49}]/u;
+const europeanNumber = /[\u0030-\u0039\u06f0-\u06f9]/u;
+const nonspacing = /(?![\u0cbf\u0cc6\u{11a07}-\u{11a08}\u{11c3f}])[\p{Mn}]/u;
+const neutral = /[\u002d\u00b7\u02b9-\u02ba\u02c6-\u02cf\u02ec\u0375\u200c-\u200d\u2e2f\u30fb\ua67f\ua717-\ua71f\ua788]/u;
 
-function checkId(id, kind) {
-  if (typeof id !== "string" || !id.trim()) {
-    throw new TypeError(`Expected a nonblank ${kind} ID.`);
-  }
+const digits = 'abcdefghijklmnopqrstuvwxyz0123456789';
+function threshold(k, bias) {
+    return Math.min(26, Math.max(1, k - bias));
+}
+function adaptBias(delta, size, first) {
+    delta = Math.floor(delta / (first ? 700 : 2));
+    delta += Math.floor(delta / size);
+    let bias = 0;
+    while (delta > (35 * 26) / 2) {
+        delta = Math.floor(delta / 35);
+        bias += 36;
+    }
+    return bias + Math.floor((36 * delta) / (delta + 38));
+}
+function decodePunycode(input) {
+    const delimiter = input.lastIndexOf('-');
+    if (delimiter === 0 || delimiter === input.length - 1)
+        return '';
+    const points = [];
+    for (let i = 0; i < delimiter; i++)
+        points.push(input.charCodeAt(i));
+    let cursor = delimiter + 1;
+    let point = 128;
+    let index = 0;
+    let bias = 72;
+    while (cursor < input.length) {
+        const size = points.length + 1;
+        const start = index;
+        let weight = 1;
+        for (let k = 36;; k += 36) {
+            if (cursor === input.length)
+                return '';
+            const digit = digits.indexOf(input[cursor++]);
+            if (digit < 0)
+                return '';
+            index += weight * digit;
+            if (index >= (0x110000 - point) * size)
+                return '';
+            const t = threshold(k, bias);
+            if (digit < t)
+                break;
+            weight *= 36 - t;
+        }
+        bias = adaptBias(index - start, size, start === 0);
+        point += Math.floor(index / size);
+        if (point >= 0xd800 && point <= 0xdfff)
+            return '';
+        index %= size;
+        points.splice(index, 0, point);
+        index++;
+    }
+    return String.fromCodePoint(...points);
+}
+function encodePunycode(label) {
+    const points = Array.from(label, char => char.codePointAt(0));
+    let output = label.replace(/[^\x00-\x7f]/gu, '');
+    const basic = output.length;
+    if (basic)
+        output += '-';
+    let handled = basic;
+    let point = 128;
+    let delta = 0;
+    let bias = 72;
+    while (handled < points.length) {
+        let next = 0x110000;
+        for (const cp of points) {
+            if (cp >= point && cp < next)
+                next = cp;
+        }
+        delta += (next - point) * (handled + 1);
+        point = next;
+        for (const cp of points) {
+            if (cp < point)
+                delta++;
+            if (cp !== point)
+                continue;
+            let q = delta;
+            for (let k = 36;; k += 36) {
+                const t = threshold(k, bias);
+                if (q < t)
+                    break;
+                output += digits[t + ((q - t) % (36 - t))];
+                q = Math.floor((q - t) / (36 - t));
+            }
+            output += digits[q];
+            bias = adaptBias(delta, handled + 1, handled === basic);
+            delta = 0;
+            handled++;
+        }
+        delta++;
+        point++;
+    }
+    return output;
 }
 
-function register(entries, resource, id, kind) {
-  checkId(id, kind);
-  // Dataset.createFilter() copies its dataset ID. Renaming the dataset would
-  // silently break existing bindings, including ones in another context.
-  if (resource.id !== undefined && resource.id !== id) {
-    throw new Error(`This ${kind} is already registered as "${resource.id}".`);
-  }
-  if (entries.includes(resource)) {
-    return resource;
-  }
-  if (entries.some(entry => entry.id === id)) {
-    throw new Error(`Duplicate ${kind} ID "${id}".`);
-  }
-  resource.id = id;
-  entries.push(resource);
-  return resource;
+function ucs2length(s) {
+    let result = 0;
+    let length = s.length;
+    let index = 0;
+    let charCode;
+    while (index < length) {
+        result++;
+        charCode = s.charCodeAt(index++);
+        if (charCode >= 0xd800 && charCode <= 0xdbff && index < length) {
+            charCode = s.charCodeAt(index);
+            if ((charCode & 0xfc00) == 0xdc00) {
+                index++;
+            }
+        }
+    }
+    return result;
 }
 
-class Context extends Context$1 {
-  constructor({ idPrefix = "", webgl } = {}) {
-    super();
-    if (typeof idPrefix !== "string" || /\s/.test(idPrefix)) {
-      throw new TypeError("Expected an idPrefix without whitespace.");
+function mapLabel(label) {
+    if (!/[^\x00-\x7f]/.test(label))
+        return label.toLowerCase();
+    if (disallowed.test(label))
+        return '';
+    let mapped = '';
+    for (const char of label) {
+        if (ignored.test(char))
+            continue;
+        const normalized = char.normalize('NFKC');
+        if (keepCase.test(char)) {
+            mapped += normalized;
+        }
+        else {
+            const upper = normalized.toUpperCase();
+            mapped += uppercase.test(char) ? upper : upper.toLowerCase();
+        }
     }
-    this.idPrefix = idPrefix;
-    this.webgl = webgl ?? new WebGLManager();
-    this._ownsWebGL = webgl == null;
-    this.disposed = false;
-    this.resizeCanvas = this.webgl.resize;
-
-    this.metaData = { datasets: [], filters: [] };
-    const createFilter = createCommand(this, this.createNewFilter);
-    const createStore = createCommand(this, this.createDerivedDataStore);
-    const save = createCommand(this, this.saveToDerivedData);
-    const createDimension = createCommand(this, this.createDimension);
-    const setDimension = createCommand(this, this.setDimension);
-
-    const context = this;
-    this.sharedState = {
-      state: {
-        datasets: this.metaData.datasets,
-        filters: this.metaData.filters,
-        derivedData: [],
-        dimensions: [],
-        showFilters: false,
-      },
-      services: {
-        get existingRenderer() {
-          return context.disposed ? null : context.webgl.existingRenderer;
-        },
-        get renderer() {
-          context._assertActive();
-          return context.webgl.renderer;
-        },
-      },
-      events: {
-        filters: { create: createFilter },
-        derivedData: { createStore, save },
-        dimensions: { create: createDimension, set: setDimension },
-      },
-    };
-    this.maxDataset = 0;
-    this.maxFilter = 0;
-  }
-
-  get getNewBoardId() {
-    const id = super.getNewBoardId;
-    return this.idPrefix ? `${this.idPrefix}-${id}` : id;
-  }
-
-  _assertActive() {
-    if (this.disposed) {
-      throw new Error("The context has been disposed.");
+    return mapped.normalize('NFC');
+}
+function validJoiners(label) {
+    const chars = Array.from(label);
+    for (let i = 0; i < chars.length; i++) {
+        const char = chars[i];
+        if (char !== '\u200c' && char !== '\u200d')
+            continue;
+        if (i > 0 && virama.test(chars[i - 1]))
+            continue;
+        if (char === '\u200d')
+            return false;
+        let before = i - 1;
+        let after = i + 1;
+        while (before >= 0 && transparent.test(chars[before]))
+            before--;
+        while (after < chars.length && transparent.test(chars[after]))
+            after++;
+        if (before < 0 ||
+            after === chars.length ||
+            !joinsLeft.test(chars[before]) ||
+            !joinsRight.test(chars[after])) {
+            return false;
+        }
     }
-  }
-
-  addBoard(boardOrOptions = {}) {
-    this._assertActive();
-    if (this.webgl.disposed) {
-      throw new Error("The WebGL manager has been disposed.");
-    }
-    // Preserve the board-box return value for an existing board. Supplying
-    // options instead constructs and returns the registered board.
-    const supplied = boardOrOptions instanceof Board;
-    const boxes = boardOrOptions.boxes ?? [];
-    if (!Array.isArray(boxes) || boxes.some(box => !(box instanceof Box$1))) {
-      throw new TypeError("Expected Box instances. Use addBoardFromJson for saved descriptions.");
-    }
-    const board = supplied ? boardOrOptions : new Board(boardOrOptions);
-    if (board.removed || board.sharedStateByAncestorId.context) {
-      throw new Error("A removed or registered board cannot be registered again.");
-    }
-    const id = super.addBoard(board);
-    this.webgl.register(board);
-    board._unregister = (mounted) => {
-      this.boards.splice(this.boards.indexOf(board), 1);
-      this.webgl.unregister(board, mounted);
-    };
-    return supplied ? id : board;
-  }
-
-  removeBoard(boardOrId) {
-    const board = this.boards.find((entry) => entry === boardOrId || entry.id === boardOrId);
-    if (!board) {
-      return false;
-    }
-
-    board.remove();
     return true;
-  }
+}
+function validLabelContext(label) {
+    if (/(?<!l)\u00b7|\u00b7(?!l)/u.test(label))
+        return false;
+    if (/\u0375(?!\p{Script=Greek})/u.test(label))
+        return false;
+    if (/(?<!\p{Script=Hebrew})[\u05f3\u05f4]/u.test(label))
+        return false;
+    if (label.includes('\u30fb') &&
+        !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(label)) {
+        return false;
+    }
+    return !(/[\u0660-\u0669]/.test(label) && /[\u06f0-\u06f9]/.test(label));
+}
+function bidiClass(char) {
+    if (rtl.test(char))
+        return 'R';
+    if (arabicNumber.test(char))
+        return 'AN';
+    if (europeanNumber.test(char))
+        return 'EN';
+    if (nonspacing.test(char))
+        return 'NSM';
+    if (neutral.test(char))
+        return 'neutral';
+    return 'L';
+}
+function validBidiLabel(label) {
+    const classes = Array.from(label, bidiClass);
+    while (classes.at(-1) === 'NSM')
+        classes.pop();
+    const last = classes.at(-1);
+    if (classes[0] === 'R') {
+        return (!classes.includes('L') &&
+            !(classes.includes('AN') && classes.includes('EN')) &&
+            (last === 'R' || last === 'AN' || last === 'EN'));
+    }
+    return (classes[0] === 'L' &&
+        !classes.includes('R') &&
+        !classes.includes('AN') &&
+        (last === 'L' || last === 'EN'));
+}
+function idnHostname(input) {
+    const labels = input.split(separator, 128);
+    if (labels.length > 127)
+        return false;
+    let length = labels.length - 1;
+    let bidi = false;
+    for (let i = 0; i < labels.length; i++) {
+        const mapped = mapLabel(labels[i]);
+        const encoded = mapped.startsWith('xn--');
+        let label = mapped;
+        if (encoded) {
+            if (!/^[a-z0-9-]{5,63}$/.test(mapped))
+                return false;
+            label = decodePunycode(mapped.slice(4));
+            if (label.normalize('NFC') !== label)
+                return false;
+        }
+        if (!label ||
+            ucs2length(label) > 63 ||
+            invalidLabelCharacter.test(label) ||
+            /^[-\p{M}]|-$|^..--/u.test(label) ||
+            !validLabelContext(label) ||
+            (/[\u200c\u200d]/.test(label) && !validJoiners(label))) {
+            return false;
+        }
+        const ascii = /[^\x00-\x7f]/.test(label)
+            ? 'xn--' + encodePunycode(label)
+            : label;
+        if (encoded && ascii !== mapped)
+            return false;
+        length += ascii.length;
+        if (ascii.length > 63 || length > 253)
+            return false;
+        labels[i] = label;
+        if (rtl.test(label) || arabicNumber.test(label))
+            bidi = true;
+    }
+    return !bidi || labels.every(validBidiLabel);
+}
 
-  dispose() {
-    if (this.disposed) {
-      return;
+const DATE = /^(\d\d\d\d)-(\d\d)-(\d\d)$/;
+const DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const TIME = /^(\d\d):(\d\d):(\d\d)(\.\d+)?(z|([+-])(\d\d):(\d\d))?$/i;
+const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[-0-9a-z]{0,61}[0-9a-z])?)*$/i;
+const URI_SCHEME = /^[a-z][a-z0-9+\-.]*:/i;
+const COLON_BEFORE_DELIM = /^[^/?#]*:/;
+const URIREF = /^(?:\/\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
+const URITEMPLATE = /^(?:(?:[^\x00-\x20\x7f"<>%\\^`{|}]|%[0-9a-f]{2})|\{[+#./;?&=,!@|]?(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9][0-9]{0,3}|\*)?(?:,(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9][0-9]{0,3}|\*)?)*\})*$/i;
+const URL_ = /^(?:(?:https?|ftp):\/\/)(?:\S+(?::\S*)?@)?(?:(?!10(?:\.\d{1,3}){3})(?!127(?:\.\d{1,3}){3})(?!169\.254(?:\.\d{1,3}){2})(?!192\.168(?:\.\d{1,3}){2})(?!172\.(?:1[6-9]|2\d|3[0-1])(?:\.\d{1,3}){2})(?:[1-9]\d?|1\d\d|2[01]\d|22[0-3])(?:\.(?:1?\d{1,2}|2[0-4]\d|25[0-5])){2}(?:\.(?:[1-9]\d?|1\d\d|2[0-4]\d|25[0-4]))|(?:(?:[a-z\u{00a1}-\u{ffff}0-9]+-?)*[a-z\u{00a1}-\u{ffff}0-9]+)(?:\.(?:[a-z\u{00a1}-\u{ffff}0-9]+-?)*[a-z\u{00a1}-\u{ffff}0-9]+)*(?:\.(?:[a-z\u{00a1}-\u{ffff}]{2,})))(?::\d{2,5})?(?:\/[^\s]*)?$/iu;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const JSON_POINTER = /^(?:\/(?:[^~/]|~0|~1)*)*$/;
+const JSON_POINTER_URI_FRAGMENT = /^#(?:\/(?:[a-z0-9_\-.!$&'()*+,;:=@]|%[0-9a-f]{2}|~0|~1)*)*$/i;
+const RELATIVE_JSON_POINTER = /^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)$/;
+const EMAIL_LOCAL_PART = /^(?:"(?:[\x20-\x21\x23-\x5b\x5d-\x7e\x80-\ud7ff\ue000-\u{10ffff}]|\\[\x20-\x7e])*"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~\x80-\ud7ff\ue000-\u{10ffff}-]+)$/u;
+const NON_ASCII = /[^\x00-\x7f]/;
+function email(input, international) {
+    const at = input.lastIndexOf('@');
+    if (at < 1 || at > 64 || at === input.length - 1)
+        return false;
+    const name = input.slice(0, at);
+    const host = input.slice(at + 1);
+    if (!EMAIL_LOCAL_PART.test(name))
+        return false;
+    if (NON_ASCII.test(name) &&
+        (!international || new TextEncoder().encode(name).length > 64)) {
+        return false;
     }
-    this.disposed = true;
-    for (const board of [...this.boards]) {
-      board.remove();
+    if (name[0] !== '"' &&
+        (name[0] === '.' || name.endsWith('.') || name.includes('..'))) {
+        return false;
     }
-    for (const group of Object.values(this.sharedState.events)) {
-      for (const command of Object.values(group)) {
-        command.observers.length = 0;
-      }
+    if (host.startsWith('[') && host.endsWith(']')) {
+        const address = host.slice(1, -1);
+        if (/^ipv6:/i.test(address))
+            return IPV6.test(address.slice(5));
+        return IPV4.test(address);
     }
-    const { datasets, filters, dimensions, derivedData } = this.sharedState.state;
-    for (const entries of [datasets, filters, dimensions, derivedData]) {
-      entries.length = 0;
+    if (international && NON_ASCII.test(host))
+        return idnHostname(host);
+    return HOSTNAME.test(host);
+}
+function hostname(input) {
+    return HOSTNAME.test(input) && (!input.includes('--') || idnHostname(input));
+}
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/;
+const IPV6 = /^((([0-9a-f]{1,4}:){7}([0-9a-f]{1,4}|:))|(([0-9a-f]{1,4}:){6}(:[0-9a-f]{1,4}|((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9a-f]{1,4}:){5}(((:[0-9a-f]{1,4}){1,2})|:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9a-f]{1,4}:){4}(((:[0-9a-f]{1,4}){1,3})|((:[0-9a-f]{1,4})?:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){3}(((:[0-9a-f]{1,4}){1,4})|((:[0-9a-f]{1,4}){0,2}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){2}(((:[0-9a-f]{1,4}){1,5})|((:[0-9a-f]{1,4}){0,3}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){1}(((:[0-9a-f]{1,4}){1,6})|((:[0-9a-f]{1,4}){0,4}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(:(((:[0-9a-f]{1,4}){1,7})|((:[0-9a-f]{1,4}){0,5}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:)))$/i;
+const DURATION = (input) => /^P(?:\d+W|(?:(?:\d+Y(?:\d+M(?:\d+D)?)?|\d+M(?:\d+D)?|\d+D)(?:T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S))?|T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S)))$/.test(input);
+function bind(r) {
+    return r.test.bind(r);
+}
+const format = {
+    date,
+    time: time.bind(undefined, true),
+    'date-time': date_time,
+    duration: DURATION,
+    uri,
+    'uri-reference': uriReference,
+    iri: str => URI_SCHEME.test(str) && iriReference(str),
+    'iri-reference': iriReference,
+    'uri-template': bind(URITEMPLATE),
+    url: bind(URL_),
+    email: str => email(str, false),
+    'idn-email': str => email(str, true),
+    hostname,
+    'idn-hostname': idnHostname,
+    ipv4: bind(IPV4),
+    ipv6: bind(IPV6),
+    regex: regex,
+    uuid: bind(UUID),
+    'json-pointer': bind(JSON_POINTER),
+    'json-pointer-uri-fragment': bind(JSON_POINTER_URI_FRAGMENT),
+    'relative-json-pointer': bind(RELATIVE_JSON_POINTER)
+};
+function isLeapYear(year) {
+    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+function date(str) {
+    const matches = str.match(DATE);
+    if (!matches)
+        return false;
+    const yearPart = matches[1];
+    const monthPart = matches[2];
+    const dayPart = matches[3];
+    if (!yearPart || !monthPart || !dayPart)
+        return false;
+    const year = +yearPart;
+    const month = +monthPart;
+    const day = +dayPart;
+    const maxDay = month == 2 && isLeapYear(year) ? 29 : DAYS[month];
+    return (month >= 1 &&
+        month <= 12 &&
+        day >= 1 &&
+        maxDay !== undefined &&
+        day <= maxDay);
+}
+function time(full, str) {
+    const matches = str.match(TIME);
+    if (!matches)
+        return false;
+    const hourPart = matches[1];
+    const minutePart = matches[2];
+    const secondPart = matches[3];
+    if (!hourPart || !minutePart || !secondPart)
+        return false;
+    const hour = +hourPart;
+    const minute = +minutePart;
+    const second = +secondPart;
+    const timeZone = matches[5];
+    const offsetSign = matches[6];
+    const offsetHour = +(matches[7] ?? 0);
+    const offsetMinute = +(matches[8] ?? 0);
+    if (hour > 23 ||
+        minute > 59 ||
+        second > 60 ||
+        offsetHour > 23 ||
+        offsetMinute > 59 ||
+        (full && timeZone === undefined)) {
+        return false;
     }
-    if (this._ownsWebGL) {
-      this.webgl.dispose();
+    if (second < 60)
+        return true;
+    const offsetDirection = offsetSign === '+' ? 1 : offsetSign === '-' ? -1 : 0;
+    const utcMinute = (hour * 60 +
+        minute -
+        offsetDirection * (offsetHour * 60 + offsetMinute) +
+        24 * 60) %
+        (24 * 60);
+    return utcMinute === 23 * 60 + 59;
+}
+const DATE_TIME_SEPARATOR = /t| /i;
+function date_time(str) {
+    const [datePart, timePart, extra] = str.split(DATE_TIME_SEPARATOR);
+    return (datePart !== undefined &&
+        timePart !== undefined &&
+        extra === undefined &&
+        date(datePart) &&
+        time(true, timePart));
+}
+const NOT_URI_FRAGMENT = /\/|:/;
+const URI_PATTERN = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
+function uriReference(str) {
+    const scheme = str.match(URI_SCHEME);
+    if (scheme) {
+        return URIREF.test(str.slice(scheme[0].length));
     }
-  }
+    return !COLON_BEFORE_DELIM.test(str) && URIREF.test(str);
+}
+function uri(str) {
+    return NOT_URI_FRAGMENT.test(str) && URI_PATTERN.test(str);
+}
+const IRI_UCSCHAR = /[\u00a0-\ud7ff\uf900-\ufdcf\ufdf0-\uffef\u{10000}-\u{1fffd}\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}\u{40000}-\u{4fffd}\u{50000}-\u{5fffd}\u{60000}-\u{6fffd}\u{70000}-\u{7fffd}\u{80000}-\u{8fffd}\u{90000}-\u{9fffd}\u{a0000}-\u{afffd}\u{b0000}-\u{bfffd}\u{c0000}-\u{cfffd}\u{d0000}-\u{dfffd}\u{e1000}-\u{efffd}]+/gu;
+const IRI_PRIVATE = /[\ue000-\uf8ff\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]+/gu;
+function iriReference(str) {
+    const query = str.indexOf('?');
+    if (query !== -1) {
+        const fragment = str.indexOf('#');
+        str = str.replace(IRI_PRIVATE, (chars, index) => index > query && (fragment === -1 || index < fragment)
+            ? encodeURIComponent(chars)
+            : chars);
+    }
+    return uriReference(str.replace(IRI_UCSCHAR, encodeURIComponent));
+}
+const Z_ANCHOR = /[^\\]\\Z/;
+function regex(str) {
+    if (Z_ANCHOR.test(str))
+        return false;
+    try {
+        new RegExp(str, 'u');
+        return true;
+    }
+    catch (e) {
+        return false;
+    }
+}
 
-  getDataset(id) {
-    return this.metaData.datasets.find(dataset => dataset.id === id);
-  }
-
-  addDataset(dataset, id = dataset.id) {
-    this._assertActive();
-    if (id === undefined) {
-      do {
-        id = `dataset-${this.maxDataset++}`;
-      } while (this.getDataset(id));
+function hasOwnProperty(instance, key) {
+    return Object.prototype.hasOwnProperty.call(instance, key);
+}
+function decimalInteger(value) {
+    const coefficientAndExponent = Math.abs(value).toString().split('e');
+    const coefficient = coefficientAndExponent[0];
+    const exponent = coefficientAndExponent[1] ?? '0';
+    const point = coefficient.indexOf('.');
+    const fractionLength = point === -1 ? 0 : coefficient.length - point - 1;
+    return [
+        BigInt(coefficient.replace('.', '')),
+        Number(exponent) - fractionLength
+    ];
+}
+function isMultipleOf(instance, divisor) {
+    if (!Number.isFinite(instance) || !Number.isFinite(divisor) || divisor <= 0) {
+        return false;
     }
-    return register(this.metaData.datasets, dataset, id, "dataset");
-  }
-
-  getFilter(id) {
-    return this.metaData.filters.find(filter => filter.id === id);
-  }
-
-  addFilter(filter, id = filter.id) {
-    this._assertActive();
-    if (id === undefined) {
-      do {
-        id = `filter-${this.maxFilter++}`;
-      } while (this.getFilter(id));
+    const [instanceCoefficient, instanceExponent] = decimalInteger(instance);
+    const [divisorCoefficient, divisorExponent] = decimalInteger(divisor);
+    const exponentDifference = instanceExponent - divisorExponent;
+    if (exponentDifference >= 0) {
+        return ((instanceCoefficient * 10n ** BigInt(exponentDifference)) %
+            divisorCoefficient ===
+            0n);
     }
-    return register(this.metaData.filters, filter, id, "filter");
-  }
-
-  getOrCreateFilter(id, datasetId) {
-    this._assertActive();
-    checkId(id, "filter");
-    const dataset = this.getDataset(datasetId);
-    if (!dataset) {
-      throw new Error(`Unknown dataset "${datasetId}".`);
-    }
-    const filter = this.getFilter(id);
-    if (filter) {
-      if (filter.datasetId !== datasetId) {
-        throw new Error(`Filter "${id}" already belongs to dataset "${filter.datasetId}".`);
-      }
-      return filter;
-    }
-    return this.addFilter(dataset.createFilter(), id);
-  }
-
-  createNewFilter({ datasetId }) {
-    this._assertActive();
-    const dataset = this.getDataset(datasetId);
-    if (dataset) {
-      return this.addFilter(dataset.createFilter());
-    }
-  }
-
-  createDerivedDataStore(data) {
-    this._assertActive();
-    const store = {
-      name: data.name,
-      data: [],
-      newData: new Observable({ flag: true, state: false }),
+    return (instanceCoefficient %
+        (divisorCoefficient * 10n ** BigInt(-exponentDifference)) ===
+        0n);
+}
+function validate(instance, schema, draftOrOptions, lookup = dereference(schema), shortCircuit = true, recursiveAnchor, instanceLocation, schemaLocation, evaluated, dynamicScope) {
+    const options = resolveOptions(draftOrOptions, shortCircuit);
+    return evaluate(instance, schema, options.draft, lookup, options, recursiveAnchor, instanceLocation, schemaLocation, evaluated, dynamicScope);
+}
+function resolveOptions(draftOrOptions, shortCircuit) {
+    const options = typeof draftOrOptions === 'object' ? draftOrOptions : undefined;
+    return {
+        draft: typeof draftOrOptions === 'string' ? draftOrOptions : options?.draft,
+        shortCircuit: options?.shortCircuit ?? shortCircuit,
+        formatVocabulary: options?.formatAssertions === false
+            ? Vocabulary.FormatAssertion
+            : Vocabulary.Format
     };
-    this.sharedState.state.derivedData.push(store);
+}
+function evaluate(instance, schema, draft, lookup, options, recursiveAnchor = null, instanceLocation = '#', schemaLocation = '#', evaluated = Object.create(null), dynamicScope = []) {
+    if (schema === true) {
+        return { valid: true, errors: [] };
+    }
+    if (schema === false) {
+        return {
+            valid: false,
+            errors: [
+                {
+                    instanceLocation,
+                    keyword: 'false',
+                    keywordLocation: instanceLocation,
+                    error: 'False boolean schema.'
+                }
+            ]
+        };
+    }
+    const rawInstanceType = typeof instance;
+    let instanceType;
+    switch (rawInstanceType) {
+        case 'boolean':
+        case 'number':
+        case 'string':
+            instanceType = rawInstanceType;
+            break;
+        case 'object':
+            if (instance === null) {
+                instanceType = 'null';
+            }
+            else if (Array.isArray(instance)) {
+                instanceType = 'array';
+            }
+            else {
+                instanceType = 'object';
+            }
+            break;
+        default:
+            throw new Error(`Instances of "${rawInstanceType}" type are not supported.`);
+    }
+    const dialect = resolveDialect(schema, draft, lookup);
+    draft = dialect.draft;
+    const active = dialect.vocabularies;
+    const pre2019 = draft === '4' || draft === '7';
+    const dynamic = dynamicScope !== null && draft === '2020-12';
+    const { $ref, __absolute_ref__, __absolute_recursive_ref__ } = schema;
+    const recursive = draft && draft !== '2019-09' ? undefined : schema;
+    const $recursiveRef = recursive?.$recursiveRef;
+    const $recursiveAnchor = recursive?.$recursiveAnchor;
+    const applicator = active & Vocabulary.Applicator ? schema : undefined;
+    const validation = active & Vocabulary.Validation ? schema : undefined;
+    const unevaluated = active & Vocabulary.Unevaluated ? schema : undefined;
+    const $not = applicator?.not;
+    const $anyOf = applicator?.anyOf;
+    const $allOf = applicator?.allOf;
+    const $oneOf = applicator?.oneOf;
+    const $if = draft === '4' ? undefined : applicator?.if;
+    const $type = validation?.type;
+    const $const = draft === '4' ? undefined : validation?.const;
+    const $enum = validation?.enum;
+    const { shortCircuit, formatVocabulary } = options;
+    const $format = active & formatVocabulary ? schema.format : undefined;
+    if ($format !== undefined &&
+        active & Vocabulary.FormatAssertion &&
+        !Object.hasOwn(format, $format)) {
+        throw new Error(`Unknown format "${$format}".`);
+    }
+    const errors = [];
+    let enteredResource = false;
+    if (dynamic && schema.__absolute_uri__ !== undefined) {
+        const uri = schema.__absolute_uri__;
+        const hash = uri.indexOf('#');
+        const resource = hash === -1 ? uri : uri.slice(0, hash);
+        if (dynamicScope[dynamicScope.length - 1] !== resource) {
+            dynamicScope.push(resource);
+            enteredResource = true;
+        }
+    }
+    if ($recursiveAnchor === true && recursiveAnchor === null) {
+        recursiveAnchor = schema;
+    }
+    if ($recursiveRef === '#') {
+        let refSchema = lookup[__absolute_recursive_ref__];
+        if (recursiveAnchor !== null &&
+            (refSchema === undefined || refSchema.$recursiveAnchor === true)) {
+            refSchema = recursiveAnchor;
+        }
+        const keywordLocation = `${schemaLocation}/$recursiveRef`;
+        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, evaluated, dynamicScope);
+        if (!result.valid) {
+            errors.push({
+                instanceLocation,
+                keyword: '$recursiveRef',
+                keywordLocation,
+                error: 'A subschema had errors.'
+            }, ...result.errors);
+        }
+    }
+    const subEvaluateds = [];
+    if (dynamic && schema.$dynamicRef !== undefined) {
+        const { $dynamicRef, __absolute_dynamic_ref__ } = schema;
+        const uri = __absolute_dynamic_ref__ || $dynamicRef;
+        let refSchema = lookup[uri];
+        if (refSchema === undefined) {
+            let message = `Unresolved $dynamicRef "${$dynamicRef}".`;
+            if (__absolute_dynamic_ref__ &&
+                __absolute_dynamic_ref__ !== $dynamicRef) {
+                message += `  Absolute URI "${__absolute_dynamic_ref__}".`;
+            }
+            message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
+            throw new Error(message);
+        }
+        const hashIndex = uri.indexOf('#');
+        const anchor = hashIndex === -1 ? '' : uri.slice(hashIndex + 1);
+        if (anchor !== '' &&
+            typeof refSchema === 'object' &&
+            refSchema.$dynamicAnchor === anchor) {
+            for (const resource of dynamicScope) {
+                const candidate = lookup[`${resource}#${anchor}`];
+                if (typeof candidate === 'object' &&
+                    candidate !== null &&
+                    candidate.$dynamicAnchor === anchor) {
+                    refSchema = candidate;
+                    break;
+                }
+            }
+        }
+        const keywordLocation = `${schemaLocation}/$dynamicRef`;
+        const subEvaluated = $ref === undefined ? evaluated : Object.create(null);
+        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, subEvaluated, dynamicScope);
+        if (result.valid) {
+            if (subEvaluated !== evaluated)
+                subEvaluateds.push(subEvaluated);
+        }
+        else {
+            errors.push({
+                instanceLocation,
+                keyword: '$dynamicRef',
+                keywordLocation,
+                error: 'A subschema had errors.'
+            }, ...result.errors);
+        }
+    }
+    if ($ref !== undefined) {
+        const uri = __absolute_ref__ || $ref;
+        const refSchema = lookup[uri];
+        if (refSchema === undefined) {
+            let message = `Unresolved $ref "${$ref}".`;
+            if (__absolute_ref__ && __absolute_ref__ !== $ref) {
+                message += `  Absolute URI "${__absolute_ref__}".`;
+            }
+            message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
+            throw new Error(message);
+        }
+        const keywordLocation = `${schemaLocation}/$ref`;
+        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, evaluated, dynamicScope);
+        if (!result.valid) {
+            errors.push({
+                instanceLocation,
+                keyword: '$ref',
+                keywordLocation,
+                error: 'A subschema had errors.'
+            }, ...result.errors);
+        }
+        if (pre2019) {
+            return { valid: errors.length === 0, errors };
+        }
+    }
+    if (Array.isArray($type)) {
+        let length = $type.length;
+        let valid = false;
+        for (let i = 0; i < length; i++) {
+            if (instanceType === $type[i] ||
+                ($type[i] === 'integer' &&
+                    instanceType === 'number' &&
+                    instance % 1 === 0 &&
+                    instance === instance)) {
+                valid = true;
+                break;
+            }
+        }
+        if (!valid) {
+            errors.push({
+                instanceLocation,
+                keyword: 'type',
+                keywordLocation: `${schemaLocation}/type`,
+                error: `Instance type "${instanceType}" is invalid. Expected "${$type.join('", "')}".`
+            });
+        }
+    }
+    else if ($type === 'integer') {
+        if (instanceType !== 'number' || instance % 1 || instance !== instance) {
+            errors.push({
+                instanceLocation,
+                keyword: 'type',
+                keywordLocation: `${schemaLocation}/type`,
+                error: `Instance type "${instanceType}" is invalid. Expected "${$type}".`
+            });
+        }
+    }
+    else if ($type !== undefined && instanceType !== $type) {
+        errors.push({
+            instanceLocation,
+            keyword: 'type',
+            keywordLocation: `${schemaLocation}/type`,
+            error: `Instance type "${instanceType}" is invalid. Expected "${$type}".`
+        });
+    }
+    if ($const !== undefined) {
+        if (instanceType === 'object' || instanceType === 'array') {
+            if (!deepCompareStrict(instance, $const)) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'const',
+                    keywordLocation: `${schemaLocation}/const`,
+                    error: `Instance does not match ${JSON.stringify($const)}.`
+                });
+            }
+        }
+        else if (instance !== $const) {
+            errors.push({
+                instanceLocation,
+                keyword: 'const',
+                keywordLocation: `${schemaLocation}/const`,
+                error: `Instance does not match ${JSON.stringify($const)}.`
+            });
+        }
+    }
+    if ($enum !== undefined) {
+        if (instanceType === 'object' || instanceType === 'array') {
+            if (!$enum.some(value => deepCompareStrict(instance, value))) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'enum',
+                    keywordLocation: `${schemaLocation}/enum`,
+                    error: `Instance does not match any of ${JSON.stringify($enum)}.`
+                });
+            }
+        }
+        else if (!$enum.some(value => instance === value)) {
+            errors.push({
+                instanceLocation,
+                keyword: 'enum',
+                keywordLocation: `${schemaLocation}/enum`,
+                error: `Instance does not match any of ${JSON.stringify($enum)}.`
+            });
+        }
+    }
+    if ($not !== undefined) {
+        const keywordLocation = `${schemaLocation}/not`;
+        const result = evaluate(instance, $not, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, undefined, dynamicScope);
+        if (result.valid) {
+            errors.push({
+                instanceLocation,
+                keyword: 'not',
+                keywordLocation,
+                error: 'Instance matched "not" schema.'
+            });
+        }
+    }
+    if ($anyOf !== undefined) {
+        const keywordLocation = `${schemaLocation}/anyOf`;
+        const errorsLength = errors.length;
+        let anyValid = false;
+        for (const [i, subSchema] of $anyOf.entries()) {
+            const subEvaluated = Object.create(null);
+            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
+            errors.push(...result.errors);
+            anyValid = anyValid || result.valid;
+            if (result.valid) {
+                subEvaluateds.push(subEvaluated);
+            }
+        }
+        if (anyValid) {
+            errors.length = errorsLength;
+        }
+        else {
+            errors.splice(errorsLength, 0, {
+                instanceLocation,
+                keyword: 'anyOf',
+                keywordLocation,
+                error: 'Instance does not match any subschemas.'
+            });
+        }
+    }
+    if ($allOf !== undefined) {
+        const keywordLocation = `${schemaLocation}/allOf`;
+        const errorsLength = errors.length;
+        let allValid = true;
+        for (const [i, subSchema] of $allOf.entries()) {
+            const subEvaluated = Object.create(null);
+            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
+            errors.push(...result.errors);
+            allValid = allValid && result.valid;
+            if (result.valid) {
+                subEvaluateds.push(subEvaluated);
+            }
+        }
+        if (allValid) {
+            errors.length = errorsLength;
+        }
+        else {
+            errors.splice(errorsLength, 0, {
+                instanceLocation,
+                keyword: 'allOf',
+                keywordLocation,
+                error: `Instance does not match every subschema.`
+            });
+        }
+    }
+    if ($oneOf !== undefined) {
+        const keywordLocation = `${schemaLocation}/oneOf`;
+        const errorsLength = errors.length;
+        const matches = $oneOf.filter((subSchema, i) => {
+            const subEvaluated = Object.create(null);
+            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
+            errors.push(...result.errors);
+            if (result.valid) {
+                subEvaluateds.push(subEvaluated);
+            }
+            return result.valid;
+        }).length;
+        if (matches === 1) {
+            errors.length = errorsLength;
+        }
+        else {
+            errors.splice(errorsLength, 0, {
+                instanceLocation,
+                keyword: 'oneOf',
+                keywordLocation,
+                error: `Instance does not match exactly one subschema (${matches} matches).`
+            });
+        }
+    }
+    if (instanceType === 'object' || instanceType === 'array') {
+        Object.assign(evaluated, ...subEvaluateds);
+    }
+    if ($if !== undefined) {
+        const $then = applicator?.then;
+        const $else = applicator?.else;
+        const keywordLocation = `${schemaLocation}/if`;
+        const ifEvaluated = Object.create(null);
+        const conditionResult = evaluate(instance, $if, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, ifEvaluated, dynamicScope).valid;
+        if (conditionResult) {
+            Object.assign(evaluated, ifEvaluated);
+            if ($then !== undefined) {
+                const thenEvaluated = Object.create(null);
+                const thenResult = evaluate(instance, $then, draft, lookup, options, recursiveAnchor, instanceLocation, `${schemaLocation}/then`, thenEvaluated, dynamicScope);
+                if (thenResult.valid) {
+                    Object.assign(evaluated, thenEvaluated);
+                }
+                else {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'if',
+                        keywordLocation,
+                        error: `Instance does not match "then" schema.`
+                    }, ...thenResult.errors);
+                }
+            }
+        }
+        else if ($else !== undefined) {
+            const elseEvaluated = Object.create(null);
+            const elseResult = evaluate(instance, $else, draft, lookup, options, recursiveAnchor, instanceLocation, `${schemaLocation}/else`, elseEvaluated, dynamicScope);
+            if (elseResult.valid) {
+                Object.assign(evaluated, elseEvaluated);
+            }
+            else {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'if',
+                    keywordLocation,
+                    error: `Instance does not match "else" schema.`
+                }, ...elseResult.errors);
+            }
+        }
+    }
+    if (instanceType === 'object') {
+        const $required = validation?.required;
+        const $minProperties = validation?.minProperties;
+        const $maxProperties = validation?.maxProperties;
+        const $dependentRequired = pre2019
+            ? undefined
+            : validation?.dependentRequired;
+        const $propertyNames = draft === '4' ? undefined : applicator?.propertyNames;
+        const $dependentSchemas = pre2019
+            ? undefined
+            : applicator?.dependentSchemas;
+        const $dependencies = active & Vocabulary.Legacy ? schema.dependencies : undefined;
+        const $properties = applicator?.properties;
+        const $patternProperties = applicator?.patternProperties;
+        const $additionalProperties = applicator?.additionalProperties;
+        const $unevaluatedProperties = unevaluated?.unevaluatedProperties;
+        if ($required !== undefined) {
+            for (const key of $required) {
+                if (!hasOwnProperty(instance, key)) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'required',
+                        keywordLocation: `${schemaLocation}/required`,
+                        error: `Instance does not have required property "${key}".`
+                    });
+                }
+            }
+        }
+        const keys = Object.keys(instance);
+        if ($minProperties !== undefined && keys.length < $minProperties) {
+            errors.push({
+                instanceLocation,
+                keyword: 'minProperties',
+                keywordLocation: `${schemaLocation}/minProperties`,
+                error: `Instance does not have at least ${$minProperties} properties.`
+            });
+        }
+        if ($maxProperties !== undefined && keys.length > $maxProperties) {
+            errors.push({
+                instanceLocation,
+                keyword: 'maxProperties',
+                keywordLocation: `${schemaLocation}/maxProperties`,
+                error: `Instance has more than ${$maxProperties} properties.`
+            });
+        }
+        if ($propertyNames !== undefined) {
+            const keywordLocation = `${schemaLocation}/propertyNames`;
+            for (const key in instance) {
+                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                const result = evaluate(key, $propertyNames, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
+                if (!result.valid) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'propertyNames',
+                        keywordLocation,
+                        error: `Property name "${key}" does not match schema.`
+                    }, ...result.errors);
+                }
+            }
+        }
+        if ($dependentRequired !== undefined) {
+            const keywordLocation = `${schemaLocation}/dependentRequired`;
+            for (const key in $dependentRequired) {
+                if (hasOwnProperty(instance, key)) {
+                    const required = $dependentRequired[key];
+                    for (const dependantKey of required) {
+                        if (!hasOwnProperty(instance, dependantKey)) {
+                            errors.push({
+                                instanceLocation,
+                                keyword: 'dependentRequired',
+                                keywordLocation,
+                                error: `Instance has "${key}" but does not have "${dependantKey}".`
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        if ($dependentSchemas !== undefined) {
+            for (const [key, dependentSchema] of Object.entries($dependentSchemas)) {
+                const keywordLocation = `${schemaLocation}/dependentSchemas`;
+                if (hasOwnProperty(instance, key)) {
+                    const dependentEvaluated = Object.create(null);
+                    const result = evaluate(instance, dependentSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${encodePointer(key)}`, dependentEvaluated, dynamicScope);
+                    if (result.valid) {
+                        Object.assign(evaluated, dependentEvaluated);
+                    }
+                    else {
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'dependentSchemas',
+                            keywordLocation,
+                            error: `Instance has "${key}" but does not match dependant schema.`
+                        }, ...result.errors);
+                    }
+                }
+            }
+        }
+        if ($dependencies !== undefined) {
+            const keywordLocation = `${schemaLocation}/dependencies`;
+            for (const key in $dependencies) {
+                if (hasOwnProperty(instance, key)) {
+                    const propsOrSchema = $dependencies[key];
+                    if (Array.isArray(propsOrSchema)) {
+                        for (const dependantKey of propsOrSchema) {
+                            if (!hasOwnProperty(instance, dependantKey)) {
+                                errors.push({
+                                    instanceLocation,
+                                    keyword: 'dependencies',
+                                    keywordLocation,
+                                    error: `Instance has "${key}" but does not have "${dependantKey}".`
+                                });
+                            }
+                        }
+                    }
+                    else {
+                        const result = evaluate(instance, propsOrSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${encodePointer(key)}`, undefined, dynamicScope);
+                        if (!result.valid) {
+                            errors.push({
+                                instanceLocation,
+                                keyword: 'dependencies',
+                                keywordLocation,
+                                error: `Instance has "${key}" but does not match dependant schema.`
+                            }, ...result.errors);
+                        }
+                    }
+                }
+            }
+        }
+        const thisEvaluated = Object.create(null);
+        let stop = false;
+        if ($properties !== undefined) {
+            const keywordLocation = `${schemaLocation}/properties`;
+            for (const [key, propertySchema] of Object.entries($properties)) {
+                if (!hasOwnProperty(instance, key)) {
+                    continue;
+                }
+                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                const result = evaluate(instance[key], propertySchema, draft, lookup, options, recursiveAnchor, subInstancePointer, `${keywordLocation}/${encodePointer(key)}`, undefined, dynamicScope);
+                thisEvaluated[key] = true;
+                if (result.valid) {
+                    evaluated[key] = true;
+                }
+                else {
+                    stop = shortCircuit;
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'properties',
+                        keywordLocation,
+                        error: `Property "${key}" does not match schema.`
+                    }, ...result.errors);
+                    if (stop)
+                        break;
+                }
+            }
+        }
+        if (!stop && $patternProperties !== undefined) {
+            const keywordLocation = `${schemaLocation}/patternProperties`;
+            for (const [pattern, subSchema] of Object.entries($patternProperties)) {
+                const regex = new RegExp(pattern, 'u');
+                for (const key in instance) {
+                    if (!regex.test(key)) {
+                        continue;
+                    }
+                    const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                    const result = evaluate(instance[key], subSchema, draft, lookup, options, recursiveAnchor, subInstancePointer, `${keywordLocation}/${encodePointer(pattern)}`, undefined, dynamicScope);
+                    thisEvaluated[key] = true;
+                    if (result.valid) {
+                        evaluated[key] = true;
+                    }
+                    else {
+                        stop = shortCircuit;
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'patternProperties',
+                            keywordLocation,
+                            error: `Property "${key}" matches pattern "${pattern}" but does not match associated schema.`
+                        }, ...result.errors);
+                    }
+                }
+            }
+        }
+        if (!stop && $additionalProperties !== undefined) {
+            const keywordLocation = `${schemaLocation}/additionalProperties`;
+            for (const key in instance) {
+                if (thisEvaluated[key]) {
+                    continue;
+                }
+                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                const result = evaluate(instance[key], $additionalProperties, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
+                if (result.valid) {
+                    evaluated[key] = true;
+                }
+                else {
+                    stop = shortCircuit;
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'additionalProperties',
+                        keywordLocation,
+                        error: `Property "${key}" does not match additional properties schema.`
+                    }, ...result.errors);
+                }
+            }
+        }
+        else if (!stop && $unevaluatedProperties !== undefined) {
+            const keywordLocation = `${schemaLocation}/unevaluatedProperties`;
+            for (const key in instance) {
+                if (!evaluated[key]) {
+                    const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                    const result = evaluate(instance[key], $unevaluatedProperties, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
+                    if (result.valid) {
+                        evaluated[key] = true;
+                    }
+                    else {
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'unevaluatedProperties',
+                            keywordLocation,
+                            error: `Property "${key}" does not match unevaluated properties schema.`
+                        }, ...result.errors);
+                    }
+                }
+            }
+        }
+    }
+    else if (instanceType === 'array') {
+        const $maxItems = validation?.maxItems;
+        const $minItems = validation?.minItems;
+        const $uniqueItems = validation?.uniqueItems;
+        const $minContains = pre2019 ? undefined : validation?.minContains;
+        const $maxContains = pre2019 ? undefined : validation?.maxContains;
+        const $prefixItems = active & Vocabulary.Applicator2020 ? schema.prefixItems : undefined;
+        const $items = applicator?.items;
+        const $additionalItems = active & Vocabulary.Applicator2019 ? schema.additionalItems : undefined;
+        const $contains = draft === '4' ? undefined : applicator?.contains;
+        const $unevaluatedItems = unevaluated?.unevaluatedItems;
+        if ($maxItems !== undefined && instance.length > $maxItems) {
+            errors.push({
+                instanceLocation,
+                keyword: 'maxItems',
+                keywordLocation: `${schemaLocation}/maxItems`,
+                error: `Array has too many items (${instance.length} > ${$maxItems}).`
+            });
+        }
+        if ($minItems !== undefined && instance.length < $minItems) {
+            errors.push({
+                instanceLocation,
+                keyword: 'minItems',
+                keywordLocation: `${schemaLocation}/minItems`,
+                error: `Array has too few items (${instance.length} < ${$minItems}).`
+            });
+        }
+        const length = instance.length;
+        let i = 0;
+        let stop = false;
+        if ($prefixItems !== undefined) {
+            const keywordLocation = `${schemaLocation}/prefixItems`;
+            const length2 = Math.min($prefixItems.length, length);
+            for (; i < length2; i++) {
+                const result = evaluate(instance[i], $prefixItems[i], draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, `${keywordLocation}/${i}`, undefined, dynamicScope);
+                evaluated[i] = true;
+                if (!result.valid) {
+                    stop = shortCircuit;
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'prefixItems',
+                        keywordLocation,
+                        error: `Items did not match schema.`
+                    }, ...result.errors);
+                    if (stop)
+                        break;
+                }
+            }
+        }
+        if ($items !== undefined) {
+            const keywordLocation = `${schemaLocation}/items`;
+            if (Array.isArray($items)) {
+                const length2 = Math.min($items.length, length);
+                for (; i < length2; i++) {
+                    const result = evaluate(instance[i], $items[i], draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, `${keywordLocation}/${i}`, undefined, dynamicScope);
+                    evaluated[i] = true;
+                    if (!result.valid) {
+                        stop = shortCircuit;
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'items',
+                            keywordLocation,
+                            error: `Items did not match schema.`
+                        }, ...result.errors);
+                        if (stop)
+                            break;
+                    }
+                }
+            }
+            else {
+                for (; i < length; i++) {
+                    const result = evaluate(instance[i], $items, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
+                    evaluated[i] = true;
+                    if (!result.valid) {
+                        stop = shortCircuit;
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'items',
+                            keywordLocation,
+                            error: `Items did not match schema.`
+                        }, ...result.errors);
+                        if (stop)
+                            break;
+                    }
+                }
+            }
+            if (!stop && $additionalItems !== undefined) {
+                const keywordLocation = `${schemaLocation}/additionalItems`;
+                for (; i < length; i++) {
+                    const result = evaluate(instance[i], $additionalItems, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
+                    evaluated[i] = true;
+                    if (!result.valid) {
+                        stop = shortCircuit;
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'additionalItems',
+                            keywordLocation,
+                            error: `Items did not match additional items schema.`
+                        }, ...result.errors);
+                    }
+                }
+            }
+        }
+        if ($contains !== undefined) {
+            if (length === 0 && $minContains === undefined) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'contains',
+                    keywordLocation: `${schemaLocation}/contains`,
+                    error: `Array is empty. It must contain at least one item matching the schema.`
+                });
+            }
+            else if ($minContains !== undefined && length < $minContains) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'minContains',
+                    keywordLocation: `${schemaLocation}/minContains`,
+                    error: `Array has less items (${length}) than minContains (${$minContains}).`
+                });
+            }
+            else {
+                const keywordLocation = `${schemaLocation}/contains`;
+                const errorsLength = errors.length;
+                let contained = 0;
+                for (let j = 0; j < length; j++) {
+                    const result = evaluate(instance[j], $contains, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${j}`, keywordLocation, undefined, dynamicScope);
+                    if (result.valid) {
+                        evaluated[j] = true;
+                        contained++;
+                    }
+                    else {
+                        errors.push(...result.errors);
+                    }
+                }
+                if (contained >= ($minContains || 0)) {
+                    errors.length = errorsLength;
+                }
+                if ($minContains === undefined && contained === 0) {
+                    errors.splice(errorsLength, 0, {
+                        instanceLocation,
+                        keyword: 'contains',
+                        keywordLocation,
+                        error: `Array does not contain item matching schema.`
+                    });
+                }
+                else if ($minContains !== undefined && contained < $minContains) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'minContains',
+                        keywordLocation: `${schemaLocation}/minContains`,
+                        error: `Array must contain at least ${$minContains} items matching schema. Only ${contained} items were found.`
+                    });
+                }
+                else if ($maxContains !== undefined && contained > $maxContains) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'maxContains',
+                        keywordLocation: `${schemaLocation}/maxContains`,
+                        error: `Array may contain at most ${$maxContains} items matching schema. ${contained} items were found.`
+                    });
+                }
+            }
+        }
+        if (!stop && $unevaluatedItems !== undefined) {
+            const keywordLocation = `${schemaLocation}/unevaluatedItems`;
+            for (i; i < length; i++) {
+                if (evaluated[i]) {
+                    continue;
+                }
+                const result = evaluate(instance[i], $unevaluatedItems, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
+                evaluated[i] = true;
+                if (!result.valid) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'unevaluatedItems',
+                        keywordLocation,
+                        error: `Items did not match unevaluated items schema.`
+                    }, ...result.errors);
+                }
+            }
+        }
+        if ($uniqueItems) {
+            for (let j = 0; j < length; j++) {
+                const a = instance[j];
+                const ao = typeof a === 'object' && a !== null;
+                for (let k = 0; k < length; k++) {
+                    if (j === k) {
+                        continue;
+                    }
+                    const b = instance[k];
+                    const bo = typeof b === 'object' && b !== null;
+                    if (a === b || (ao && bo && deepCompareStrict(a, b))) {
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'uniqueItems',
+                            keywordLocation: `${schemaLocation}/uniqueItems`,
+                            error: `Duplicate items at indexes ${j} and ${k}.`
+                        });
+                        j = Number.MAX_SAFE_INTEGER;
+                        k = Number.MAX_SAFE_INTEGER;
+                    }
+                }
+            }
+        }
+    }
+    else if (instanceType === 'number' && validation) {
+        const { minimum: $minimum, maximum: $maximum, exclusiveMinimum: $exclusiveMinimum, exclusiveMaximum: $exclusiveMaximum, multipleOf: $multipleOf } = validation;
+        if (draft === '4') {
+            if ($minimum !== undefined &&
+                (($exclusiveMinimum === true && instance <= $minimum) ||
+                    instance < $minimum)) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'minimum',
+                    keywordLocation: `${schemaLocation}/minimum`,
+                    error: `${instance} is less than ${$exclusiveMinimum ? 'or equal to ' : ''}${$minimum}.`
+                });
+            }
+            if ($maximum !== undefined &&
+                (($exclusiveMaximum === true && instance >= $maximum) ||
+                    instance > $maximum)) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'maximum',
+                    keywordLocation: `${schemaLocation}/maximum`,
+                    error: `${instance} is greater than ${$exclusiveMaximum ? 'or equal to ' : ''}${$maximum}.`
+                });
+            }
+        }
+        else {
+            if ($minimum !== undefined && instance < $minimum) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'minimum',
+                    keywordLocation: `${schemaLocation}/minimum`,
+                    error: `${instance} is less than ${$minimum}.`
+                });
+            }
+            if ($maximum !== undefined && instance > $maximum) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'maximum',
+                    keywordLocation: `${schemaLocation}/maximum`,
+                    error: `${instance} is greater than ${$maximum}.`
+                });
+            }
+            if ($exclusiveMinimum !== undefined && instance <= $exclusiveMinimum) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'exclusiveMinimum',
+                    keywordLocation: `${schemaLocation}/exclusiveMinimum`,
+                    error: `${instance} is less than or equal to ${$exclusiveMinimum}.`
+                });
+            }
+            if ($exclusiveMaximum !== undefined && instance >= $exclusiveMaximum) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'exclusiveMaximum',
+                    keywordLocation: `${schemaLocation}/exclusiveMaximum`,
+                    error: `${instance} is greater than or equal to ${$exclusiveMaximum}.`
+                });
+            }
+        }
+        if ($multipleOf !== undefined) {
+            if (!isMultipleOf(instance, $multipleOf)) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'multipleOf',
+                    keywordLocation: `${schemaLocation}/multipleOf`,
+                    error: `${instance} is not a multiple of ${$multipleOf}.`
+                });
+            }
+        }
+    }
+    else if (instanceType === 'string') {
+        const $minLength = validation?.minLength;
+        const $maxLength = validation?.maxLength;
+        const $pattern = validation?.pattern;
+        const length = $minLength === undefined && $maxLength === undefined
+            ? 0
+            : ucs2length(instance);
+        if ($minLength !== undefined && length < $minLength) {
+            errors.push({
+                instanceLocation,
+                keyword: 'minLength',
+                keywordLocation: `${schemaLocation}/minLength`,
+                error: `String is too short (${length} < ${$minLength}).`
+            });
+        }
+        if ($maxLength !== undefined && length > $maxLength) {
+            errors.push({
+                instanceLocation,
+                keyword: 'maxLength',
+                keywordLocation: `${schemaLocation}/maxLength`,
+                error: `String is too long (${length} > ${$maxLength}).`
+            });
+        }
+        if ($pattern !== undefined && !new RegExp($pattern, 'u').test(instance)) {
+            errors.push({
+                instanceLocation,
+                keyword: 'pattern',
+                keywordLocation: `${schemaLocation}/pattern`,
+                error: `String does not match pattern.`
+            });
+        }
+        if ($format !== undefined &&
+            format[$format] &&
+            !format[$format](instance)) {
+            errors.push({
+                instanceLocation,
+                keyword: 'format',
+                keywordLocation: `${schemaLocation}/format`,
+                error: `String does not match format "${$format}".`
+            });
+        }
+    }
+    if (enteredResource && dynamicScope !== null) {
+        dynamicScope.pop();
+    }
+    return { valid: errors.length === 0, errors };
+}
+
+// Check the JSON boundary shared by sessions and plot declarations.
+
+// A JavaScript caller can pass getters, sparse arrays or non-finite numbers
+// that JSON Schema assumes have already been excluded by a JSON reader.
+function checkJson(value, path, parents = new Set()) {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return;
+  }
+  if (typeof value !== "object" || parents.has(value)) {
+    throw new TypeError(`Expected a JSON value at ${path}.`);
   }
 
-  saveToDerivedData(data) {
-    this._assertActive();
-    const matchesName = (entry) => entry.name === data.name;
-    let store = this.sharedState.state.derivedData.find(matchesName);
-    if (!store) {
-      this.createDerivedDataStore({ name: data.name });
-      store = this.sharedState.state.derivedData.find(matchesName);
-    }
-
-    // A new result for the same source item replaces its samples in place.
-    // Notify readers only once the row and its newData flag are both ready.
-    const itemId = data.itemId;
-    const row = store.data.find((entry) => entry.itemId === itemId);
-    if (row) {
-      row.data = data.data;
-      row.newData = true;
-    } else {
-      store.data.push({ itemId, data: data.data, newData: true });
-    }
-    store.newData.state = true;
+  const array = Array.isArray(value);
+  const prototype = Object.getPrototypeOf(value);
+  if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(`Expected a plain object at ${path}.`);
   }
-
-  createDimension(data) {
-    this._assertActive();
-    const dimensions = this.sharedState.state.dimensions;
-    const existing = dimensions.find((entry) => entry.name === data.name);
-    if (existing) {
-      // Keep the current value and brushing state unless given a value, including zero.
-      if (data.value !== null && data.value !== undefined) {
-        existing.state = { value: data.value, brushing: false };
-      }
-      return;
+  parents.add(value);
+  let index = 0;
+  for (const key of Reflect.ownKeys(value)) {
+    if (array && key === "length") {
+      continue;
     }
-
-    const dimension = new Observable({
-      name: data.name,
-      state: { value: data.value, brushing: false },
-      flag: false,
-    });
-    dimensions.push(dimension);
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== "string" || !field.enumerable || !Object.hasOwn(field, "value")) {
+      throw new TypeError(`Expected a JSON field at ${path}.${String(key)}.`);
+    }
+    if (array && key !== String(index++)) {
+      throw new TypeError(`Expected a dense array at ${path}.`);
+    }
+    const child = array ? `${path}[${key}]` : `${path}.${key}`;
+    checkJson(field.value, child, parents);
   }
+  if (array && index !== value.length) {
+    throw new TypeError(`Expected a dense array at ${path}.`);
+  }
+  parents.delete(value);
+}
 
-  setDimension(data) {
-    this._assertActive();
-    const dimensions = this.sharedState.state.dimensions;
-    const dimension = dimensions.find((entry) => entry.name === data.name);
-    if (dimension) {
-      dimension.state = data.dimensionState;
+function checkFields(value, allowed, path) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError(`Expected an object at ${path}.`);
+  }
+  for (const field of Object.keys(value)) {
+    if (!allowed.includes(field)) {
+      throw new TypeError(`Unknown field at ${path}.${field}.`);
     }
   }
+}
 
-  addBoardFromJson(boardJson) {
-    // Resolve all declarations first. An unknown plot must not register a partial board.
-    const boxes = (boardJson.boxes ?? []).map(createBoxFromJson);
-    const board = this.addBoard({ ...boardJson.position, ...boardJson.options, boxes });
-    board.showPlotGroupModalOnStart = false;
-    return board;
+function checkSchema(value, schema, root) {
+  const result = validate(value, schema, "2020-12");
+
+  if (!result.valid) {
+    // The last error inside oneOf describes only the last alternative.
+    const error = result.errors.find(entry => entry.keyword === "oneOf") ?? result.errors.at(-1);
+    const path = error.instanceLocation.replace(/^#/, root);
+    let reason = error.error;
+    if (error.keyword === "false") {
+      reason = "Unknown field.";
+    } else if (error.keyword === "oneOf") {
+      const keys = error.keywordLocation.split("/").slice(1, -1);
+      const field = keys.reduce((parent, key) => {
+        const ref = parent?.[key];
+        if (key === "$ref" && ref?.startsWith("#/")) {
+          return ref.slice(2).split("/").reduce((entry, name) => entry?.[name], schema);
+        }
+        return ref;
+      }, schema);
+      reason = field?.description ?? reason;
+    }
+    throw new TypeError(`${path} — ${reason}`);
   }
 }
 
@@ -74087,16 +74901,18 @@ class Filter {
       const selections = this.categoricalFilterSelected;
       const dimensions = this.categoricalDims;
 
-      // A repeated choice toggles that category off.
-      if (selections[dimId] === undefined) {
-        selections[dimId] = [];
-      }
-      const selected = selections[dimId];
-      const index = selected.indexOf(value);
-      if (index !== -1) {
-        selected.splice(index, 1);
+      // Restoring a session replaces the whole selection in one notification.
+      // A click on a single category still toggles it.
+      if (Array.isArray(request.selectedKeys)) {
+        selections[dimId] = request.selectedKeys.slice();
       } else {
-        selected.push(value);
+        const selected = selections[dimId] ??= [];
+        const index = selected.indexOf(value);
+        if (index !== -1) {
+          selected.splice(index, 1);
+        } else {
+          selected.push(value);
+        }
       }
 
       // Each dimension accepts any of its selected categories. With no choices it accepts all.
@@ -74312,1895 +75128,2404 @@ class Dataset {
   }
 }
 
-function deepCompareStrict(a, b) {
-    const typeofa = typeof a;
-    if (typeofa !== typeof b) {
-        return false;
-    }
-    const aIsArray = Array.isArray(a);
-    const bIsArray = Array.isArray(b);
-    if (aIsArray !== bIsArray) {
-        return false;
-    }
-    if (aIsArray) {
-        const length = a.length;
-        if (length !== b.length) {
-            return false;
-        }
-        for (let i = 0; i < length; i++) {
-            if (!deepCompareStrict(a[i], b[i])) {
-                return false;
-            }
-        }
-        return true;
-    }
-    if (typeofa === 'object') {
-        if (!a || !b) {
-            return a === b;
-        }
-        const aKeys = Object.keys(a);
-        const bKeys = Object.keys(b);
-        const length = aKeys.length;
-        if (length !== bKeys.length) {
-            return false;
-        }
-        for (const k of aKeys) {
-            if (!Object.prototype.hasOwnProperty.call(b, k)) {
-                return false;
-            }
-            if (!deepCompareStrict(a[k], b[k])) {
-                return false;
-            }
-        }
-        return true;
-    }
-    return a === b;
-}
+// Prepare the case table for a session without registering it in a Context.
 
-function encodePointer(p) {
-    return encodeURITotal(escapePointer(p)).replace(/#/g, '%23');
-}
-function escapePointer(p) {
-    return p.replace(/~/g, '~0').replace(/\//g, '~1');
-}
-const loneSurrogateOrOtherText = /([\ud800-\udfff])|[^\ud800-\udfff]+/gu;
-function encodeURITotal(text) {
-    try {
-        return encodeURI(text);
-    }
-    catch {
-        return text.replace(loneSurrogateOrOtherText, (part, surrogate) => surrogate ? encodeLoneSurrogate(surrogate) : encodeURI(part));
-    }
-}
-function encodeLoneSurrogate(surrogate) {
-    const code = surrogate.charCodeAt(0);
-    const second = 0x80 | ((code >> 6) & 0x3f);
-    const third = 0x80 | (code & 0x3f);
-    return `%ED%${second.toString(16)}%${third.toString(16)}`.toUpperCase();
-}
-
-const hasDynamicRef = Symbol('hasDynamicRef');
-const dialects = Symbol('dialects');
-const retrievalAliases = Symbol('retrievalAliases');
-
-const draft2019 = 'https://json-schema.org/draft/2019-09/vocab/';
-const draft2020 = 'https://json-schema.org/draft/2020-12/vocab/';
-var Vocabulary;
-(function (Vocabulary) {
-    Vocabulary[Vocabulary["Applicator2019"] = 1] = "Applicator2019";
-    Vocabulary[Vocabulary["Applicator2020"] = 2] = "Applicator2020";
-    Vocabulary[Vocabulary["Applicator"] = 3] = "Applicator";
-    Vocabulary[Vocabulary["Validation"] = 4] = "Validation";
-    Vocabulary[Vocabulary["Unevaluated"] = 8] = "Unevaluated";
-    Vocabulary[Vocabulary["Format"] = 16] = "Format";
-    Vocabulary[Vocabulary["FormatAssertion"] = 32] = "FormatAssertion";
-    Vocabulary[Vocabulary["Legacy"] = 64] = "Legacy";
-})(Vocabulary || (Vocabulary = {}));
-const supported = {
-    [draft2019 + 'core']: 0,
-    [draft2019 + 'applicator']: Vocabulary.Applicator2019 | Vocabulary.Unevaluated,
-    [draft2019 + 'validation']: Vocabulary.Validation,
-    [draft2019 + 'format']: Vocabulary.Format,
-    [draft2019 + 'meta-data']: 0,
-    [draft2019 + 'content']: 0,
-    [draft2020 + 'core']: 0,
-    [draft2020 + 'applicator']: Vocabulary.Applicator2020,
-    [draft2020 + 'validation']: Vocabulary.Validation,
-    [draft2020 + 'unevaluated']: Vocabulary.Unevaluated,
-    [draft2020 + 'format-annotation']: 0,
-    [draft2020 + 'format-assertion']: Vocabulary.Format | Vocabulary.FormatAssertion,
-    [draft2020 + 'meta-data']: 0,
-    [draft2020 + 'content']: 0
+// Dataset stores extents and categories in objects keyed by column name.
+const propertyName = {
+  ...nonblank,
+  not: { enum: [...Object.getOwnPropertyNames(Object.prototype), "prototype"] },
 };
-const defaultVocabularies = Vocabulary.Legacy |
-    Vocabulary.Applicator |
-    Vocabulary.Validation |
-    Vocabulary.Unevaluated |
-    Vocabulary.Format;
-const defaults = { vocabularies: defaultVocabularies };
-const legacyVocabularies = defaultVocabularies & ~(Vocabulary.Applicator2020 | Vocabulary.Unevaluated);
-const byDraft = {
-    '4': { draft: '4', vocabularies: legacyVocabularies },
-    '7': { draft: '7', vocabularies: legacyVocabularies },
-    '2019-09': {
-        draft: '2019-09',
-        vocabularies: defaultVocabularies & ~Vocabulary.Applicator2020
-    },
-    '2020-12': {
-        draft: '2020-12',
-        vocabularies: defaultVocabularies & ~Vocabulary.Applicator2019
-    }
+const propertyList = { type: "array", items: propertyName, uniqueItems: true };
+const rows = {
+  type: "array",
+  minItems: 1,
+  items: {
+    type: "object",
+    required: ["itemId"],
+    properties: { itemId },
+    propertyNames: propertyName,
+    additionalProperties: category,
+  },
 };
-const standardDialects = new Map([
-    ['http://json-schema.org/draft-04/schema', byDraft['4']],
-    ['https://json-schema.org/draft-04/schema', byDraft['4']],
-    ['http://json-schema.org/draft-07/schema', byDraft['7']],
-    ['https://json-schema.org/draft-07/schema', byDraft['7']],
-    ['https://json-schema.org/draft/2019-09/schema', byDraft['2019-09']],
-    ['https://json-schema.org/draft/2020-12/schema', byDraft['2020-12']]
-]);
-const cache = new WeakMap();
-function resolveDialect(schema, draft, lookup) {
-    const dialect = lookup[dialects]?.get(schema);
-    if (typeof dialect === 'object')
-        return dialect;
-    const fallback = draft === undefined ? defaults : byDraft[draft];
-    if (!dialect || draft === '4' || draft === '7')
-        return fallback;
-    const meta = lookup[dialect];
-    if (typeof meta !== 'object' || !meta.$vocabulary)
-        return fallback;
-    const declaration = meta.$vocabulary;
-    const cached = cache.get(declaration);
-    if (cached !== undefined)
-        return cached;
-    let active = 0;
-    for (const [id, required] of Object.entries(declaration)) {
-        if (Object.hasOwn(supported, id)) {
-            active |= supported[id];
-        }
-        else if (required) {
-            throw new Error(`Unsupported required vocabulary "${id}" in "${dialect}".`);
-        }
-    }
-    if (declaration[draft2019 + 'core'] !== true &&
-        declaration[draft2020 + 'core'] !== true) {
-        throw new Error(`The core vocabulary must be required in "${dialect}".`);
-    }
-    const custom = {
-        draft: declaration[draft2020 + 'core'] ? '2020-12' : '2019-09',
-        vocabularies: active
-    };
-    cache.set(declaration, custom);
-    return custom;
-}
-
-const uriFragmentCharacter = /^[A-Za-z0-9._~!$&'()*+,;=:@/?-]$/;
-const uriPercentEncoding = /^%[0-9A-Fa-f]{2}$/;
-const uriUnreservedCharacter = /^[A-Za-z0-9._~-]$/;
-function normalizeURIFragment(fragment) {
-    let normalized = '';
-    for (let index = 0; index < fragment.length;) {
-        const character = fragment[index];
-        const encoded = fragment.slice(index, index + 3);
-        if (character === '%' && uriPercentEncoding.test(encoded)) {
-            const decoded = String.fromCharCode(parseInt(encoded.slice(1), 16));
-            normalized += uriUnreservedCharacter.test(decoded)
-                ? decoded
-                : encoded.toUpperCase();
-            index += 3;
-            continue;
-        }
-        const codePoint = String.fromCodePoint(fragment.codePointAt(index));
-        normalized += uriFragmentCharacter.test(codePoint)
-            ? codePoint
-            : encodeURIComponent(codePoint);
-        index += codePoint.length;
-    }
-    return normalized;
-}
-const loneSurrogate = /[\ud800-\udfff]/gu;
-function resolveURI(reference, baseURI) {
-    const url = new URL(reference.replace(loneSurrogate, encodePointer), baseURI.href);
-    url.hash = url.hash ? normalizeURIFragment(url.hash.slice(1)) : '';
-    return url;
-}
-function indexDialect(uri, baseURI) {
-    const standard = standardDialects.get(uri.endsWith('#') ? uri.slice(0, -1) : uri);
-    if (standard)
-        return standard;
-    const resolved = resolveURI(uri, baseURI).href.replace(/#$/, '');
-    return standardDialects.get(resolved) ?? resolved;
-}
-const schemaKeyword = {
-    additionalItems: true,
-    unevaluatedItems: true,
-    items: true,
-    contains: true,
-    contentSchema: true,
-    additionalProperties: true,
-    unevaluatedProperties: true,
-    propertyNames: true,
-    not: true,
-    if: true,
-    then: true,
-    else: true
+const dimension = {
+  type: "object",
+  required: ["min", "max", "step"],
+  additionalProperties: false,
+  properties: {
+    min: { type: "number" },
+    max: { type: "number" },
+    step: { type: "number", exclusiveMinimum: 0 },
+  },
 };
-const schemaArrayKeyword = {
-    prefixItems: true,
-    items: true,
-    allOf: true,
-    anyOf: true,
-    oneOf: true
+const source = {
+  type: "object",
+  required: ["id", "type"],
+  additionalProperties: false,
+  description: "Supply one of url or urlTemplate.",
+  oneOf: [{ required: ["url"] }, { required: ["urlTemplate"] }],
+  properties: {
+    id: nonblank,
+    title: nonblank,
+    type: { enum: ["lineSeries", "triMesh", "gltf", "tiles"] },
+    url: nonblank,
+    urlTemplate: nonblank,
+    transform: nonblank,
+    config: { type: "object" },
+    dimensions: { type: "object", propertyNames: propertyName, additionalProperties: dimension },
+  },
 };
-const schemaMapKeyword = {
-    $defs: true,
-    definitions: true,
-    properties: true,
-    patternProperties: true,
-    dependencies: true,
-    dependentSchemas: true
+
+const datasetSchema = {
+  type: "object",
+  required: ["id"],
+  additionalProperties: false,
+  description: "Supply a URL or inline items and optional series.",
+  oneOf: [{ required: ["url"] }, { required: ["items"] }],
+  dependentRequired: { series: ["items"] },
+  properties: {
+    id: nonblank,
+    url: nonblank,
+    items: rows,
+    series: lineData.properties.series,
+    categoricalProperties: propertyList,
+    continuousProperties: propertyList,
+    sources: { type: "array", items: source },
+  },
 };
-const ignoredKeyword = {
-    id: true,
-    $id: true,
-    $ref: true,
-    $schema: true,
-    $anchor: true,
-    $dynamicRef: true,
-    $dynamicAnchor: true,
-    $vocabulary: true,
-    $comment: true,
-    default: true,
-    enum: true,
-    const: true,
-    required: true,
-    dependentRequired: true,
-    type: true,
-    maximum: true,
-    minimum: true,
-    exclusiveMaximum: true,
-    exclusiveMinimum: true,
-    multipleOf: true,
-    maxLength: true,
-    minLength: true,
-    pattern: true,
-    format: true,
-    maxItems: true,
-    minItems: true,
-    uniqueItems: true,
-    maxProperties: true,
-    minProperties: true
+
+// Sessions already checked against sessionSchema only need these relationships.
+function checkDataset(spec) {
+  const ids = new Set();
+  for (const [i, source] of (spec.sources ?? []).entries()) {
+    const path = `dataset.sources[${i}]`;
+    if (ids.has(source.id)) {
+      throw new TypeError(`Duplicate source ID "${source.id}" at ${path}.`);
+    }
+    ids.add(source.id);
+    for (const [name, { min, max }] of Object.entries(source.dimensions ?? {})) {
+      if (min > max) {
+        throw new TypeError(`Expected min <= max at ${path}.dimensions.${name}.`);
+      }
+    }
+  }
+  if (!spec.url) {
+    return checkTable(spec, spec);
+  }
+}
+
+function checkTable({ items, series, header = {} }, spec) {
+  // Session properties take precedence over the file header. A numeric field
+  // may serve both as a category and as a continuous coordinate.
+  const categories = spec.categoricalProperties ??
+    header.categoricalProperties ?? header.metaDataProperties;
+  const measures = spec.continuousProperties ??
+    header.continuousProperties ?? header.dataProperties;
+  const dataset = new Dataset({
+    data: items,
+    url: spec.url,
+    categoricalProperties: categories?.slice(),
+    continuousProperties: measures?.slice(),
+    autoDetectProperties: false,
+  });
+  if (!categories?.length && !measures?.length) {
+    dataset.autoDetect();
+    // IDs can mix numbers and strings. They have their own filter dimension.
+    for (const key of ["categoricalProperties", "continuousProperties"]) {
+      dataset[key] = dataset[key].filter(name => name !== "itemId");
+    }
+  }
+  const ids = checkItemIds(items, "dataset.items");
+  for (const [i, row] of items.entries()) {
+    for (const name of dataset.categoricalProperties) {
+      if (!Object.hasOwn(row, name)) {
+        throw new TypeError(`Missing category at dataset.items[${i}].${name}.`);
+      }
+      // Crossfilter groups equal numeric and string keys together.
+      if (typeof row[name] !== typeof items[0][name]) {
+        throw new TypeError(`Mixed category types at dataset.items[${i}].${name}.`);
+      }
+    }
+    for (const name of dataset.continuousProperties) {
+      if (!Number.isFinite(row[name])) {
+        throw new TypeError(`Expected a finite number at dataset.items[${i}].${name}.`);
+      }
+    }
+  }
+  if (series !== undefined) {
+    getPlotDefinition("LineSeries").validate({ data: { series }, layout: {} });
+    // A subset of cases may have profiles. Each profile needs its own case.
+    for (const [i, profile] of series.entries()) {
+      if (!ids.has(profile.itemId)) {
+        throw new TypeError(`Unknown itemId at dataset.series[${i}].itemId.`);
+      }
+    }
+  }
+  return dataset;
+}
+
+function readTable(asset) {
+  const table = typeof asset === "string" ? JSON.parse(asset) : asset;
+  checkJson(table, "dataset");
+  if (Array.isArray(table)) {
+    return { items: table };
+  }
+  if (table && Object.hasOwn(table, "data")) {
+    checkFields(table, ["header", "data"], "dataset");
+    if (table.header !== undefined) {
+      const fields = [
+        "categoricalProperties", "continuousProperties", "metaDataProperties", "dataProperties",
+      ];
+      checkFields(table.header, fields, "dataset.header");
+      for (const [key, names] of Object.entries(table.header)) {
+        checkSchema(names, propertyList, "dataset.header." + key);
+      }
+    }
+    return { items: table.data, header: table.header };
+  }
+  checkFields(table, ["items", "series"], "dataset");
+  return table;
+}
+
+async function prepareDataset(spec, { readAsset, signal } = {}) {
+  signal?.throwIfAborted();
+  checkJson(spec, "dataset");
+  checkSchema(spec, datasetSchema, "dataset");
+  const saved = structuredClone(spec);
+  return resolveDataset(saved, checkDataset(saved), { readAsset, signal });
+}
+
+// Inline data has already passed the session schema and population checks.
+// Only an external file needs a second structural check.
+async function resolveDataset(saved, dataset, { readAsset, signal }) {
+  signal?.throwIfAborted();
+  let table = saved;
+  if (saved.url) {
+    if (typeof readAsset !== "function") {
+      throw new TypeError("A dataset URL requires readAsset(url, signal).");
+    }
+    const asset = await readAsset(saved.url, signal);
+    signal?.throwIfAborted();
+    table = readTable(asset);
+    checkSchema(table.items, rows, "dataset.items");
+    if (table.series !== undefined) {
+      checkSchema(table.series, lineData.properties.series, "dataset.series");
+    }
+    dataset = checkTable(table, saved);
+  }
+
+  dataset.id = saved.id;
+  dataset.data = structuredClone(table.items);
+  dataset.header = structuredClone(table.header ?? null);
+  dataset.series = structuredClone(table.series);
+  dataset.sources = structuredClone(saved.sources ?? []);
+  dataset.spec = saved;
+  dataset.applyOptions();
+  return dataset;
+}
+
+// Describe the public session format using the registered plot schemas.
+
+const size = { type: "number", exclusiveMinimum: 0 };
+const number = { type: "number" };
+const dimensions = { width: size, height: size };
+
+function record(properties, required = []) {
+  return { type: "object", additionalProperties: false, properties, required };
+}
+
+function list$1(items) {
+  return { type: "array", items };
+}
+
+const position = {
+  ...record({ ...dimensions, x: number, y: number }),
+  dependentRequired: { x: ["y"], y: ["x"] },
 };
-let initialBaseURI = typeof self !== 'undefined' &&
-    self.location &&
-    self.location.origin !== 'null'
-    ?
-        new URL(self.location.origin + self.location.pathname + location.search)
-    : new URL('https://github.com/cfworker');
-function dereference(schema, lookup = Object.create(null), baseURI = initialBaseURI, basePointer = '', registerIdentifiers = true) {
-    const retrievalURI = basePointer === '' && baseURI !== initialBaseURI
-        ? baseURI.href.split('#')[0]
-        : undefined;
-    const keys = retrievalURI !== undefined && lookup[retrievalURI] === undefined
-        ? []
-        : undefined;
-    const canonicalURI = indexSchema(schema, lookup, baseURI, basePointer, registerIdentifiers, keys);
-    if (keys &&
-        retrievalURI !== undefined &&
-        canonicalURI !== undefined &&
-        canonicalURI !== retrievalURI &&
-        lookup[retrievalURI] === undefined) {
-        registerAliases(lookup, keys, canonicalURI, retrievalURI);
-    }
-    return lookup;
-}
-function registerAliases(lookup, keys, canonicalURI, retrievalURI) {
-    let aliases = lookup[retrievalAliases];
-    if (!aliases) {
-        aliases = new Map();
-        Object.defineProperty(lookup, retrievalAliases, { value: aliases });
-    }
-    const added = new Map();
-    const prefix = canonicalURI + '#';
-    for (const key of keys) {
-        if (key !== canonicalURI && !key.startsWith(prefix))
-            continue;
-        const alias = retrievalURI + key.slice(canonicalURI.length);
-        const target = lookup[key];
-        if (target !== undefined && lookup[alias] === undefined) {
-            lookup[alias] = target;
-            added.set(alias, target);
-        }
-    }
-    aliases.set(retrievalURI, added);
-}
-function indexSchema(schema, lookup, baseURI, basePointer, registerIdentifiers, keys, dialect) {
-    let canonicalURI;
-    if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
-        const id = schema.$id || schema['id'];
-        if (id && registerIdentifiers) {
-            const url = resolveURI(id, baseURI);
-            if (url.hash.length > 1) {
-                lookup[url.href] = schema;
-                keys?.push(url.href);
-            }
-            else {
-                url.hash = '';
-                if (basePointer === '') {
-                    baseURI = url;
-                    canonicalURI = url.href;
-                }
-                else {
-                    indexSchema(schema, lookup, baseURI, '', true, undefined, dialect);
-                    registerIdentifiers = false;
-                    dialect = undefined;
-                }
-            }
-        }
-    }
-    else if (schema !== true && schema !== false) {
-        return;
-    }
-    const schemaURI = baseURI.href + (basePointer ? '#' + basePointer : '');
-    const aliases = basePointer === '' && lookup[retrievalAliases];
-    if (aliases) {
-        const added = aliases.get(schemaURI);
-        if (added) {
-            for (const [key, target] of added) {
-                if (lookup[key] === target)
-                    delete lookup[key];
-            }
-            aliases.delete(schemaURI);
-        }
-    }
-    if (lookup[schemaURI] !== undefined && lookup[schemaURI] !== schema) {
-        throw new Error(`Duplicate schema URI "${schemaURI}".`);
-    }
-    lookup[schemaURI] = schema;
-    keys?.push(schemaURI);
-    if (schema === true || schema === false) {
-        return;
-    }
-    if (basePointer === '' && schema.$schema) {
-        dialect = indexDialect(schema.$schema, baseURI);
-    }
-    if (dialect) {
-        (lookup[dialects] ??= new WeakMap()).set(schema, dialect);
-    }
-    if (schema.__absolute_uri__ === undefined) {
-        Object.defineProperty(schema, '__absolute_uri__', {
-            enumerable: false,
-            value: schemaURI
-        });
-    }
-    if (schema.$ref && schema.__absolute_ref__ === undefined) {
-        const url = resolveURI(schema.$ref, baseURI);
-        Object.defineProperty(schema, '__absolute_ref__', {
-            enumerable: false,
-            value: url.href
-        });
-    }
-    if (schema.$recursiveRef && schema.__absolute_recursive_ref__ === undefined) {
-        const url = resolveURI(schema.$recursiveRef, baseURI);
-        Object.defineProperty(schema, '__absolute_recursive_ref__', {
-            enumerable: false,
-            value: url.href
-        });
-    }
-    if (typeof schema.$dynamicRef === 'string') {
-        lookup[hasDynamicRef] = true;
-        if (schema.__absolute_dynamic_ref__ === undefined) {
-            const url = resolveURI(schema.$dynamicRef, baseURI);
-            Object.defineProperty(schema, '__absolute_dynamic_ref__', {
-                enumerable: false,
-                value: url.href
-            });
-        }
-    }
-    if (schema.$anchor && registerIdentifiers) {
-        const url = resolveURI('#' + schema.$anchor, baseURI);
-        lookup[url.href] = schema;
-        keys?.push(url.href);
-    }
-    if (typeof schema.$dynamicAnchor === 'string' && registerIdentifiers) {
-        const url = resolveURI('#' + schema.$dynamicAnchor, baseURI);
-        lookup[url.href] = schema;
-        keys?.push(url.href);
-    }
-    for (let key in schema) {
-        if (ignoredKeyword[key]) {
-            continue;
-        }
-        const keyBase = `${basePointer}/${encodePointer(key)}`;
-        const subSchema = schema[key];
-        if (Array.isArray(subSchema)) {
-            if (schemaArrayKeyword[key]) {
-                const length = subSchema.length;
-                for (let i = 0; i < length; i++) {
-                    indexSchema(subSchema[i], lookup, baseURI, `${keyBase}/${i}`, registerIdentifiers, keys, dialect);
-                }
-            }
-        }
-        else if (schemaMapKeyword[key]) {
-            for (let subKey in subSchema) {
-                indexSchema(subSchema[subKey], lookup, baseURI, `${keyBase}/${encodePointer(subKey)}`, registerIdentifiers, keys, dialect);
-            }
-        }
-        else {
-            indexSchema(subSchema, lookup, baseURI, keyBase, registerIdentifiers && schemaKeyword[key] === true, keys, dialect);
-        }
-    }
-    return canonicalURI;
-}
+const layout = record({
+  columns: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  gap: { type: "number", minimum: 0 },
+  height: size,
+  minColumnWidth: size,
+});
 
-const separator = /[\u002e\u3002\uff0e\uff61]/u;
-const disallowed = /[\p{Cn}\u0080-\u009f\u0600-\u0605\u061c\u06dd\u070f\u0890-\u0891\u08e2\u1680\u200e-\u200f\u2024-\u2026\u2028-\u202e\u2066-\u2069\u2488-\u249b\u2ff0-\u2fff\u31ef\u33c2\u33c7\u33d8\ud800-\uf8ff\ufe12\ufe19\ufe30\ufe52\ufff9-\ufffd\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1f100}\u{e0001}\u{e0020}-\u{e007f}\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]/u;
-const ignored = /[\u00ad\u034f\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b\u2060-\u2064\u206a-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0100}-\u{e01ef}]/u;
-const keepCase = /[\u00df\u0131\u03c2\u13a0-\u13f5\u{1d6a4}]/u;
-const uppercase = /[\u13f8-\u13fd\uab70-\uabbf]/u;
-const invalidLabelCharacter = /[^\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd}\u002d\u00b7\u0375\u05f3-\u05f4\u06fd-\u06fe\u0f0b\u13a0-\u13f5\u200c-\u200d\u3007\u30fb]|[\u00aa\u00b5\u00ba\u0133\u0140\u0149\u017f\u01c6\u01c9\u01cc\u01f3\u02b0-\u02b8\u02e0-\u02e4\u0340-\u0341\u0343-\u0345\u034f\u0374\u037a\u03d0-\u03d1\u03d5-\u03d6\u03f0-\u03f2\u03f5\u0587\u0640\u0675-\u0678\u07fa\u0958-\u095f\u09dc-\u09dd\u09df\u0a33\u0a36\u0a59-\u0a5b\u0a5e\u0b5c-\u0b5d\u0e33\u0eb3\u0edc-\u0edd\u0f43\u0f4d\u0f52\u0f57\u0f5c\u0f69\u0f73\u0f75-\u0f79\u0f81\u0f93\u0f9d\u0fa2\u0fa7\u0fac\u0fb9\u10fc\u1100-\u11ff\u13f8-\u13fd\u17b4-\u17b5\u180b-\u180d\u180f\u1c80-\u1c88\u1d2c-\u1d2e\u1d30-\u1d3a\u1d3c-\u1d4d\u1d4f-\u1d6a\u1d78\u1d9b-\u1dbf\u1e9a-\u1e9b\u1f71\u1f73\u1f75\u1f77\u1f79\u1f7b\u1f7d\u1f80-\u1f87\u1f90-\u1f97\u1fa0-\u1fa7\u1fb2-\u1fb4\u1fb7\u1fbe\u1fc2-\u1fc4\u1fc7\u1fd3\u1fe3\u1ff2-\u1ff4\u1ff7\u2071\u207f\u2090-\u209c\u20d0-\u20dc\u20e1\u20e5-\u20f0\u210a\u210e-\u210f\u2113\u212f\u2134-\u2139\u213c-\u213d\u2146-\u2149\u2c7c-\u2c7d\u2d6f\u302e-\u302f\u3031-\u3035\u303b\u309f\u30ff\u3131-\u318e\ua69c-\ua69d\ua770\ua7f1-\ua7f4\ua7f8-\ua7f9\ua960-\ua97c\uab5c-\uab5f\uab69\uab70-\uabbf\ud7b0-\ud7c6\ud7cb-\ud7fb\uf900-\ufa0d\ufa10\ufa12\ufa15-\ufa1e\ufa20\ufa22\ufa25-\ufa26\ufa2a-\ufa6d\ufa70-\ufad9\ufb00-\ufb06\ufb13-\ufb17\ufb1d\ufb1f-\ufb28\ufb2a-\ufb36\ufb38-\ufb3c\ufb3e\ufb40-\ufb41\ufb43-\ufb44\ufb46-\ufbb1\ufbd3-\ufd3d\ufd50-\ufd8f\ufd92-\ufdc7\ufdf0-\ufdfb\ufe00-\ufe0f\ufe70-\ufe72\ufe74\ufe76-\ufefc\uff10-\uff19\uff41-\uff5a\uff66-\uffbe\uffc2-\uffc7\uffca-\uffcf\uffd2-\uffd7\uffda-\uffdc\u{10781}-\u{10785}\u{10787}-\u{107b0}\u{107b2}-\u{107ba}\u{1ccf0}-\u{1ccf9}\u{1d165}-\u{1d169}\u{1d16d}-\u{1d172}\u{1d17b}-\u{1d182}\u{1d185}-\u{1d18b}\u{1d1aa}-\u{1d1ad}\u{1d242}-\u{1d244}\u{1d41a}-\u{1d433}\u{1d44e}-\u{1d454}\u{1d456}-\u{1d467}\u{1d482}-\u{1d49b}\u{1d4b6}-\u{1d4b9}\u{1d4bb}\u{1d4bd}-\u{1d4c3}\u{1d4c5}-\u{1d4cf}\u{1d4ea}-\u{1d503}\u{1d51e}-\u{1d537}\u{1d552}-\u{1d56b}\u{1d586}-\u{1d59f}\u{1d5ba}-\u{1d5d3}\u{1d5ee}-\u{1d607}\u{1d622}-\u{1d63b}\u{1d656}-\u{1d66f}\u{1d68a}-\u{1d6a5}\u{1d6c2}-\u{1d6da}\u{1d6dc}-\u{1d6e1}\u{1d6fc}-\u{1d714}\u{1d716}-\u{1d71b}\u{1d736}-\u{1d74e}\u{1d750}-\u{1d755}\u{1d770}-\u{1d788}\u{1d78a}-\u{1d78f}\u{1d7aa}-\u{1d7c2}\u{1d7c4}-\u{1d7c9}\u{1d7cb}\u{1d7ce}-\u{1d7ff}\u{1e030}-\u{1e06d}\u{1ee00}-\u{1ee03}\u{1ee05}-\u{1ee1f}\u{1ee21}-\u{1ee22}\u{1ee24}\u{1ee27}\u{1ee29}-\u{1ee32}\u{1ee34}-\u{1ee37}\u{1ee39}\u{1ee3b}\u{1ee42}\u{1ee47}\u{1ee49}\u{1ee4b}\u{1ee4d}-\u{1ee4f}\u{1ee51}-\u{1ee52}\u{1ee54}\u{1ee57}\u{1ee59}\u{1ee5b}\u{1ee5d}\u{1ee5f}\u{1ee61}-\u{1ee62}\u{1ee64}\u{1ee67}-\u{1ee6a}\u{1ee6c}-\u{1ee72}\u{1ee74}-\u{1ee77}\u{1ee79}-\u{1ee7c}\u{1ee7e}\u{1ee80}-\u{1ee89}\u{1ee8b}-\u{1ee9b}\u{1eea1}-\u{1eea3}\u{1eea5}-\u{1eea9}\u{1eeab}-\u{1eebb}\u{1fbf0}-\u{1fbf9}\u{2f800}-\u{2fa1d}\u{e0100}-\u{e01ef}]/u;
-const virama = /[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d3b-\u0d3c\u0d4d\u0dca\u0e3a\u0eba\u0f84\u1039-\u103a\u1714-\u1715\u1734\u17d2\u1a60\u1b44\u1baa-\u1bab\u1bf2-\u1bf3\u2d7f\ua806\ua82c\ua8c4\ua953\ua9c0\uaaf6\uabed\u{10a3f}\u{11046}\u{11070}\u{1107f}\u{110b9}\u{11133}-\u{11134}\u{111c0}\u{11235}\u{112ea}\u{1134d}\u{113ce}-\u{113d0}\u{11442}\u{114c2}\u{115bf}\u{1163f}\u{116b6}\u{1172b}\u{11839}\u{1193d}-\u{1193e}\u{119e0}\u{11a34}\u{11a47}\u{11a99}\u{11c3f}\u{11d44}-\u{11d45}\u{11d97}\u{11f41}-\u{11f42}\u{1612f}]/u;
-const joinsLeft = /[\u0620\u0626\u0628\u062a-\u062e\u0633-\u063f\u0641-\u0647\u0649-\u064a\u066e-\u066f\u0679-\u0687\u069a-\u06bf\u06c1-\u06c2\u06cc\u06ce\u06d0-\u06d1\u06fa-\u06fc\u06ff\u0712-\u0714\u071a-\u071d\u071f-\u0727\u0729\u072b\u072d-\u072e\u074e-\u0758\u075c-\u076a\u076d-\u0770\u0772\u0775-\u0777\u077a-\u077f\u07ca-\u07ea\u0841-\u0845\u0848\u084a-\u0853\u0855\u0860\u0862-\u0865\u0868\u0886\u0889-\u088d\u088f\u08a0-\u08a9\u08af-\u08b0\u08b3-\u08b8\u08ba-\u08c8\u1820-\u1878\u1887-\u18a8\u18aa\ua840-\ua872\u{10ac0}-\u{10ac4}\u{10acd}\u{10ad3}-\u{10adc}\u{10ade}-\u{10ae0}\u{10b80}\u{10b82}\u{10b86}-\u{10b88}\u{10b8a}-\u{10b8b}\u{10b8d}\u{10b90}\u{10d00}-\u{10d21}\u{10d23}\u{10ec3}-\u{10ec4}\u{10ec6}-\u{10ec7}\u{10f30}-\u{10f32}\u{10f34}-\u{10f44}\u{10f70}-\u{10f73}\u{10f76}-\u{10f81}\u{10fb0}\u{10fb2}-\u{10fb3}\u{10fb8}\u{10fbb}-\u{10fbc}\u{10fbe}-\u{10fbf}\u{10fc1}\u{10fc4}\u{1e922}-\u{1e943}]/u;
-const joinsRight = /[\u0620\u0622-\u063f\u0641-\u064a\u066e-\u066f\u0671-\u0673\u0679-\u06d3\u06d5\u06ee-\u06ef\u06fa-\u06fc\u06ff\u0710\u0712-\u072f\u074d-\u077f\u07ca-\u07ea\u0840-\u0858\u0860\u0862-\u0865\u0867-\u086a\u0870-\u0882\u0886\u0889-\u088f\u08a0-\u08ac\u08ae-\u08c8\u1820-\u1878\u1887-\u18a8\u18aa\ua840-\ua871\u{10ac0}-\u{10ac5}\u{10ac7}\u{10ac9}-\u{10aca}\u{10ace}-\u{10ad6}\u{10ad8}-\u{10ae1}\u{10ae4}\u{10b80}-\u{10b91}\u{10d01}-\u{10d23}\u{10ec2}-\u{10ec4}\u{10ec6}-\u{10ec7}\u{10f30}-\u{10f44}\u{10f70}-\u{10f81}\u{10fb0}\u{10fb2}-\u{10fb6}\u{10fb8}-\u{10fbf}\u{10fc1}-\u{10fc4}\u{1e922}-\u{1e943}]/u;
-const transparent = /[\p{Mn}\u{1e94b}]/u;
-const rtl = /[\u05d0-\u05ea\u05ef-\u05f4\u0620-\u063f\u0641-\u064a\u066e-\u066f\u0671-\u0674\u0679-\u06d3\u06d5\u06e5-\u06e6\u06ee-\u06ef\u06fa-\u06ff\u0710\u0712-\u072f\u074d-\u07a5\u07b1\u07c0-\u07ea\u07f4-\u07f5\u0800-\u0815\u081a\u0824\u0828\u0840-\u0858\u0860-\u086a\u0870-\u0887\u0889-\u088f\u08a0-\u08c9\ufe73\u{10800}-\u{10805}\u{10808}\u{1080a}-\u{10835}\u{10837}-\u{10838}\u{1083c}\u{1083f}-\u{10855}\u{10860}-\u{10876}\u{10880}-\u{1089e}\u{108e0}-\u{108f2}\u{108f4}-\u{108f5}\u{10900}-\u{10915}\u{10920}-\u{10939}\u{10940}-\u{10959}\u{10980}-\u{109b7}\u{109be}-\u{109bf}\u{10a00}\u{10a10}-\u{10a13}\u{10a15}-\u{10a17}\u{10a19}-\u{10a35}\u{10a60}-\u{10a7c}\u{10a80}-\u{10a9c}\u{10ac0}-\u{10ac7}\u{10ac9}-\u{10ae4}\u{10b00}-\u{10b35}\u{10b40}-\u{10b55}\u{10b60}-\u{10b72}\u{10b80}-\u{10b91}\u{10c00}-\u{10c48}\u{10cc0}-\u{10cf2}\u{10d00}-\u{10d23}\u{10d4a}-\u{10d4f}\u{10d6f}-\u{10d85}\u{10e80}-\u{10ea9}\u{10eb0}-\u{10eb1}\u{10ec2}-\u{10ec7}\u{10f00}-\u{10f1c}\u{10f27}\u{10f30}-\u{10f45}\u{10f70}-\u{10f81}\u{10fb0}-\u{10fc4}\u{10fe0}-\u{10ff6}\u{1e800}-\u{1e8c4}\u{1e922}-\u{1e943}\u{1e94b}\u{1e950}-\u{1e959}]/u;
-const arabicNumber = /[\u0660-\u0669\u{10d30}-\u{10d39}\u{10d40}-\u{10d49}]/u;
-const europeanNumber = /[\u0030-\u0039\u06f0-\u06f9]/u;
-const nonspacing = /(?![\u0cbf\u0cc6\u{11a07}-\u{11a08}\u{11c3f}])[\p{Mn}]/u;
-const neutral = /[\u002d\u00b7\u02b9-\u02ba\u02c6-\u02cf\u02ec\u0375\u200c-\u200d\u2e2f\u30fb\ua67f\ua717-\ua71f\ua788]/u;
-
-const digits = 'abcdefghijklmnopqrstuvwxyz0123456789';
-function threshold(k, bias) {
-    return Math.min(26, Math.max(1, k - bias));
-}
-function adaptBias(delta, size, first) {
-    delta = Math.floor(delta / (first ? 700 : 2));
-    delta += Math.floor(delta / size);
-    let bias = 0;
-    while (delta > (35 * 26) / 2) {
-        delta = Math.floor(delta / 35);
-        bias += 36;
-    }
-    return bias + Math.floor((36 * delta) / (delta + 38));
-}
-function decodePunycode(input) {
-    const delimiter = input.lastIndexOf('-');
-    if (delimiter === 0 || delimiter === input.length - 1)
-        return '';
-    const points = [];
-    for (let i = 0; i < delimiter; i++)
-        points.push(input.charCodeAt(i));
-    let cursor = delimiter + 1;
-    let point = 128;
-    let index = 0;
-    let bias = 72;
-    while (cursor < input.length) {
-        const size = points.length + 1;
-        const start = index;
-        let weight = 1;
-        for (let k = 36;; k += 36) {
-            if (cursor === input.length)
-                return '';
-            const digit = digits.indexOf(input[cursor++]);
-            if (digit < 0)
-                return '';
-            index += weight * digit;
-            if (index >= (0x110000 - point) * size)
-                return '';
-            const t = threshold(k, bias);
-            if (digit < t)
-                break;
-            weight *= 36 - t;
-        }
-        bias = adaptBias(index - start, size, start === 0);
-        point += Math.floor(index / size);
-        if (point >= 0xd800 && point <= 0xdfff)
-            return '';
-        index %= size;
-        points.splice(index, 0, point);
-        index++;
-    }
-    return String.fromCodePoint(...points);
-}
-function encodePunycode(label) {
-    const points = Array.from(label, char => char.codePointAt(0));
-    let output = label.replace(/[^\x00-\x7f]/gu, '');
-    const basic = output.length;
-    if (basic)
-        output += '-';
-    let handled = basic;
-    let point = 128;
-    let delta = 0;
-    let bias = 72;
-    while (handled < points.length) {
-        let next = 0x110000;
-        for (const cp of points) {
-            if (cp >= point && cp < next)
-                next = cp;
-        }
-        delta += (next - point) * (handled + 1);
-        point = next;
-        for (const cp of points) {
-            if (cp < point)
-                delta++;
-            if (cp !== point)
-                continue;
-            let q = delta;
-            for (let k = 36;; k += 36) {
-                const t = threshold(k, bias);
-                if (q < t)
-                    break;
-                output += digits[t + ((q - t) % (36 - t))];
-                q = Math.floor((q - t) / (36 - t));
-            }
-            output += digits[q];
-            bias = adaptBias(delta, handled + 1, handled === basic);
-            delta = 0;
-            handled++;
-        }
-        delta++;
-        point++;
-    }
-    return output;
-}
-
-function ucs2length(s) {
-    let result = 0;
-    let length = s.length;
-    let index = 0;
-    let charCode;
-    while (index < length) {
-        result++;
-        charCode = s.charCodeAt(index++);
-        if (charCode >= 0xd800 && charCode <= 0xdbff && index < length) {
-            charCode = s.charCodeAt(index);
-            if ((charCode & 0xfc00) == 0xdc00) {
-                index++;
-            }
-        }
-    }
-    return result;
-}
-
-function mapLabel(label) {
-    if (!/[^\x00-\x7f]/.test(label))
-        return label.toLowerCase();
-    if (disallowed.test(label))
-        return '';
-    let mapped = '';
-    for (const char of label) {
-        if (ignored.test(char))
-            continue;
-        const normalized = char.normalize('NFKC');
-        if (keepCase.test(char)) {
-            mapped += normalized;
-        }
-        else {
-            const upper = normalized.toUpperCase();
-            mapped += uppercase.test(char) ? upper : upper.toLowerCase();
-        }
-    }
-    return mapped.normalize('NFC');
-}
-function validJoiners(label) {
-    const chars = Array.from(label);
-    for (let i = 0; i < chars.length; i++) {
-        const char = chars[i];
-        if (char !== '\u200c' && char !== '\u200d')
-            continue;
-        if (i > 0 && virama.test(chars[i - 1]))
-            continue;
-        if (char === '\u200d')
-            return false;
-        let before = i - 1;
-        let after = i + 1;
-        while (before >= 0 && transparent.test(chars[before]))
-            before--;
-        while (after < chars.length && transparent.test(chars[after]))
-            after++;
-        if (before < 0 ||
-            after === chars.length ||
-            !joinsLeft.test(chars[before]) ||
-            !joinsRight.test(chars[after])) {
-            return false;
-        }
-    }
-    return true;
-}
-function validLabelContext(label) {
-    if (/(?<!l)\u00b7|\u00b7(?!l)/u.test(label))
-        return false;
-    if (/\u0375(?!\p{Script=Greek})/u.test(label))
-        return false;
-    if (/(?<!\p{Script=Hebrew})[\u05f3\u05f4]/u.test(label))
-        return false;
-    if (label.includes('\u30fb') &&
-        !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(label)) {
-        return false;
-    }
-    return !(/[\u0660-\u0669]/.test(label) && /[\u06f0-\u06f9]/.test(label));
-}
-function bidiClass(char) {
-    if (rtl.test(char))
-        return 'R';
-    if (arabicNumber.test(char))
-        return 'AN';
-    if (europeanNumber.test(char))
-        return 'EN';
-    if (nonspacing.test(char))
-        return 'NSM';
-    if (neutral.test(char))
-        return 'neutral';
-    return 'L';
-}
-function validBidiLabel(label) {
-    const classes = Array.from(label, bidiClass);
-    while (classes.at(-1) === 'NSM')
-        classes.pop();
-    const last = classes.at(-1);
-    if (classes[0] === 'R') {
-        return (!classes.includes('L') &&
-            !(classes.includes('AN') && classes.includes('EN')) &&
-            (last === 'R' || last === 'AN' || last === 'EN'));
-    }
-    return (classes[0] === 'L' &&
-        !classes.includes('R') &&
-        !classes.includes('AN') &&
-        (last === 'L' || last === 'EN'));
-}
-function idnHostname(input) {
-    const labels = input.split(separator, 128);
-    if (labels.length > 127)
-        return false;
-    let length = labels.length - 1;
-    let bidi = false;
-    for (let i = 0; i < labels.length; i++) {
-        const mapped = mapLabel(labels[i]);
-        const encoded = mapped.startsWith('xn--');
-        let label = mapped;
-        if (encoded) {
-            if (!/^[a-z0-9-]{5,63}$/.test(mapped))
-                return false;
-            label = decodePunycode(mapped.slice(4));
-            if (label.normalize('NFC') !== label)
-                return false;
-        }
-        if (!label ||
-            ucs2length(label) > 63 ||
-            invalidLabelCharacter.test(label) ||
-            /^[-\p{M}]|-$|^..--/u.test(label) ||
-            !validLabelContext(label) ||
-            (/[\u200c\u200d]/.test(label) && !validJoiners(label))) {
-            return false;
-        }
-        const ascii = /[^\x00-\x7f]/.test(label)
-            ? 'xn--' + encodePunycode(label)
-            : label;
-        if (encoded && ascii !== mapped)
-            return false;
-        length += ascii.length;
-        if (ascii.length > 63 || length > 253)
-            return false;
-        labels[i] = label;
-        if (rtl.test(label) || arabicNumber.test(label))
-            bidi = true;
-    }
-    return !bidi || labels.every(validBidiLabel);
-}
-
-const DATE = /^(\d\d\d\d)-(\d\d)-(\d\d)$/;
-const DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const TIME = /^(\d\d):(\d\d):(\d\d)(\.\d+)?(z|([+-])(\d\d):(\d\d))?$/i;
-const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[-0-9a-z]{0,61}[0-9a-z])?)*$/i;
-const URI_SCHEME = /^[a-z][a-z0-9+\-.]*:/i;
-const COLON_BEFORE_DELIM = /^[^/?#]*:/;
-const URIREF = /^(?:\/\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
-const URITEMPLATE = /^(?:(?:[^\x00-\x20\x7f"<>%\\^`{|}]|%[0-9a-f]{2})|\{[+#./;?&=,!@|]?(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9][0-9]{0,3}|\*)?(?:,(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9][0-9]{0,3}|\*)?)*\})*$/i;
-const URL_ = /^(?:(?:https?|ftp):\/\/)(?:\S+(?::\S*)?@)?(?:(?!10(?:\.\d{1,3}){3})(?!127(?:\.\d{1,3}){3})(?!169\.254(?:\.\d{1,3}){2})(?!192\.168(?:\.\d{1,3}){2})(?!172\.(?:1[6-9]|2\d|3[0-1])(?:\.\d{1,3}){2})(?:[1-9]\d?|1\d\d|2[01]\d|22[0-3])(?:\.(?:1?\d{1,2}|2[0-4]\d|25[0-5])){2}(?:\.(?:[1-9]\d?|1\d\d|2[0-4]\d|25[0-4]))|(?:(?:[a-z\u{00a1}-\u{ffff}0-9]+-?)*[a-z\u{00a1}-\u{ffff}0-9]+)(?:\.(?:[a-z\u{00a1}-\u{ffff}0-9]+-?)*[a-z\u{00a1}-\u{ffff}0-9]+)*(?:\.(?:[a-z\u{00a1}-\u{ffff}]{2,})))(?::\d{2,5})?(?:\/[^\s]*)?$/iu;
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const JSON_POINTER = /^(?:\/(?:[^~/]|~0|~1)*)*$/;
-const JSON_POINTER_URI_FRAGMENT = /^#(?:\/(?:[a-z0-9_\-.!$&'()*+,;:=@]|%[0-9a-f]{2}|~0|~1)*)*$/i;
-const RELATIVE_JSON_POINTER = /^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)$/;
-const EMAIL_LOCAL_PART = /^(?:"(?:[\x20-\x21\x23-\x5b\x5d-\x7e\x80-\ud7ff\ue000-\u{10ffff}]|\\[\x20-\x7e])*"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~\x80-\ud7ff\ue000-\u{10ffff}-]+)$/u;
-const NON_ASCII = /[^\x00-\x7f]/;
-function email(input, international) {
-    const at = input.lastIndexOf('@');
-    if (at < 1 || at > 64 || at === input.length - 1)
-        return false;
-    const name = input.slice(0, at);
-    const host = input.slice(at + 1);
-    if (!EMAIL_LOCAL_PART.test(name))
-        return false;
-    if (NON_ASCII.test(name) &&
-        (!international || new TextEncoder().encode(name).length > 64)) {
-        return false;
-    }
-    if (name[0] !== '"' &&
-        (name[0] === '.' || name.endsWith('.') || name.includes('..'))) {
-        return false;
-    }
-    if (host.startsWith('[') && host.endsWith(']')) {
-        const address = host.slice(1, -1);
-        if (/^ipv6:/i.test(address))
-            return IPV6.test(address.slice(5));
-        return IPV4.test(address);
-    }
-    if (international && NON_ASCII.test(host))
-        return idnHostname(host);
-    return HOSTNAME.test(host);
-}
-function hostname(input) {
-    return HOSTNAME.test(input) && (!input.includes('--') || idnHostname(input));
-}
-const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/;
-const IPV6 = /^((([0-9a-f]{1,4}:){7}([0-9a-f]{1,4}|:))|(([0-9a-f]{1,4}:){6}(:[0-9a-f]{1,4}|((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9a-f]{1,4}:){5}(((:[0-9a-f]{1,4}){1,2})|:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9a-f]{1,4}:){4}(((:[0-9a-f]{1,4}){1,3})|((:[0-9a-f]{1,4})?:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){3}(((:[0-9a-f]{1,4}){1,4})|((:[0-9a-f]{1,4}){0,2}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){2}(((:[0-9a-f]{1,4}){1,5})|((:[0-9a-f]{1,4}){0,3}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){1}(((:[0-9a-f]{1,4}){1,6})|((:[0-9a-f]{1,4}){0,4}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(:(((:[0-9a-f]{1,4}){1,7})|((:[0-9a-f]{1,4}){0,5}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:)))$/i;
-const DURATION = (input) => /^P(?:\d+W|(?:(?:\d+Y(?:\d+M(?:\d+D)?)?|\d+M(?:\d+D)?|\d+D)(?:T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S))?|T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S)))$/.test(input);
-function bind(r) {
-    return r.test.bind(r);
-}
-const format = {
-    date,
-    time: time.bind(undefined, true),
-    'date-time': date_time,
-    duration: DURATION,
-    uri,
-    'uri-reference': uriReference,
-    iri: str => URI_SCHEME.test(str) && iriReference(str),
-    'iri-reference': iriReference,
-    'uri-template': bind(URITEMPLATE),
-    url: bind(URL_),
-    email: str => email(str, false),
-    'idn-email': str => email(str, true),
-    hostname,
-    'idn-hostname': idnHostname,
-    ipv4: bind(IPV4),
-    ipv6: bind(IPV6),
-    regex: regex,
-    uuid: bind(UUID),
-    'json-pointer': bind(JSON_POINTER),
-    'json-pointer-uri-fragment': bind(JSON_POINTER_URI_FRAGMENT),
-    'relative-json-pointer': bind(RELATIVE_JSON_POINTER)
+const plots$1 = list$1({ $ref: "#/$defs/plot" });
+const template = {
+  $ref: "#/$defs/plot",
+  properties: {
+    type: { enum: ["GLTFViewer", "TriMesh3D"] },
+    position: record(dimensions),
+    data: record({ url: { type: "string", pattern: "\\$\\{itemId\\}" } }, ["url"]),
+  },
 };
-function isLeapYear(year) {
-    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-function date(str) {
-    const matches = str.match(DATE);
-    if (!matches)
-        return false;
-    const yearPart = matches[1];
-    const monthPart = matches[2];
-    const dayPart = matches[3];
-    if (!yearPart || !monthPart || !dayPart)
-        return false;
-    const year = +yearPart;
-    const month = +monthPart;
-    const day = +dayPart;
-    const maxDay = month == 2 && isLeapYear(year) ? 29 : DAYS[month];
-    return (month >= 1 &&
-        month <= 12 &&
-        day >= 1 &&
-        maxDay !== undefined &&
-        day <= maxDay);
-}
-function time(full, str) {
-    const matches = str.match(TIME);
-    if (!matches)
-        return false;
-    const hourPart = matches[1];
-    const minutePart = matches[2];
-    const secondPart = matches[3];
-    if (!hourPart || !minutePart || !secondPart)
-        return false;
-    const hour = +hourPart;
-    const minute = +minutePart;
-    const second = +secondPart;
-    const timeZone = matches[5];
-    const offsetSign = matches[6];
-    const offsetHour = +(matches[7] ?? 0);
-    const offsetMinute = +(matches[8] ?? 0);
-    if (hour > 23 ||
-        minute > 59 ||
-        second > 60 ||
-        offsetHour > 23 ||
-        offsetMinute > 59 ||
-        (full && timeZone === undefined)) {
-        return false;
-    }
-    if (second < 60)
-        return true;
-    const offsetDirection = offsetSign === '+' ? 1 : offsetSign === '-' ? -1 : 0;
-    const utcMinute = (hour * 60 +
-        minute -
-        offsetDirection * (offsetHour * 60 + offsetMinute) +
-        24 * 60) %
-        (24 * 60);
-    return utcMinute === 23 * 60 + 59;
-}
-const DATE_TIME_SEPARATOR = /t| /i;
-function date_time(str) {
-    const [datePart, timePart, extra] = str.split(DATE_TIME_SEPARATOR);
-    return (datePart !== undefined &&
-        timePart !== undefined &&
-        extra === undefined &&
-        date(datePart) &&
-        time(true, timePart));
-}
-const NOT_URI_FRAGMENT = /\/|:/;
-const URI_PATTERN = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
-function uriReference(str) {
-    const scheme = str.match(URI_SCHEME);
-    if (scheme) {
-        return URIREF.test(str.slice(scheme[0].length));
-    }
-    return !COLON_BEFORE_DELIM.test(str) && URIREF.test(str);
-}
-function uri(str) {
-    return NOT_URI_FRAGMENT.test(str) && URI_PATTERN.test(str);
-}
-const IRI_UCSCHAR = /[\u00a0-\ud7ff\uf900-\ufdcf\ufdf0-\uffef\u{10000}-\u{1fffd}\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}\u{40000}-\u{4fffd}\u{50000}-\u{5fffd}\u{60000}-\u{6fffd}\u{70000}-\u{7fffd}\u{80000}-\u{8fffd}\u{90000}-\u{9fffd}\u{a0000}-\u{afffd}\u{b0000}-\u{bfffd}\u{c0000}-\u{cfffd}\u{d0000}-\u{dfffd}\u{e1000}-\u{efffd}]+/gu;
-const IRI_PRIVATE = /[\ue000-\uf8ff\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]+/gu;
-function iriReference(str) {
-    const query = str.indexOf('?');
-    if (query !== -1) {
-        const fragment = str.indexOf('#');
-        str = str.replace(IRI_PRIVATE, (chars, index) => index > query && (fragment === -1 || index < fragment)
-            ? encodeURIComponent(chars)
-            : chars);
-    }
-    return uriReference(str.replace(IRI_UCSCHAR, encodeURIComponent));
-}
-const Z_ANCHOR = /[^\\]\\Z/;
-function regex(str) {
-    if (Z_ANCHOR.test(str))
-        return false;
-    try {
-        new RegExp(str, 'u');
-        return true;
-    }
-    catch (e) {
-        return false;
-    }
-}
 
-function hasOwnProperty(instance, key) {
-    return Object.prototype.hasOwnProperty.call(instance, key);
-}
-function decimalInteger(value) {
-    const coefficientAndExponent = Math.abs(value).toString().split('e');
-    const coefficient = coefficientAndExponent[0];
-    const exponent = coefficientAndExponent[1] ?? '0';
-    const point = coefficient.indexOf('.');
-    const fractionLength = point === -1 ? 0 : coefficient.length - point - 1;
-    return [
-        BigInt(coefficient.replace('.', '')),
-        Number(exponent) - fractionLength
-    ];
-}
-function isMultipleOf(instance, divisor) {
-    if (!Number.isFinite(instance) || !Number.isFinite(divisor) || divisor <= 0) {
-        return false;
+function plotSchema() {
+  const types = getPlotClasses().map(component => component.componentType);
+  // Select the branch by name so an invalid axis is diagnosed on the right plot.
+  const variants = types.map(type => {
+    const { schema } = getPlotDefinition(type);
+    const properties = { type: { const: type }, position, ...schema };
+    const group = type === "PlotGroup";
+    if (group) {
+      properties.plots = plots$1;
+      properties.ctrl = template;
     }
-    const [instanceCoefficient, instanceExponent] = decimalInteger(instance);
-    const [divisorCoefficient, divisorExponent] = decimalInteger(divisor);
-    const exponentDifference = instanceExponent - divisorExponent;
-    if (exponentDifference >= 0) {
-        return ((instanceCoefficient * 10n ** BigInt(exponentDifference)) %
-            divisorCoefficient ===
-            0n);
-    }
-    return (instanceCoefficient %
-        (divisorCoefficient * 10n ** BigInt(-exponentDifference)) ===
-        0n);
-}
-function validate(instance, schema, draftOrOptions, lookup = dereference(schema), shortCircuit = true, recursiveAnchor, instanceLocation, schemaLocation, evaluated, dynamicScope) {
-    const options = resolveOptions(draftOrOptions, shortCircuit);
-    return evaluate(instance, schema, options.draft, lookup, options, recursiveAnchor, instanceLocation, schemaLocation, evaluated, dynamicScope);
-}
-function resolveOptions(draftOrOptions, shortCircuit) {
-    const options = typeof draftOrOptions === 'object' ? draftOrOptions : undefined;
     return {
-        draft: typeof draftOrOptions === 'string' ? draftOrOptions : options?.draft,
-        shortCircuit: options?.shortCircuit ?? shortCircuit,
-        formatVocabulary: options?.formatAssertions === false
-            ? Vocabulary.FormatAssertion
-            : Vocabulary.Format
+      if: { properties: { type: { const: type } } },
+      then: record(properties, group ? ["type"] : ["type", "data"]),
     };
+  });
+  return {
+    type: "object",
+    required: ["type"],
+    properties: { type: { enum: types } },
+    allOf: variants,
+  };
 }
-function evaluate(instance, schema, draft, lookup, options, recursiveAnchor = null, instanceLocation = '#', schemaLocation = '#', evaluated = Object.create(null), dynamicScope = []) {
-    if (schema === true) {
-        return { valid: true, errors: [] };
+
+const board = record({
+  id: nonblank,
+  position: record(dimensions),
+  layout,
+  plots: list$1({
+    $ref: "#/$defs/plot",
+    properties: { position: { required: ["x", "y"] } },
+  }),
+}, ["id", "plots"]);
+
+// A filter may still constrain other plots after its last control is removed.
+const filterState = list$1({
+  description: "Supply a property and either range or selectedKeys.",
+  oneOf: ["MetaDataHistogram", "MetaDataBarChart"].map(type => {
+    const fields = getPlotDefinition(type).schema.state.properties;
+    return record({ property, ...fields }, ["property", ...Object.keys(fields)]);
+  }),
+});
+
+const sessionSchema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $defs: { plot: plotSchema(), board },
+  ...record({
+    version: { const: 1 },
+    datasets: list$1(datasetSchema),
+    filters: list$1(record({ id: nonblank, datasetId: nonblank, state: filterState }, ["id", "datasetId"])),
+    dimensions: list$1(record({ name: nonblank, value: number }, ["name", "value"])),
+    boards: list$1({ $ref: "#/$defs/board" }),
+  }),
+};
+
+// Read a complete session or collect the declarations from a document.
+
+const resources = ["datasets", "filters", "dimensions"];
+
+function collect(input) {
+  const session = { version: 1, datasets: [], filters: [], dimensions: [], boards: [] };
+  function collectBlock(block, board = false) {
+    if (!block || typeof block !== "object" || Array.isArray(block)) {
+      throw new TypeError("Expected a session, Context or Board object.");
     }
-    if (schema === false) {
-        return {
-            valid: false,
-            errors: [
-                {
-                    instanceLocation,
-                    keyword: 'false',
-                    keywordLocation: instanceLocation,
-                    error: 'False boolean schema.'
-                }
-            ]
-        };
+    const { type, version = 1, ...fields } = block;
+    if (version !== 1) {
+      throw new TypeError("Expected session version 1.");
     }
-    const rawInstanceType = typeof instance;
-    let instanceType;
-    switch (rawInstanceType) {
-        case 'boolean':
-        case 'number':
-        case 'string':
-            instanceType = rawInstanceType;
-            break;
-        case 'object':
-            if (instance === null) {
-                instanceType = 'null';
-            }
-            else if (Array.isArray(instance)) {
-                instanceType = 'array';
-            }
-            else {
-                instanceType = 'object';
-            }
-            break;
-        default:
-            throw new Error(`Instances of "${rawInstanceType}" type are not supported.`);
+    if (type !== undefined && type !== "Board" && type !== "Context") {
+      throw new TypeError(`Unknown block type "${type}".`);
     }
-    const dialect = resolveDialect(schema, draft, lookup);
-    draft = dialect.draft;
-    const active = dialect.vocabularies;
-    const pre2019 = draft === '4' || draft === '7';
-    const dynamic = dynamicScope !== null && draft === '2020-12';
-    const { $ref, __absolute_ref__, __absolute_recursive_ref__ } = schema;
-    const recursive = draft && draft !== '2019-09' ? undefined : schema;
-    const $recursiveRef = recursive?.$recursiveRef;
-    const $recursiveAnchor = recursive?.$recursiveAnchor;
-    const applicator = active & Vocabulary.Applicator ? schema : undefined;
-    const validation = active & Vocabulary.Validation ? schema : undefined;
-    const unevaluated = active & Vocabulary.Unevaluated ? schema : undefined;
-    const $not = applicator?.not;
-    const $anyOf = applicator?.anyOf;
-    const $allOf = applicator?.allOf;
-    const $oneOf = applicator?.oneOf;
-    const $if = draft === '4' ? undefined : applicator?.if;
-    const $type = validation?.type;
-    const $const = draft === '4' ? undefined : validation?.const;
-    const $enum = validation?.enum;
-    const { shortCircuit, formatVocabulary } = options;
-    const $format = active & formatVocabulary ? schema.format : undefined;
-    if ($format !== undefined &&
-        active & Vocabulary.FormatAssertion &&
-        !Object.hasOwn(format, $format)) {
-        throw new Error(`Unknown format "${$format}".`);
+    for (const key of resources) {
+      if (Object.hasOwn(fields, key)) {
+        if (!Array.isArray(fields[key])) {
+          throw new TypeError(`Expected an array at ${key}.`);
+        }
+        for (const entry of fields[key]) {
+          session[key].push(entry);
+        }
+        delete fields[key];
+      }
     }
-    const errors = [];
-    let enteredResource = false;
-    if (dynamic && schema.__absolute_uri__ !== undefined) {
-        const uri = schema.__absolute_uri__;
-        const hash = uri.indexOf('#');
-        const resource = hash === -1 ? uri : uri.slice(0, hash);
-        if (dynamicScope[dynamicScope.length - 1] !== resource) {
-            dynamicScope.push(resource);
-            enteredResource = true;
-        }
+    if (board || type === "Board") {
+      if (type === "Context") {
+        throw new TypeError("A Context cannot be nested in boards.");
+      }
+      session.boards.push(fields);
+      return;
     }
-    if ($recursiveAnchor === true && recursiveAnchor === null) {
-        recursiveAnchor = schema;
+    checkFields(fields, type === "Context" ? [] : ["boards"], "session");
+    if (fields.boards !== undefined) {
+      if (!Array.isArray(fields.boards)) {
+        throw new TypeError("Expected an array at boards.");
+      }
+      for (const child of fields.boards) {
+        collectBlock(child, true);
+      }
     }
-    if ($recursiveRef === '#') {
-        let refSchema = lookup[__absolute_recursive_ref__];
-        if (recursiveAnchor !== null &&
-            (refSchema === undefined || refSchema.$recursiveAnchor === true)) {
-            refSchema = recursiveAnchor;
-        }
-        const keywordLocation = `${schemaLocation}/$recursiveRef`;
-        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, evaluated, dynamicScope);
-        if (!result.valid) {
-            errors.push({
-                instanceLocation,
-                keyword: '$recursiveRef',
-                keywordLocation,
-                error: 'A subschema had errors.'
-            }, ...result.errors);
-        }
+  }
+
+  if (Array.isArray(input)) {
+    for (const block of input) {
+      if (block?.type !== "Board" && block?.type !== "Context") {
+        throw new TypeError("Expected a Context or Board block.");
+      }
+      collectBlock(block);
     }
-    const subEvaluateds = [];
-    if (dynamic && schema.$dynamicRef !== undefined) {
-        const { $dynamicRef, __absolute_dynamic_ref__ } = schema;
-        const uri = __absolute_dynamic_ref__ || $dynamicRef;
-        let refSchema = lookup[uri];
-        if (refSchema === undefined) {
-            let message = `Unresolved $dynamicRef "${$dynamicRef}".`;
-            if (__absolute_dynamic_ref__ &&
-                __absolute_dynamic_ref__ !== $dynamicRef) {
-                message += `  Absolute URI "${__absolute_dynamic_ref__}".`;
-            }
-            message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
-            throw new Error(message);
-        }
-        const hashIndex = uri.indexOf('#');
-        const anchor = hashIndex === -1 ? '' : uri.slice(hashIndex + 1);
-        if (anchor !== '' &&
-            typeof refSchema === 'object' &&
-            refSchema.$dynamicAnchor === anchor) {
-            for (const resource of dynamicScope) {
-                const candidate = lookup[`${resource}#${anchor}`];
-                if (typeof candidate === 'object' &&
-                    candidate !== null &&
-                    candidate.$dynamicAnchor === anchor) {
-                    refSchema = candidate;
-                    break;
-                }
-            }
-        }
-        const keywordLocation = `${schemaLocation}/$dynamicRef`;
-        const subEvaluated = $ref === undefined ? evaluated : Object.create(null);
-        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, subEvaluated, dynamicScope);
-        if (result.valid) {
-            if (subEvaluated !== evaluated)
-                subEvaluateds.push(subEvaluated);
-        }
-        else {
-            errors.push({
-                instanceLocation,
-                keyword: '$dynamicRef',
-                keywordLocation,
-                error: 'A subschema had errors.'
-            }, ...result.errors);
-        }
+  } else {
+    collectBlock(input);
+  }
+  return session;
+}
+
+function uniqueIds(entries, kind, field = "id") {
+  const ids = new Set();
+  for (const entry of entries) {
+    const id = entry[field];
+    if (ids.has(id)) {
+      throw new TypeError(`Duplicate ${kind} ID "${id}".`);
     }
-    if ($ref !== undefined) {
-        const uri = __absolute_ref__ || $ref;
-        const refSchema = lookup[uri];
-        if (refSchema === undefined) {
-            let message = `Unresolved $ref "${$ref}".`;
-            if (__absolute_ref__ && __absolute_ref__ !== $ref) {
-                message += `  Absolute URI "${__absolute_ref__}".`;
-            }
-            message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
-            throw new Error(message);
-        }
-        const keywordLocation = `${schemaLocation}/$ref`;
-        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, evaluated, dynamicScope);
-        if (!result.valid) {
-            errors.push({
-                instanceLocation,
-                keyword: '$ref',
-                keywordLocation,
-                error: 'A subschema had errors.'
-            }, ...result.errors);
-        }
-        if (pre2019) {
-            return { valid: errors.length === 0, errors };
-        }
+    ids.add(id);
+  }
+  return ids;
+}
+
+function checkPlot(plot, filters, path) {
+  const { type, data = {}, layout = {}, state = {}, plots = [], ctrl } = plot;
+  if (type === "PlotGroup") {
+    const follows = data.filterId !== undefined;
+    const pinned = data.itemIds !== undefined;
+    if (ctrl && follows === pinned) {
+      throw new TypeError(`${path}.ctrl needs one of data.filterId or data.itemIds on the group.`);
     }
-    if (Array.isArray($type)) {
-        let length = $type.length;
-        let valid = false;
-        for (let i = 0; i < length; i++) {
-            if (instanceType === $type[i] ||
-                ($type[i] === 'integer' &&
-                    instanceType === 'number' &&
-                    instance % 1 === 0 &&
-                    instance === instance)) {
-                valid = true;
-                break;
-            }
-        }
-        if (!valid) {
-            errors.push({
-                instanceLocation,
-                keyword: 'type',
-                keywordLocation: `${schemaLocation}/type`,
-                error: `Instance type "${instanceType}" is invalid. Expected "${$type.join('", "')}".`
-            });
-        }
+    if (!ctrl && (follows || pinned)) {
+      throw new TypeError(`${path} needs a ctrl template to select cases.`);
     }
-    else if ($type === 'integer') {
-        if (instanceType !== 'number' || instance % 1 || instance !== instance) {
-            errors.push({
-                instanceLocation,
-                keyword: 'type',
-                keywordLocation: `${schemaLocation}/type`,
-                error: `Instance type "${instanceType}" is invalid. Expected "${$type}".`
-            });
-        }
+    const placed = plots.filter(child => child.position?.x !== undefined);
+    if (placed.length && (placed.length !== plots.length || ctrl)) {
+      throw new TypeError(`${path} cannot mix fixed positions with automatically arranged children.`);
     }
-    else if ($type !== undefined && instanceType !== $type) {
-        errors.push({
-            instanceLocation,
-            keyword: 'type',
-            keywordLocation: `${schemaLocation}/type`,
-            error: `Instance type "${instanceType}" is invalid. Expected "${$type}".`
+    if (ctrl) {
+      checkPlot(ctrl, filters, path + ".ctrl");
+    }
+    for (const [i, child] of plots.entries()) {
+      checkPlot(child, filters, `${path}.plots[${i}]`);
+    }
+  }
+  for (const id of [data.filterId, layout.filterId]) {
+    if (id !== undefined && !filters.has(id)) {
+      throw new TypeError(`Unknown filter "${id}" at ${path}.`);
+    }
+  }
+  try {
+    getPlotDefinition(type).validate?.({ data, layout, state });
+  } catch (error) {
+    throw new TypeError(`${path} (${type}) — ${error.message}`);
+  }
+}
+
+function readSessionSpec(input, context) {
+  return parseSession(input, context).session;
+}
+
+function parseSession(input, context) {
+  const value = typeof input === "string" ? JSON.parse(input) : input;
+  checkJson(value, "session");
+  const session = collect(structuredClone(value));
+  checkSchema(session, sessionSchema, "session");
+
+  const datasets = uniqueIds(session.datasets, "dataset");
+  const filters = uniqueIds(session.filters, "filter");
+  uniqueIds(session.dimensions, "dimension", "name");
+  uniqueIds(session.boards, "board");
+  const tables = new Map(session.datasets.map(spec => [spec.id, checkDataset(spec)]));
+  for (const filter of session.filters) {
+    if (!datasets.has(filter.datasetId) && !context?.getDataset(filter.datasetId)) {
+      throw new TypeError(`Unknown dataset "${filter.datasetId}" for filter "${filter.id}".`);
+    }
+    for (const { property, ...state } of filter.state ?? []) {
+      const type = state.range ? "MetaDataHistogram" : "MetaDataBarChart";
+      getPlotDefinition(type).validate({ data: { property }, layout: {}, state });
+    }
+  }
+  for (const filter of context?.metaData.filters ?? []) {
+    filters.add(filter.id);
+  }
+  for (const board of session.boards) {
+    for (const [i, plot] of board.plots.entries()) {
+      checkPlot(plot, filters, `Board "${board.id}".plots[${i}]`);
+    }
+  }
+  return { session, tables };
+}
+
+// Save public declarations, preserving the original data references.
+
+function positionChanged({ initialPosition, untransformed }) {
+  // Undoing board zoom can introduce a fractional pixel of rounding error.
+  return !initialPosition || Object.keys(untransformed).some(key =>
+    Math.abs(untransformed[key] - initialPosition[key]) > 1e-6
+  );
+}
+
+function plots(parent, embedded) {
+  let boxes = parent.boxes;
+  if (parent.autoLayout) {
+    const children = new Map(boxes.map(box => [box.id, box]));
+    boxes = parent.boxInsertOrder.map(id => children.get(id));
+  }
+  boxes = boxes.filter(box => box.persist !== false);
+  // Once a plot moves, keep its neighbours in place on reopening. Saving only
+  // the moved plot would reflow its neighbours below it.
+  const positioned = !embedded && !parent.autoLayout && boxes.some(positionChanged);
+  return boxes.map(box => {
+    const plot = plotSpec(box, embedded);
+    if (positioned) {
+      plot.position = { ...box.untransformed };
+    }
+    return plot;
+  });
+}
+
+function addedPlot(component) {
+  // Plots added through the dashboard menus have no original declaration.
+  if (!component || component.fetchData || component.ctrl) {
+    throw new TypeError("Use the trusted board format to save custom boxes and fetchData.");
+  }
+  const { title, icons, filterId } = component.layout;
+  const layout = { icons };
+  if (title !== undefined) {
+    layout.title = title;
+  }
+  if (filterId !== undefined) {
+    layout.filterId = filterId;
+  }
+  return { type: component.componentType, data: component.data, layout };
+}
+
+function plotSpec(box, embedded) {
+  const component = box.component;
+  const plot = structuredClone(box.spec ?? addedPlot(component));
+  const filter = component.filter ?? box.specFilter;
+  if (component.layout.title !== undefined && component.layout.title !== plot.layout?.title) {
+    plot.layout = { ...plot.layout, title: component.layout.title };
+  }
+
+  if (plot.type === "PlotGroup") {
+    const children = plots(box, embedded);
+    if (plot.plots || children.length) {
+      plot.plots = children;
+    }
+    if (component.itemSelection?.selectionChanged) {
+      plot.data = component.filter ? { filterId: component.filter.id } :
+        { itemIds: component.itemSelection.itemIds.slice() };
+    }
+  } else if (filter) {
+    if (filter.id !== undefined) {
+      delete plot.data.items;
+      plot.data.filterId = filter.id;
+    }
+    saveSelection(filter, plot);
+  }
+
+  return plot;
+}
+
+function boardSpec(board) {
+  if (board.specId === undefined) {
+    throw new TypeError("Use toJson() for boards created without a session declaration.");
+  }
+  const spec = { id: board.specId, plots: plots(board, board.embedded) };
+  if (board.specPosition) {
+    spec.position = { ...board.specPosition };
+  }
+  if (board.specLayout) {
+    spec.layout = { ...board.specLayout };
+  }
+  return spec;
+}
+
+function datasetSpec(dataset) {
+  if (dataset.spec) {
+    return dataset.spec;
+  }
+  const { id, data, series, categoricalProperties, continuousProperties } = dataset;
+  const spec = { id, items: data, categoricalProperties, continuousProperties };
+  if (series) {
+    spec.series = series;
+  }
+  return spec;
+}
+
+function sessionSpec(context) {
+  const { datasets, filters, dimensions } = context.sharedState.state;
+  const boards = context.boards.map(boardSpec);
+  return readSessionSpec({
+    version: 1,
+    datasets: datasets.map(datasetSpec),
+    filters: filterSpecs(filters, boards),
+    dimensions: dimensions.filter(entry => Number.isFinite(entry.state.value))
+      .map(({ name, state }) => ({ name, value: state.value })),
+    boards,
+  });
+}
+
+// Coalesce redraws and deferred work on the board's animation frame.
+
+function runFrameTask(description, callback) {
+  const report = (error) => console.error(description, error);
+  try {
+    // Dispatch stays synchronous even when a callback starts asynchronous work.
+    const result = callback();
+    if (result?.then) {
+      Promise.resolve(result).catch(report);
+    }
+  } catch (error) {
+    report(error);
+  }
+}
+
+class WebGLRenderEvent extends Observable {
+  get state() {
+    return super.state;
+  }
+
+  set state(value) {
+    if (this.manager?.existingRenderer) {
+      this.manager.redraw(this, value);
+      return;
+    }
+    this.draw(value);
+  }
+
+  draw(value) {
+    this._state = value;
+    // A flagged Observable signals a redraw without arguments and resets after delivery.
+    const pulse = this.flag && value;
+    const args = pulse ? [] : [value];
+
+    // The board's first listener sorts this array in place for the current draw.
+    // Unsubscribing during a draw replaces the array and can remove a later plot.
+    const observers = this.observers;
+    observers.forEach((entry) => {
+      if (observers !== this.observers && !this.observers.includes(entry)) {
+        return;
+      }
+      const source = entry.data?.boxId ?? `observer ${entry.id}`;
+      runFrameTask(`WebGL render failed for ${source}`, () => entry.observer(...args));
+    });
+    if (pulse) {
+      this._state = false;
+    }
+  }
+}
+
+class Scheduler {
+  constructor(renderEvent) {
+    this.renderEvent = renderEvent || null;
+    this.dirty = false;
+    this.stopped = false;
+    this.jobs = new Map();
+    this._loop = this._loop.bind(this);
+    this.window = globalThis;
+    this._frame = this.window.requestAnimationFrame(this._loop);
+  }
+
+  setWindow(win) {
+    if (win && win !== this.window && !this.stopped) {
+      this.window.cancelAnimationFrame(this._frame);
+      this.window = win;
+      this._frame = win.requestAnimationFrame(this._loop);
+    }
+  }
+
+  markDirty() {
+    if (!this.stopped) {
+      this.dirty = true;
+    }
+  }
+
+  // A sibling board may already have started this frame's shared draw.
+  takeRedraw() {
+    const requested = this.dirty;
+    this.dirty = false;
+    return requested;
+  }
+
+  scheduleJob(key, job) {
+    if (this.stopped || !key || !job) {
+      return;
+    }
+    this.jobs.set(key, job);
+  }
+
+  cancelJob(key) {
+    this.jobs.delete(key);
+  }
+
+  stop() {
+    this.stopped = true;
+    if (this._frame !== null) {
+      this.window.cancelAnimationFrame(this._frame);
+      this._frame = null;
+    }
+    this.dirty = false;
+    this.jobs.clear();
+    this.renderEvent = null;
+  }
+
+  _loop() {
+    this._frame = null;
+    if (this.stopped) {
+      return;
+    }
+
+    try {
+      if (this.renderEvent && this.takeRedraw()) {
+        runFrameTask("Board render failed", () => {
+          this.renderEvent.state = { redraw: true };
+        });
+      }
+
+      if (!this.jobs.size) {
+        return;
+      }
+
+      // Work queued by a job waits for the next frame. An earlier job may
+      // cancel or replace one in this snapshot, so check its identity again.
+      const pending = [...this.jobs];
+      for (const [key, job] of pending) {
+        if (this.jobs.get(key) !== job) {
+          continue;
+        }
+        this.jobs.delete(key);
+        runFrameTask(`Scheduled job failed for ${String(key)}`, job);
+      }
+    } finally {
+      if (!this.stopped) {
+        this._frame = this.window.requestAnimationFrame(this._loop);
+      }
+    }
+  }
+}
+
+// Rebuild a static box subtree before board-box assigns its runtime IDs.
+
+function createBoxFromJson(boxJson) {
+  const position = boxJson.position ?? { x: 0, y: 0, width: 250, height: 250 };
+  const options = boxJson.options ?? {};
+
+  // A plain container can still have children. Validate a group's controller
+  // here even though the group will create its viewers later.
+  const description = boxJson.component;
+  let component = null;
+  if (description != null) {
+    const Component = getComponentFromType(description.type);
+    if (!Component) {
+      throw new TypeError(`Unknown plot type "${description.type}"`);
+    }
+    const inputs = loadPlotInputs(description);
+    const { layout, data, fetchData, type, ctrl, itemId } = inputs;
+    if (ctrl && !getComponentFromType(ctrl.type)) {
+      throw new TypeError(`Unknown controller plot type "${ctrl.type}"`);
+    }
+    component = new Component({ layout, data, fetchData, type, ctrl, itemId });
+  }
+
+  const box = new Box({ ...position, ...options, component });
+  for (const child of boxJson.boxes ?? []) {
+    const childBox = createBoxFromJson(child);
+    box.addBox(childBox);
+  }
+  return box;
+}
+
+// Build the selection forms in the board's modal.
+
+function appendCancelLink(modalContent, onCancel) {
+  modalContent
+    .append("a")
+    .attr("class", "cancel")
+    .style("text-decoration", "none")
+    .style("position", "absolute")
+    .style("top", "0")
+    .style("right", "10px")
+    .style("cursor", "pointer")
+    .html("cancel")
+    .on("click", onCancel);
+}
+
+function latestFilterId(filters) {
+  return filters?.length ? filters[filters.length - 1].id : null;
+}
+
+class PlotInteractionController {
+  constructor(board) {
+    this.board = board;
+  }
+
+  clearModal(board = this.board) {
+    const { modalContent } = board.ensureModal();
+    modalContent?.selectAll("*").remove();
+  }
+
+  closeModal(board = this.board) {
+    const { modal, modalContent } = board.ensureModal();
+    modal?.style("display", "none");
+    modalContent?.selectAll("*").remove();
+  }
+
+  openBoardPlotGroupSelector(board = this.board) {
+    const { modal, modalContent } = board.ensureModal();
+    if (!modal || !modalContent) {
+      return;
+    }
+
+    board.clearWebGLRenderer();
+    this.clearModal(board);
+
+    appendCancelLink(modalContent, () => this.closeModal(board));
+    modalContent.append("h4").html("Add plot container");
+    modalContent.append("hr");
+
+    const buttonContainer = modalContent.append("div").attr("class", "button-container");
+
+    const detailedButton = buttonContainer
+      .append("button")
+      .attr("class", "button")
+      .html("Detail")
+      .on("click", () => {
+        this.createDetailedPlotGroup(board);
+        this.closeModal(board);
+      });
+    if (board.detailedContainer) {
+      detailedButton.attr("disabled", true);
+    }
+
+    const filterButton = buttonContainer
+      .append("button")
+      .attr("class", "button")
+      .html("Filters")
+      .on("click", () => {
+        this.createFilterPlotGroup(board);
+        this.closeModal(board);
+      });
+    if (board.filterContainer) {
+      filterButton.attr("disabled", true);
+    }
+
+    modal.style("display", "block");
+  }
+
+  createDetailedPlotGroup(board = this.board) {
+    board.detailedContainer = true;
+    const contextState = board.sharedStateByAncestorId?.context?.state;
+    const dataset = contextState?.datasets?.[0];
+    if (!dataset) {
+      return;
+    }
+
+    const detailBoxes = dataset.availablePlots.map((plotJson) => createBoxFromJson(plotJson));
+    const plotGroupBox = new Box({
+      x: 200,
+      y: 100,
+      width: 800,
+      height: 500,
+      margin: 0,
+      autoLayout: true,
+      component: new PlotGroup({
+        layout: { title: "Detail plots", icons: ["filter"] },
+      }),
+    });
+
+    // The board assigns the group's ID before its child boxes can be added.
+    board.sharedState.events.boxes.update.state = {
+      boxesToAdd: [plotGroupBox],
+      boxesToRemove: [],
+    };
+
+    const parentBox = board.boxes.find((box) => box.id === plotGroupBox.id);
+    const updateChildren = parentBox?.sharedState?.events?.boxes?.update;
+    if (updateChildren) {
+      updateChildren.state = {
+        boxesToAdd: detailBoxes,
+        boxesToRemove: [],
+      };
+    }
+  }
+
+  createFilterPlotGroup(board = this.board) {
+    board.filterContainer = true;
+    const contextState = board.sharedStateByAncestorId?.context?.state;
+    const datasetId = contextState?.datasets?.[0]?.id;
+    const filterId = latestFilterId(contextState?.filters);
+    if (!datasetId || !filterId) {
+      return;
+    }
+
+    const plotGroupBox = new Box({
+      x: 200,
+      y: 100,
+      width: 500,
+      height: 500,
+      margin: 0,
+      autoLayout: true,
+      component: new PlotGroup({
+        layout: {
+          title: "Filter plots",
+          filterPlots: true,
+          datasetId,
+          filterId,
+          icons: ["add"],
+        },
+      }),
+    });
+
+    board.sharedState.events.boxes.update.state = {
+      boxesToAdd: [plotGroupBox],
+      boxesToRemove: [],
+    };
+  }
+
+  openItemSelector(plot) {
+    const { modal, modalContent } = this.board.ensureModal();
+    if (!modal || !modalContent) {
+      return;
+    }
+
+    const datasets = plot.contextState?.datasets ?? [];
+    const datasetId = plot.itemSelection?.datasetId;
+    const dataset = datasets.find((entry) => entry.id === datasetId) ?? datasets[0];
+    const allItemIds = dataset?.data?.map((row) => row.itemId) || [];
+    const filterIds = (plot.contextState?.filters ?? []).map(filter => filter.id);
+    const currentItemIds = plot.itemSelection?.itemIds ?? plot.itemIds ?? [];
+
+    this.clearModal(this.board);
+    modalContent.append("h4").html("Select items");
+    modalContent.append("hr");
+
+    if (filterIds.length) {
+      modalContent.append("h4").html("Filters:");
+      const filtersContainer = modalContent.append("div").attr("class", "button-container");
+
+      // Choosing a filter applies it immediately. The Apply button submits explicit IDs.
+      filtersContainer
+        .append("div")
+        .selectAll(".button")
+        .data(filterIds)
+        .enter()
+        .append("button")
+        .attr("class", "button")
+        .text((filterId) => filterId)
+        .on("click", (event, filterId) => {
+          this.applyFilterSelection(plot, filterId);
+          this.closeModal(this.board);
+        });
+      modalContent.append("hr");
+    }
+
+    modalContent.append("h4").html("Items:");
+    const checkboxContainer = modalContent.append("div").attr("class", "checkbox-container");
+    allItemIds.forEach((itemId) => {
+      const row = checkboxContainer.append("div").attr("class", "checkbox");
+      const checkbox = row
+        .append("input")
+        .datum(itemId)
+        .attr("type", "checkbox")
+        .attr("id", `checkbox-${itemId}`)
+        .attr("value", itemId);
+      if (currentItemIds.includes(itemId)) {
+        checkbox.attr("checked", true);
+      }
+
+      row.append("label")
+        .attr("for", `checkbox-${itemId}`)
+        .text(` ${itemId}`);
+    });
+
+    modalContent
+      .append("div")
+      .attr("class", "button-container")
+      .append("button")
+      .attr("class", "button")
+      .html("Apply")
+      .on("click", () => this.applySelectedItems(plot));
+
+    modal.node().scrollTop = 0;
+    modalContent.node().scrollTop = 0;
+    modal.style("display", "block");
+  }
+
+  applySelectedItems(plot) {
+    const { modalContent } = this.board.ensureModal();
+    if (!modalContent) {
+      return;
+    }
+
+    // D3 retains the original ID type and returns checked items in dataset order.
+    const itemIds = modalContent.selectAll("input:checked").data();
+    plot.itemIds = itemIds;
+
+    const fetchByItems = plot.boxEvents?.data?.fetchByItemIds;
+    if (fetchByItems) {
+      fetchByItems.state = { itemIds };
+    }
+
+    this.closeModal(this.board);
+  }
+
+  applyFilterSelection(plot, filterId) {
+    const fetchByFilter = plot.boxEvents?.data?.fetchByFilter;
+    if (fetchByFilter) {
+      fetchByFilter.state = { filterId };
+    }
+  }
+
+  openFilterPlotSelector(plot) {
+    const { modal, modalContent } = this.board.ensureModal();
+    if (!modal || !modalContent) {
+      return;
+    }
+
+    this.clearModal(this.board);
+    appendCancelLink(modalContent, () => this.closeModal(this.board));
+    modalContent.append("h4").html("Select plot type");
+    modalContent.append("hr");
+
+    modalContent
+      .append("div")
+      .attr("class", "button-container")
+      .selectAll(".button")
+      .data(getFilterPlotTypes())
+      .enter()
+      .append("button")
+      .attr("class", "button")
+      .text((plotType) => plotType)
+      .on("click", (event, plotType) => {
+        event.stopPropagation();
+        this.openFilterPlotConfiguration(plot, plotType);
+      });
+
+    modal.style("display", "block");
+  }
+
+  openFilterPlotConfiguration(plot, plotType) {
+    const { modal, modalContent } = this.board.ensureModal();
+    if (!modal || !modalContent) {
+      return;
+    }
+
+    const requestAddFilterPlot = plot.boxEvents?.plots?.addFilterPlot;
+    if (!requestAddFilterPlot) {
+      return;
+    }
+
+    const filterId =
+      plot.layout?.filterId ??
+      plot.data?.filterId ??
+      latestFilterId(plot.contextState?.filters);
+    if (!filterId) {
+      return;
+    }
+
+    const filter = (plot.contextState?.filters || []).find((entry) => entry.id === filterId);
+    if (!filter) {
+      return;
+    }
+
+    const definition = getFilterPlotDefinition(plotType);
+    if (!definition) {
+      return;
+    }
+
+    // Sort copies for display. The filter uses its original property order to index dimensions.
+    const propertyOptions = {
+      continuous: [...(filter.continuousProperties || [])].sort(),
+      categorical: [...(filter.categoricalProperties || [])].sort(),
+    };
+
+    const singleFields = definition.dataNeeded.filter((field) => !field.array);
+    const multipleFields = definition.dataNeeded.filter((field) => field.array);
+
+    modalContent.on("click", (event) => event.stopPropagation());
+    modalContent.append("hr");
+    modalContent.select(".dropdown-container").remove();
+
+    const form = modalContent.append("div").attr("class", "dropdown-container");
+    const dropdowns = form
+      .selectAll(".dropdown")
+      .data(singleFields)
+      .enter()
+      .append("div");
+
+    dropdowns.append("label").text((field) => field.name);
+    const selects = dropdowns
+      .append("select")
+      .on("click", (event) => event.stopPropagation())
+      .on("change input drag", (event) => event.stopPropagation());
+    selects.selectAll("option")
+      .data((field) => propertyOptions[field.type] || [])
+      .enter()
+      .append("option")
+      .text((property) => property);
+
+    // Property names can contain spaces and punctuation. Keep the controls scoped
+    // to their field and use the original names only as values and visible text.
+    const checkboxGroups = form.selectAll(".checkbox-group")
+      .data(multipleFields)
+      .join("div")
+      .attr("class", "checkbox-group");
+    checkboxGroups.append("p").text((field) => field.name);
+
+    const labels = checkboxGroups.selectAll(".checkbox")
+      .data((field) => propertyOptions[field.type] || [])
+      .join("div")
+      .attr("class", "checkbox")
+      .append("label");
+    labels.append("input")
+      .attr("type", "checkbox")
+      .attr("value", (property) => property);
+    labels.append("span").text((property) => ` ${property}`);
+
+    form
+      .append("button")
+      .attr("class", "button")
+      .text("Make plot")
+      .on("click", () => {
+        const dataProperties = {};
+        dropdowns.each(function (field, index) {
+          const selectedValue = select$1(this).select("select").property("value");
+          dataProperties[singleFields[index].name] = selectedValue;
+        });
+
+        checkboxGroups.each(function (field) {
+          const checked = select$1(this).selectAll("input:checked");
+          dataProperties[field.name] = checked.nodes().map((input) => input.value);
+        });
+
+        requestAddFilterPlot.state = { plotType, filterId, dataProperties };
+        modal.style("display", "none");
+        modalContent.selectAll("*").remove();
+      });
+  }
+}
+
+// Host a board-box tree and coordinate its plots on the shared renderer.
+
+function gridLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 } = {}) {
+  if (!Number.isSafeInteger(columns) || columns < 1) {
+    throw new RangeError("Expected a positive integer for layout.columns.");
+  }
+  if (!Number.isFinite(gap) || gap < 0) {
+    throw new RangeError("Expected a nonnegative layout.gap.");
+  }
+  if (![height, minColumnWidth].every(size => Number.isFinite(size) && size > 0)) {
+    throw new RangeError("Expected positive values for layout.height and layout.minColumnWidth.");
+  }
+  return { columns, gap, height, minColumnWidth };
+}
+
+// The dashboard uses this grid once to position plots without coordinates.
+// An embedded board repeats the arrangement whenever its host changes width.
+function arrangeGrid(boxes, boardWidth, layout, top = 0) {
+  const { columns, height, gap, minColumnWidth } = gridLayout(layout);
+  const available = Math.floor((boardWidth + gap) / (minColumnWidth + gap));
+  const count = Math.max(1, Math.min(boxes.length, columns, available));
+  const width = (boardWidth - (count - 1) * gap) / count;
+  boxes.forEach((box, index) => {
+    box.width = width;
+    box.height = height;
+    box.x = (index % count) * (width + gap);
+    box.y = top + Math.floor(index / count) * (height + gap);
+  });
+  const rows = Math.ceil(boxes.length / count);
+  return top + rows * height + Math.max(0, rows - 1) * gap;
+}
+
+class Board extends Board$1 {
+  constructor(options) {
+    options ||= {};
+    super(options);
+
+    this.embedded = options.embedded === true;
+    if (this.embedded) {
+      this.fixed = true;
+      this.layout = gridLayout(options.layout);
+    }
+
+    // Register the order update before any plot subscribes to the render pass.
+    const render = new WebGLRenderEvent({ flag: true, state: false });
+    render.subscribe(this.webGLRenderOrderUpdate.bind(this));
+    const setTrafficLight = createCommand(this, this.setTrafficLightColor, "green");
+    const scheduler = new Scheduler(render);
+    const plotInteractions = new PlotInteractionController(this);
+
+    this.downloadIcon = !this.embedded && (options.downloadIcon ?? true);
+    this.sharedState = {
+      ...this.sharedState,
+      state: { trafficLight: "green", embedded: this.embedded },
+      services: { scheduler, plotInteractions },
+      events: {
+        boxes: { update: this.sharedState.requestUpdateBoxes },
+        webgl: { render },
+        ui: { setTrafficLight },
+      },
+    };
+    this.fetchCount = 0;
+    this.removed = false;
+    this._mount = null;
+  }
+
+  make(element) {
+    if (this.removed || this._mount) {
+      return;
+    }
+
+    // board-box renames and styles the caller's element in place. Save the
+    // original attributes before mounting so remove() can return the element.
+    const node = element ?? this.ownerDocument.getElementById(this.targetId);
+    if (!node?.isConnected) {
+      throw new Error("A board needs a connected target element.");
+    }
+    if (this.sharedState.ownerDocument && node.ownerDocument !== this.sharedState.ownerDocument) {
+      throw new Error("Mount the board in the same window as its WebGL manager.");
+    }
+    // When the caller passed the element directly, remember where to reopen it.
+    if (node.id) {
+      this.targetId = node.id;
+    }
+    const target = select$1(node);
+    this._mount = {
+      target,
+      id: target.attr("id"),
+      className: target.attr("class"),
+      style: target.attr("style"),
+      width: node.style.width,
+    };
+    super.make(node);
+
+    if (this.embedded) {
+      // Leave ordinary scrolling to the page. Shift-wheel reaches plot zoom controls.
+      target.on("wheel.dbslice", (event) => {
+        if (!event.shiftKey) {
+          event.stopPropagation();
+        }
+      }, { capture: true, passive: true });
+      return;
+    }
+
+    this.ensureModal();
+    target.on("click.dbslice", this.boardClick.bind(this));
+
+    const toolbar = target.append("div")
+      .attr("class", "board-top-right-container")
+      .style("position", "absolute")
+      .style("top", "3px")
+      .style("right", "3px")
+      .style("display", "flex")
+      .style("align-items", "center")
+      .style("pointer-events", "auto")
+      .style("border", "1px solid lightgrey")
+      .style("border-radius", "4px")
+      .style("background-color", "white")
+      .style("padding", "2px");
+    this._mount.toolbar = toolbar;
+
+    const icons = toolbar.append("div")
+      .attr("class", "board-icons-container plot-icons");
+    const trafficLight = toolbar.append("div")
+      .attr("class", "board-traffic-light-container plot-icons")
+      .style("width", "20px")
+      .style("height", "20px");
+
+    if (this.downloadIcon) {
+      icons.append("div")
+        .attr("class", "plot-icon")
+        .style("display", "flex")
+        .style("justify-content", "center")
+        .style("align-items", "center")
+        .style("border-radius", "4px")
+        .style("background-color", "lightgrey")
+        .style("width", "20px")
+        .style("height", "20px")
+        .html(icon(faDownload).html)
+        .on("click", (event) => {
+          event.stopPropagation();
+          this.downloadJson();
         });
     }
-    if ($const !== undefined) {
-        if (instanceType === 'object' || instanceType === 'array') {
-            if (!deepCompareStrict(instance, $const)) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'const',
-                    keywordLocation: `${schemaLocation}/const`,
-                    error: `Instance does not match ${JSON.stringify($const)}.`
-                });
-            }
-        }
-        else if (instance !== $const) {
-            errors.push({
-                instanceLocation,
-                keyword: 'const',
-                keywordLocation: `${schemaLocation}/const`,
-                error: `Instance does not match ${JSON.stringify($const)}.`
-            });
-        }
+
+    trafficLight.append("svg").append("circle")
+      .attr("class", "board-traffic-light")
+      .attr("cx", 10)
+      .attr("cy", 10)
+      .attr("r", 8)
+      .attr("fill", "green");
+
+    if (this.showPlotGroupModalOnStart) {
+      this.plotGroupModal();
     }
-    if ($enum !== undefined) {
-        if (instanceType === 'object' || instanceType === 'array') {
-            if (!$enum.some(value => deepCompareStrict(instance, value))) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'enum',
-                    keywordLocation: `${schemaLocation}/enum`,
-                    error: `Instance does not match any of ${JSON.stringify($enum)}.`
-                });
-            }
-        }
-        else if (!$enum.some(value => instance === value)) {
-            errors.push({
-                instanceLocation,
-                keyword: 'enum',
-                keywordLocation: `${schemaLocation}/enum`,
-                error: `Instance does not match any of ${JSON.stringify($enum)}.`
-            });
-        }
+  }
+
+  observeLayout(node) {
+    const observer = new node.ownerDocument.defaultView.ResizeObserver(() => {
+      if (this.removed) {
+        return;
+      }
+      if (this.width !== node.clientWidth) {
+        this.update();
+      } else if (this._mount.observingParents) {
+        this.sharedState.services.scheduler.markDirty();
+      }
+    });
+    this._mount.observer = observer;
+    this._mount.observingParents = false;
+    observer.observe(node);
+  }
+
+  // Content above the board can move every WebGL viewport without changing
+  // the board's width. Share the host observer while any WebGL plot is mounted.
+  observeReflow(active) {
+    const mount = this._mount;
+    if (!mount?.observer || mount.observingParents === active) {
+      return;
     }
-    if ($not !== undefined) {
-        const keywordLocation = `${schemaLocation}/not`;
-        const result = evaluate(instance, $not, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, undefined, dynamicScope);
-        if (result.valid) {
-            errors.push({
-                instanceLocation,
-                keyword: 'not',
-                keywordLocation,
-                error: 'Instance matched "not" schema.'
-            });
-        }
+    mount.observingParents = active;
+    const node = mount.target.node();
+    if (!active) {
+      mount.observer.disconnect();
+      mount.observer.observe(node);
+      return;
     }
-    if ($anyOf !== undefined) {
-        const keywordLocation = `${schemaLocation}/anyOf`;
-        const errorsLength = errors.length;
-        let anyValid = false;
-        for (const [i, subSchema] of $anyOf.entries()) {
-            const subEvaluated = Object.create(null);
-            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
-            errors.push(...result.errors);
-            anyValid = anyValid || result.valid;
-            if (result.valid) {
-                subEvaluateds.push(subEvaluated);
-            }
-        }
-        if (anyValid) {
-            errors.length = errorsLength;
-        }
-        else {
-            errors.splice(errorsLength, 0, {
-                instanceLocation,
-                keyword: 'anyOf',
-                keywordLocation,
-                error: 'Instance does not match any subschemas.'
-            });
-        }
+    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+      mount.observer.observe(parent);
     }
-    if ($allOf !== undefined) {
-        const keywordLocation = `${schemaLocation}/allOf`;
-        const errorsLength = errors.length;
-        let allValid = true;
-        for (const [i, subSchema] of $allOf.entries()) {
-            const subEvaluated = Object.create(null);
-            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
-            errors.push(...result.errors);
-            allValid = allValid && result.valid;
-            if (result.valid) {
-                subEvaluateds.push(subEvaluated);
-            }
+  }
+
+  update() {
+    if (this.embedded) {
+      if (!this._mount) {
+        return;
+      }
+      const { target, observer, width, className } = this._mount;
+      if (!observer) {
+        // board-box sets pixel dimensions before calling update() on first mount.
+        target.style("width", width || null);
+        if (className) {
+          target.classed(className, true);
         }
-        if (allValid) {
-            errors.length = errorsLength;
-        }
-        else {
-            errors.splice(errorsLength, 0, {
-                instanceLocation,
-                keyword: 'allOf',
-                keywordLocation,
-                error: `Instance does not match every subschema.`
-            });
-        }
+        this.observeLayout(target.node());
+      }
+      this.width = target.node().clientWidth;
+      if (!this.width) {
+        // A hidden pane still needs to clear its former area on the shared canvas.
+        this.sharedState.services.scheduler.markDirty();
+        return;
+      }
+      this.arrangeBoxes();
+      target.style("height", `${this.height}px`);
     }
-    if ($oneOf !== undefined) {
-        const keywordLocation = `${schemaLocation}/oneOf`;
-        const errorsLength = errors.length;
-        const matches = $oneOf.filter((subSchema, i) => {
-            const subEvaluated = Object.create(null);
-            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
-            errors.push(...result.errors);
-            if (result.valid) {
-                subEvaluateds.push(subEvaluated);
-            }
-            return result.valid;
-        }).length;
-        if (matches === 1) {
-            errors.length = errorsLength;
-        }
-        else {
-            errors.splice(errorsLength, 0, {
-                instanceLocation,
-                keyword: 'oneOf',
-                keywordLocation,
-                error: `Instance does not match exactly one subschema (${matches} matches).`
-            });
-        }
+    super.update();
+  }
+
+  arrangeBoxes() {
+    this.height = arrangeGrid(this.boxes, this.width, this.layout);
+  }
+
+  toSpec() {
+    return boardSpec(this);
+  }
+
+  toJson() {
+    if (this.specId !== undefined) {
+      return this.toSpec();
     }
-    if (instanceType === 'object' || instanceType === 'array') {
-        Object.assign(evaluated, ...subEvaluateds);
+    const board = super.toJson();
+    board.position.downloadIcon = this.downloadIcon;
+    if (this.embedded) {
+      board.options = { embedded: true, layout: { ...this.layout } };
     }
-    if ($if !== undefined) {
-        const $then = applicator?.then;
-        const $else = applicator?.else;
-        const keywordLocation = `${schemaLocation}/if`;
-        const ifEvaluated = Object.create(null);
-        const conditionResult = evaluate(instance, $if, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, ifEvaluated, dynamicScope).valid;
-        if (conditionResult) {
-            Object.assign(evaluated, ifEvaluated);
-            if ($then !== undefined) {
-                const thenEvaluated = Object.create(null);
-                const thenResult = evaluate(instance, $then, draft, lookup, options, recursiveAnchor, instanceLocation, `${schemaLocation}/then`, thenEvaluated, dynamicScope);
-                if (thenResult.valid) {
-                    Object.assign(evaluated, thenEvaluated);
-                }
-                else {
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'if',
-                        keywordLocation,
-                        error: `Instance does not match "then" schema.`
-                    }, ...thenResult.errors);
-                }
-            }
-        }
-        else if ($else !== undefined) {
-            const elseEvaluated = Object.create(null);
-            const elseResult = evaluate(instance, $else, draft, lookup, options, recursiveAnchor, instanceLocation, `${schemaLocation}/else`, elseEvaluated, dynamicScope);
-            if (elseResult.valid) {
-                Object.assign(evaluated, elseEvaluated);
-            }
-            else {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'if',
-                    keywordLocation,
-                    error: `Instance does not match "else" schema.`
-                }, ...elseResult.errors);
-            }
-        }
+    return board;
+  }
+
+  remove() {
+    if (this.removed) {
+      return;
     }
-    if (instanceType === 'object') {
-        const $required = validation?.required;
-        const $minProperties = validation?.minProperties;
-        const $maxProperties = validation?.maxProperties;
-        const $dependentRequired = pre2019
-            ? undefined
-            : validation?.dependentRequired;
-        const $propertyNames = draft === '4' ? undefined : applicator?.propertyNames;
-        const $dependentSchemas = pre2019
-            ? undefined
-            : applicator?.dependentSchemas;
-        const $dependencies = active & Vocabulary.Legacy ? schema.dependencies : undefined;
-        const $properties = applicator?.properties;
-        const $patternProperties = applicator?.patternProperties;
-        const $additionalProperties = applicator?.additionalProperties;
-        const $unevaluatedProperties = unevaluated?.unevaluatedProperties;
-        if ($required !== undefined) {
-            for (const key of $required) {
-                if (!hasOwnProperty(instance, key)) {
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'required',
-                        keywordLocation: `${schemaLocation}/required`,
-                        error: `Instance does not have required property "${key}".`
-                    });
-                }
-            }
-        }
-        const keys = Object.keys(instance);
-        if ($minProperties !== undefined && keys.length < $minProperties) {
-            errors.push({
-                instanceLocation,
-                keyword: 'minProperties',
-                keywordLocation: `${schemaLocation}/minProperties`,
-                error: `Instance does not have at least ${$minProperties} properties.`
-            });
-        }
-        if ($maxProperties !== undefined && keys.length > $maxProperties) {
-            errors.push({
-                instanceLocation,
-                keyword: 'maxProperties',
-                keywordLocation: `${schemaLocation}/maxProperties`,
-                error: `Instance has more than ${$maxProperties} properties.`
-            });
-        }
-        if ($propertyNames !== undefined) {
-            const keywordLocation = `${schemaLocation}/propertyNames`;
-            for (const key in instance) {
-                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-                const result = evaluate(key, $propertyNames, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
-                if (!result.valid) {
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'propertyNames',
-                        keywordLocation,
-                        error: `Property name "${key}" does not match schema.`
-                    }, ...result.errors);
-                }
-            }
-        }
-        if ($dependentRequired !== undefined) {
-            const keywordLocation = `${schemaLocation}/dependentRequired`;
-            for (const key in $dependentRequired) {
-                if (hasOwnProperty(instance, key)) {
-                    const required = $dependentRequired[key];
-                    for (const dependantKey of required) {
-                        if (!hasOwnProperty(instance, dependantKey)) {
-                            errors.push({
-                                instanceLocation,
-                                keyword: 'dependentRequired',
-                                keywordLocation,
-                                error: `Instance has "${key}" but does not have "${dependantKey}".`
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        if ($dependentSchemas !== undefined) {
-            for (const [key, dependentSchema] of Object.entries($dependentSchemas)) {
-                const keywordLocation = `${schemaLocation}/dependentSchemas`;
-                if (hasOwnProperty(instance, key)) {
-                    const dependentEvaluated = Object.create(null);
-                    const result = evaluate(instance, dependentSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${encodePointer(key)}`, dependentEvaluated, dynamicScope);
-                    if (result.valid) {
-                        Object.assign(evaluated, dependentEvaluated);
-                    }
-                    else {
-                        errors.push({
-                            instanceLocation,
-                            keyword: 'dependentSchemas',
-                            keywordLocation,
-                            error: `Instance has "${key}" but does not match dependant schema.`
-                        }, ...result.errors);
-                    }
-                }
-            }
-        }
-        if ($dependencies !== undefined) {
-            const keywordLocation = `${schemaLocation}/dependencies`;
-            for (const key in $dependencies) {
-                if (hasOwnProperty(instance, key)) {
-                    const propsOrSchema = $dependencies[key];
-                    if (Array.isArray(propsOrSchema)) {
-                        for (const dependantKey of propsOrSchema) {
-                            if (!hasOwnProperty(instance, dependantKey)) {
-                                errors.push({
-                                    instanceLocation,
-                                    keyword: 'dependencies',
-                                    keywordLocation,
-                                    error: `Instance has "${key}" but does not have "${dependantKey}".`
-                                });
-                            }
-                        }
-                    }
-                    else {
-                        const result = evaluate(instance, propsOrSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${encodePointer(key)}`, undefined, dynamicScope);
-                        if (!result.valid) {
-                            errors.push({
-                                instanceLocation,
-                                keyword: 'dependencies',
-                                keywordLocation,
-                                error: `Instance has "${key}" but does not match dependant schema.`
-                            }, ...result.errors);
-                        }
-                    }
-                }
-            }
-        }
-        const thisEvaluated = Object.create(null);
-        let stop = false;
-        if ($properties !== undefined) {
-            const keywordLocation = `${schemaLocation}/properties`;
-            for (const [key, propertySchema] of Object.entries($properties)) {
-                if (!hasOwnProperty(instance, key)) {
-                    continue;
-                }
-                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-                const result = evaluate(instance[key], propertySchema, draft, lookup, options, recursiveAnchor, subInstancePointer, `${keywordLocation}/${encodePointer(key)}`, undefined, dynamicScope);
-                thisEvaluated[key] = true;
-                if (result.valid) {
-                    evaluated[key] = true;
-                }
-                else {
-                    stop = shortCircuit;
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'properties',
-                        keywordLocation,
-                        error: `Property "${key}" does not match schema.`
-                    }, ...result.errors);
-                    if (stop)
-                        break;
-                }
-            }
-        }
-        if (!stop && $patternProperties !== undefined) {
-            const keywordLocation = `${schemaLocation}/patternProperties`;
-            for (const [pattern, subSchema] of Object.entries($patternProperties)) {
-                const regex = new RegExp(pattern, 'u');
-                for (const key in instance) {
-                    if (!regex.test(key)) {
-                        continue;
-                    }
-                    const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-                    const result = evaluate(instance[key], subSchema, draft, lookup, options, recursiveAnchor, subInstancePointer, `${keywordLocation}/${encodePointer(pattern)}`, undefined, dynamicScope);
-                    thisEvaluated[key] = true;
-                    if (result.valid) {
-                        evaluated[key] = true;
-                    }
-                    else {
-                        stop = shortCircuit;
-                        errors.push({
-                            instanceLocation,
-                            keyword: 'patternProperties',
-                            keywordLocation,
-                            error: `Property "${key}" matches pattern "${pattern}" but does not match associated schema.`
-                        }, ...result.errors);
-                    }
-                }
-            }
-        }
-        if (!stop && $additionalProperties !== undefined) {
-            const keywordLocation = `${schemaLocation}/additionalProperties`;
-            for (const key in instance) {
-                if (thisEvaluated[key]) {
-                    continue;
-                }
-                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-                const result = evaluate(instance[key], $additionalProperties, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
-                if (result.valid) {
-                    evaluated[key] = true;
-                }
-                else {
-                    stop = shortCircuit;
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'additionalProperties',
-                        keywordLocation,
-                        error: `Property "${key}" does not match additional properties schema.`
-                    }, ...result.errors);
-                }
-            }
-        }
-        else if (!stop && $unevaluatedProperties !== undefined) {
-            const keywordLocation = `${schemaLocation}/unevaluatedProperties`;
-            for (const key in instance) {
-                if (!evaluated[key]) {
-                    const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
-                    const result = evaluate(instance[key], $unevaluatedProperties, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
-                    if (result.valid) {
-                        evaluated[key] = true;
-                    }
-                    else {
-                        errors.push({
-                            instanceLocation,
-                            keyword: 'unevaluatedProperties',
-                            keywordLocation,
-                            error: `Property "${key}" does not match unevaluated properties schema.`
-                        }, ...result.errors);
-                    }
-                }
-            }
-        }
+
+    this.removed = true;
+    this.sessionAssets?.dispose();
+    this._mount?.observer?.disconnect();
+    this.sharedState.preventZoom = true;
+    this.sharedState.services.scheduler.stop();
+
+    // A late fetch or queued command must no longer reach the board's DOM,
+    // even during child teardown. These channels belong only to this board.
+    const { boxes, webgl, ui } = this.sharedState.events;
+    boxes.update.observers.length = 0;
+    webgl.render.observers.length = 0;
+    ui.setTrafficLight.observers.length = 0;
+    boxes.update.state = { boxesToAdd: [], boxesToRemove: [] };
+    this.fetchCount = 0;
+
+    for (const box of [...this.boxes]) {
+      this.removeBox(box.id);
     }
-    else if (instanceType === 'array') {
-        const $maxItems = validation?.maxItems;
-        const $minItems = validation?.minItems;
-        const $uniqueItems = validation?.uniqueItems;
-        const $minContains = pre2019 ? undefined : validation?.minContains;
-        const $maxContains = pre2019 ? undefined : validation?.maxContains;
-        const $prefixItems = active & Vocabulary.Applicator2020 ? schema.prefixItems : undefined;
-        const $items = applicator?.items;
-        const $additionalItems = active & Vocabulary.Applicator2019 ? schema.additionalItems : undefined;
-        const $contains = draft === '4' ? undefined : applicator?.contains;
-        const $unevaluatedItems = unevaluated?.unevaluatedItems;
-        if ($maxItems !== undefined && instance.length > $maxItems) {
-            errors.push({
-                instanceLocation,
-                keyword: 'maxItems',
-                keywordLocation: `${schemaLocation}/maxItems`,
-                error: `Array has too many items (${instance.length} > ${$maxItems}).`
-            });
-        }
-        if ($minItems !== undefined && instance.length < $minItems) {
-            errors.push({
-                instanceLocation,
-                keyword: 'minItems',
-                keywordLocation: `${schemaLocation}/minItems`,
-                error: `Array has too few items (${instance.length} < ${$minItems}).`
-            });
-        }
-        const length = instance.length;
-        let i = 0;
-        let stop = false;
-        if ($prefixItems !== undefined) {
-            const keywordLocation = `${schemaLocation}/prefixItems`;
-            const length2 = Math.min($prefixItems.length, length);
-            for (; i < length2; i++) {
-                const result = evaluate(instance[i], $prefixItems[i], draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, `${keywordLocation}/${i}`, undefined, dynamicScope);
-                evaluated[i] = true;
-                if (!result.valid) {
-                    stop = shortCircuit;
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'prefixItems',
-                        keywordLocation,
-                        error: `Items did not match schema.`
-                    }, ...result.errors);
-                    if (stop)
-                        break;
-                }
-            }
-        }
-        if ($items !== undefined) {
-            const keywordLocation = `${schemaLocation}/items`;
-            if (Array.isArray($items)) {
-                const length2 = Math.min($items.length, length);
-                for (; i < length2; i++) {
-                    const result = evaluate(instance[i], $items[i], draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, `${keywordLocation}/${i}`, undefined, dynamicScope);
-                    evaluated[i] = true;
-                    if (!result.valid) {
-                        stop = shortCircuit;
-                        errors.push({
-                            instanceLocation,
-                            keyword: 'items',
-                            keywordLocation,
-                            error: `Items did not match schema.`
-                        }, ...result.errors);
-                        if (stop)
-                            break;
-                    }
-                }
-            }
-            else {
-                for (; i < length; i++) {
-                    const result = evaluate(instance[i], $items, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
-                    evaluated[i] = true;
-                    if (!result.valid) {
-                        stop = shortCircuit;
-                        errors.push({
-                            instanceLocation,
-                            keyword: 'items',
-                            keywordLocation,
-                            error: `Items did not match schema.`
-                        }, ...result.errors);
-                        if (stop)
-                            break;
-                    }
-                }
-            }
-            if (!stop && $additionalItems !== undefined) {
-                const keywordLocation = `${schemaLocation}/additionalItems`;
-                for (; i < length; i++) {
-                    const result = evaluate(instance[i], $additionalItems, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
-                    evaluated[i] = true;
-                    if (!result.valid) {
-                        stop = shortCircuit;
-                        errors.push({
-                            instanceLocation,
-                            keyword: 'additionalItems',
-                            keywordLocation,
-                            error: `Items did not match additional items schema.`
-                        }, ...result.errors);
-                    }
-                }
-            }
-        }
-        if ($contains !== undefined) {
-            if (length === 0 && $minContains === undefined) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'contains',
-                    keywordLocation: `${schemaLocation}/contains`,
-                    error: `Array is empty. It must contain at least one item matching the schema.`
-                });
-            }
-            else if ($minContains !== undefined && length < $minContains) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'minContains',
-                    keywordLocation: `${schemaLocation}/minContains`,
-                    error: `Array has less items (${length}) than minContains (${$minContains}).`
-                });
-            }
-            else {
-                const keywordLocation = `${schemaLocation}/contains`;
-                const errorsLength = errors.length;
-                let contained = 0;
-                for (let j = 0; j < length; j++) {
-                    const result = evaluate(instance[j], $contains, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${j}`, keywordLocation, undefined, dynamicScope);
-                    if (result.valid) {
-                        evaluated[j] = true;
-                        contained++;
-                    }
-                    else {
-                        errors.push(...result.errors);
-                    }
-                }
-                if (contained >= ($minContains || 0)) {
-                    errors.length = errorsLength;
-                }
-                if ($minContains === undefined && contained === 0) {
-                    errors.splice(errorsLength, 0, {
-                        instanceLocation,
-                        keyword: 'contains',
-                        keywordLocation,
-                        error: `Array does not contain item matching schema.`
-                    });
-                }
-                else if ($minContains !== undefined && contained < $minContains) {
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'minContains',
-                        keywordLocation: `${schemaLocation}/minContains`,
-                        error: `Array must contain at least ${$minContains} items matching schema. Only ${contained} items were found.`
-                    });
-                }
-                else if ($maxContains !== undefined && contained > $maxContains) {
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'maxContains',
-                        keywordLocation: `${schemaLocation}/maxContains`,
-                        error: `Array may contain at most ${$maxContains} items matching schema. ${contained} items were found.`
-                    });
-                }
-            }
-        }
-        if (!stop && $unevaluatedItems !== undefined) {
-            const keywordLocation = `${schemaLocation}/unevaluatedItems`;
-            for (i; i < length; i++) {
-                if (evaluated[i]) {
-                    continue;
-                }
-                const result = evaluate(instance[i], $unevaluatedItems, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
-                evaluated[i] = true;
-                if (!result.valid) {
-                    errors.push({
-                        instanceLocation,
-                        keyword: 'unevaluatedItems',
-                        keywordLocation,
-                        error: `Items did not match unevaluated items schema.`
-                    }, ...result.errors);
-                }
-            }
-        }
-        if ($uniqueItems) {
-            for (let j = 0; j < length; j++) {
-                const a = instance[j];
-                const ao = typeof a === 'object' && a !== null;
-                for (let k = 0; k < length; k++) {
-                    if (j === k) {
-                        continue;
-                    }
-                    const b = instance[k];
-                    const bo = typeof b === 'object' && b !== null;
-                    if (a === b || (ao && bo && deepCompareStrict(a, b))) {
-                        errors.push({
-                            instanceLocation,
-                            keyword: 'uniqueItems',
-                            keywordLocation: `${schemaLocation}/uniqueItems`,
-                            error: `Duplicate items at indexes ${j} and ${k}.`
-                        });
-                        j = Number.MAX_SAFE_INTEGER;
-                        k = Number.MAX_SAFE_INTEGER;
-                    }
-                }
-            }
-        }
+
+    const mounted = this._mount !== null;
+    if (mounted) {
+      const { target, id, className, style, modal, toolbar } = this._mount;
+      target.on(".dbslice", null);
+      if (!this.fixed) {
+        target.interrupt().on(".zoom", null).property("__zoom", null);
+      }
+      modal?.remove();
+      toolbar?.remove();
+      // Editors may detach a section before teardown. In that case board-box
+      // has disposed the plots but document lookups cannot remove their nodes.
+      if (!target.node().isConnected) {
+        target.selectAll(":scope > .board-box").remove();
+      }
+      target.attr("id", id).attr("class", className).attr("style", style);
+      this._mount = null;
     }
-    else if (instanceType === 'number' && validation) {
-        const { minimum: $minimum, maximum: $maximum, exclusiveMinimum: $exclusiveMinimum, exclusiveMaximum: $exclusiveMaximum, multipleOf: $multipleOf } = validation;
-        if (draft === '4') {
-            if ($minimum !== undefined &&
-                (($exclusiveMinimum === true && instance <= $minimum) ||
-                    instance < $minimum)) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'minimum',
-                    keywordLocation: `${schemaLocation}/minimum`,
-                    error: `${instance} is less than ${$exclusiveMinimum ? 'or equal to ' : ''}${$minimum}.`
-                });
-            }
-            if ($maximum !== undefined &&
-                (($exclusiveMaximum === true && instance >= $maximum) ||
-                    instance > $maximum)) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'maximum',
-                    keywordLocation: `${schemaLocation}/maximum`,
-                    error: `${instance} is greater than ${$exclusiveMaximum ? 'or equal to ' : ''}${$maximum}.`
-                });
-            }
-        }
-        else {
-            if ($minimum !== undefined && instance < $minimum) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'minimum',
-                    keywordLocation: `${schemaLocation}/minimum`,
-                    error: `${instance} is less than ${$minimum}.`
-                });
-            }
-            if ($maximum !== undefined && instance > $maximum) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'maximum',
-                    keywordLocation: `${schemaLocation}/maximum`,
-                    error: `${instance} is greater than ${$maximum}.`
-                });
-            }
-            if ($exclusiveMinimum !== undefined && instance <= $exclusiveMinimum) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'exclusiveMinimum',
-                    keywordLocation: `${schemaLocation}/exclusiveMinimum`,
-                    error: `${instance} is less than or equal to ${$exclusiveMinimum}.`
-                });
-            }
-            if ($exclusiveMaximum !== undefined && instance >= $exclusiveMaximum) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'exclusiveMaximum',
-                    keywordLocation: `${schemaLocation}/exclusiveMaximum`,
-                    error: `${instance} is greater than or equal to ${$exclusiveMaximum}.`
-                });
-            }
-        }
-        if ($multipleOf !== undefined) {
-            if (!isMultipleOf(instance, $multipleOf)) {
-                errors.push({
-                    instanceLocation,
-                    keyword: 'multipleOf',
-                    keywordLocation: `${schemaLocation}/multipleOf`,
-                    error: `${instance} is not a multiple of ${$multipleOf}.`
-                });
-            }
-        }
+
+    this._unregister?.(mounted);
+    this._unregister = null;
+    delete this.sharedState.ownerDocument;
+    delete this.sharedStateByAncestorId.context;
+  }
+
+  // Embedded boards only need a dialog when an author enables a plot action
+  // and a reader opens it. The board owns the dialog for the rest of its mount.
+  ensureModal() {
+    if (!this._mount) {
+      return {};
     }
-    else if (instanceType === 'string') {
-        const $minLength = validation?.minLength;
-        const $maxLength = validation?.maxLength;
-        const $pattern = validation?.pattern;
-        const length = $minLength === undefined && $maxLength === undefined
-            ? 0
-            : ucs2length(instance);
-        if ($minLength !== undefined && length < $minLength) {
-            errors.push({
-                instanceLocation,
-                keyword: 'minLength',
-                keywordLocation: `${schemaLocation}/minLength`,
-                error: `String is too short (${length} < ${$minLength}).`
-            });
-        }
-        if ($maxLength !== undefined && length > $maxLength) {
-            errors.push({
-                instanceLocation,
-                keyword: 'maxLength',
-                keywordLocation: `${schemaLocation}/maxLength`,
-                error: `String is too long (${length} > ${$maxLength}).`
-            });
-        }
-        if ($pattern !== undefined && !new RegExp($pattern, 'u').test(instance)) {
-            errors.push({
-                instanceLocation,
-                keyword: 'pattern',
-                keywordLocation: `${schemaLocation}/pattern`,
-                error: `String does not match pattern.`
-            });
-        }
-        if ($format !== undefined &&
-            format[$format] &&
-            !format[$format](instance)) {
-            errors.push({
-                instanceLocation,
-                keyword: 'format',
-                keywordLocation: `${schemaLocation}/format`,
-                error: `String does not match format "${$format}".`
-            });
-        }
+    if (!this._mount.modal) {
+      const modal = this._mount.target.append("div")
+        .attr("class", "modal")
+        .attr("id", `${this.id}-modal`)
+        .on("click mousedown wheel", event => event.stopPropagation());
+      this._mount.modal = modal;
+      this._mount.modalContent = modal.append("div")
+        .attr("class", "modal-content")
+        .attr("id", `${this.id}-modal-content`);
     }
-    if (enteredResource && dynamicScope !== null) {
-        dynamicScope.pop();
+    const { modal, modalContent } = this._mount;
+    return { modal, modalContent };
+  }
+
+  boardClick() {
+    if (this.plotGroupDrop) {
+      this.positionPlotGroup();
+    } else {
+      this.plotGroupModal();
     }
-    return { valid: errors.length === 0, errors };
+  }
+
+  plotGroupModal() {
+    this.sharedState.services.plotInteractions?.openBoardPlotGroupSelector(this);
+  }
+
+  positionPlotGroup() {}
+
+  webGLRenderOrderUpdate() {
+    const board = this.ownerDocument?.getElementById(this.id);
+    if (!board) {
+      return;
+    }
+
+    const boxOrder = new Map();
+    board.querySelectorAll(".board-box").forEach((box, index) => {
+      boxOrder.set(box.id, index);
+    });
+
+    // Sort mounted plots in DOM order. Observers for the same box keep their
+    // subscription order and other listeners stay in their original slots.
+    const { observers } = this.sharedState.events.webgl.render;
+    const isMounted = (entry) => boxOrder.has(entry.data?.boxId);
+    const plots = observers.filter(isMounted);
+    this.observeReflow(plots.length > 0);
+    plots.sort((a, b) => boxOrder.get(a.data.boxId) - boxOrder.get(b.data.boxId));
+
+    let nextPlot = 0;
+    observers.forEach((entry, index) => {
+      if (isMounted(entry)) {
+        observers[index] = plots[nextPlot];
+        nextPlot++;
+      }
+    });
+  }
+
+  customOnUpdateEnd() {
+    this.sharedState.events.webgl.render.state = true;
+  }
+
+  clearWebGLRenderer() {
+    // The shared drawing buffer must include the other boards after a clear.
+    this.sharedState.events.webgl.render.manager?.redraw();
+  }
+
+  setTrafficLightColor(status) {
+    if (status == "fetching") {
+      this.fetchCount++;
+    }
+    if (status == "fetched") {
+      this.fetchCount--;
+    }
+
+    const board = select$1(this.ownerDocument?.getElementById(this.id));
+    const colour = this.fetchCount > 0 ? "yellow" : "green";
+    board.select(".board-traffic-light").attr("fill", colour);
+  }
 }
 
 // Validate a complete plot declaration before a host binds data or draws it.
 
 function validatePlot(definition, inputs) {
-  checkJson(inputs, "plot", new Set());
+  checkJson(inputs, "plot");
   const schema = {
     type: "object",
     required: ["data"],
     additionalProperties: false,
     properties: definition.schema,
   };
-  const result = validate(inputs, schema, "2020-12");
-
-  if (!result.valid) {
-    // The last error inside oneOf describes only the last alternative.
-    const error = result.errors.find(entry => entry.keyword === "oneOf") ?? result.errors.at(-1);
-    const path = error.instanceLocation.replace(/^#/, definition.type);
-    let reason = error.error;
-    if (error.keyword === "false") {
-      reason = "Unknown field.";
-    } else if (error.keyword === "oneOf") {
-      const keys = error.keywordLocation.split("/").slice(1, -1);
-      const field = keys.reduce((parent, key) => parent?.[key], schema);
-      reason = field?.description ?? reason;
-    }
-    throw new TypeError(`${path} — ${reason}`);
-  }
+  checkSchema(inputs, schema, definition.type);
 
   const { data, layout = {}, state = {} } = inputs;
   definition.validate?.({ data, layout, state });
   return inputs;
 }
 
-// A JavaScript caller can pass getters, sparse arrays or non-finite numbers
-// that JSON Schema assumes have already been excluded by a JSON reader.
-function checkJson(value, path, parents) {
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
-    return;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return;
-  }
-  if (typeof value !== "object" || parents.has(value)) {
-    throw new TypeError(`Expected a JSON value at ${path}.`);
-  }
+// Bind a checked plot declaration to its data and build an ordinary Box.
 
-  const array = Array.isArray(value);
-  const prototype = Object.getPrototypeOf(value);
-  if (!array && prototype !== Object.prototype && prototype !== null) {
-    throw new TypeError(`Expected a plain object at ${path}.`);
-  }
-  parents.add(value);
-  let index = 0;
-  for (const key of Reflect.ownKeys(value)) {
-    if (array && key === "length") {
+const metadata = new Map(Object.values(filterPlotDefinitions).map(
+  entry => [entry.componentType, entry.dataNeeded]
+));
+
+function checkProperties(filter, plot) {
+  for (const field of metadata.get(plot.type)) {
+    const value = plot.data[field.name];
+    if (value === undefined || field.name === "cProperty") {
+      // A scatter colour can also come from a continuous coordinate.
       continue;
     }
-    const field = Object.getOwnPropertyDescriptor(value, key);
-    if (typeof key !== "string" || !field.enumerable || !Object.hasOwn(field, "value")) {
-      throw new TypeError(`Expected a JSON field at ${path}.${String(key)}.`);
+    const properties = filter[field.type + "Properties"];
+    for (const name of field.array ? value : [value]) {
+      if (!properties.includes(name)) {
+        throw new TypeError(`Expected a ${field.type} property "${name}" on filter "${filter.id}".`);
+      }
     }
-    if (array && key !== String(index++)) {
-      throw new TypeError(`Expected a dense array at ${path}.`);
-    }
-    const child = array ? `${path}[${key}]` : `${path}.${key}`;
-    checkJson(field.value, child, parents);
   }
-  if (array && index !== value.length) {
-    throw new TypeError(`Expected a dense array at ${path}.`);
-  }
-  parents.delete(value);
 }
 
-export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$6 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$5 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, Renderer$4 as ScatterRenderer, TriMesh3D, WebGLManager, getDataFilterFunc, svgToPng, validatePlot };
+function linkedProfiles(definition, plot, dataset) {
+  const { data, layout = {} } = plot;
+  const series = data.series ?? dataset.series;
+  if (!series) {
+    throw new TypeError(`Missing series for ${plot.type} on dataset "${dataset.id}".`);
+  }
+  const resolved = { ...data, series };
+  if (!data.series && dataset.spec) {
+    // Shared samples were validated once on the dataset. Only combinations
+    // with this plot's layout, such as averaging, still need checking.
+    definition.validate({ data: resolved, layout });
+    return resolved;
+  }
+  validatePlot(definition, { data: resolved, layout });
+  const ids = new Set(dataset.data.map(row => row.itemId));
+  for (const profile of series) {
+    if (!ids.has(profile.itemId)) {
+      throw new TypeError(`Unknown profile itemId "${profile.itemId}" on dataset "${dataset.id}".`);
+    }
+  }
+  return resolved;
+}
+
+async function createSessionBox(plot, resources, assets) {
+  const { type, data = {}, layout = {}, state = {}, ctrl, plots = [] } = plot;
+  const definition = getPlotDefinition(type);
+  let filter = resources.filters.get(data.filterId);
+  const dataset = resources.datasets.get(filter?.datasetId);
+  if (filter && !dataset) {
+    throw new TypeError(`Missing dataset for filter "${filter.id}".`);
+  }
+  let resolved = data;
+  if (metadata.has(type)) {
+    if (data.items) {
+      // Anonymous inline tables are local to this plot. Never publish their
+      // dataset or filter in the context, even when saving the session.
+      const table = { id: "inline", items: data.items };
+      if (type === "MetaDataBarChart") {
+        table.categoricalProperties = [data.property];
+      }
+      filter = (await prepareDataset(table)).createFilter();
+    } else {
+      definition.validate({ data: { ...data, items: dataset.data }, layout, state });
+    }
+    checkProperties(filter, plot);
+    resources.selections.collect(filter, data.property, state);
+  } else if (type === "LineSeries" || type === "LineSeriesGL") {
+    if (filter) {
+      resolved = linkedProfiles(definition, plot, dataset);
+    }
+  } else if (type === "GLTFViewer" || type === "TriMesh3D" || type === "ExtractTilesViewer") {
+    resolved = await assets.resolve(plot);
+  } else if (ctrl && typeof assets.readAsset !== "function") {
+    throw new TypeError("A PlotGroup template requires a host readAsset function.");
+  }
+
+  const component = new definition.Component({
+    data: resolved,
+    layout: structuredClone(layout),
+    itemId: data.itemId,
+    inlineFilter: data.items ? filter : undefined,
+    ctrl: structuredClone(ctrl),
+    sessionAssets: ctrl ? assets : undefined,
+  });
+  const box = new Box({
+    width: 300,
+    height: 250,
+    ...plot.position,
+    autoLayout: type === "PlotGroup" && plots[0]?.position?.x === undefined,
+    component,
+  });
+  box.spec = plot;
+  box.specFilter = filter;
+  for (const child of plots) {
+    box.addBox(await createSessionBox(child, resources, assets));
+  }
+  return box;
+}
+
+// Check the portable subset of binary glTF before a document passes it to a loader.
+//
+// validateGLB accepts a self-contained, static triangle scene. Limit decoded work
+// as well as file size because multiple views and meshes may reuse the same bytes.
+
+const MAX_GLB_BYTES = 8 * 1024 * 1024;
+
+function check(ok, message) {
+  if (!ok) {
+    throw new TypeError("Invalid GLB. " + message);
+  }
+}
+
+function list(value, limit, name) {
+  check(Array.isArray(value) && value.length <= limit, "Invalid or too many " + name + ".");
+  return value;
+}
+
+function natural(n) {
+  return Number.isSafeInteger(n) && n >= 0;
+}
+
+function at(items, index, name) {
+  check(natural(index) && items[index], "Invalid " + name + " index.");
+  return items[index];
+}
+
+function validateGLB(buffer) {
+  check(buffer instanceof ArrayBuffer && buffer.byteLength >= 32, "Expected binary model data.");
+  check(buffer.byteLength <= MAX_GLB_BYTES, "The model exceeds 8 MiB.");
+  const file = new DataView(buffer);
+  const word = offset => file.getUint32(offset, true);
+  check(word(0) === 0x46546c67 && word(4) === 2 && word(8) === buffer.byteLength,
+    "Expected a GLB 2.0 header with the correct file length.");
+
+  const jsonLength = word(12);
+  const binStart = 20 + jsonLength + 8;
+  check(word(16) === 0x4e4f534a && jsonLength % 4 === 0 &&
+    jsonLength <= 1024 * 1024 && binStart <= buffer.byteLength, "Invalid JSON chunk.");
+  const binLength = word(binStart - 8);
+  check(word(binStart - 4) === 0x004e4942 && binLength % 4 === 0 &&
+    binStart + binLength === buffer.byteLength, "Expected one embedded binary chunk.");
+
+  let model;
+  try {
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    model = JSON.parse(decoder.decode(new Uint8Array(buffer, 20, jsonLength)));
+  } catch {
+    throw new TypeError("Invalid GLB. Cannot read the model JSON.");
+  }
+  check(model?.asset?.version === "2.0", "Expected a glTF 2.0 asset.");
+  checkFeatures(model);
+  const size = list(model.buffers, 1, "buffers")[0]?.byteLength;
+  check(natural(size) && size > 0 && binLength >= size && binLength - size <= 3,
+    "The binary chunk does not match the declared buffer size.");
+  const binary = new DataView(buffer, binStart, size);
+  const attributes = readAccessors(model, binary);
+  const meshes = checkMeshes(model, attributes);
+  checkScene(model, meshes);
+  return buffer;
+}
+
+// Even an undeclared extension on an individual object could activate a loader.
+const unsupported = new Set([
+  "uri", "images", "textures", "samplers", "extensions", "extensionsUsed", "extensionsRequired",
+  "animations", "skins", "skin", "weights", "targets", "sparse", "cameras", "camera", "__proto__",
+]);
+
+function checkFeatures(value, depth = 0) {
+  if (typeof value === "number") {
+    check(Number.isFinite(value), "Non-finite model metadata.");
+  }
+  if (!value || typeof value !== "object") {
+    return;
+  }
+  check(depth <= 32, "Model metadata is too deeply nested.");
+  for (const [key, child] of Object.entries(value)) {
+    check(!unsupported.has(key) && !key.endsWith("Texture"), "Unsupported feature " + key + ".");
+    checkFeatures(child, depth + 1);
+  }
+}
+
+const bytesByType = new Map([[5121, 1], [5123, 2], [5125, 4], [5126, 4]]);
+const widths = new Map([["SCALAR", 1], ["VEC3", 3], ["VEC4", 4]]);
+
+function readAccessors(model, binary) {
+  let viewBytes = 0;
+  for (const view of list(model.bufferViews, 1024, "buffer views")) {
+    const start = view?.byteOffset ?? 0;
+    check(view?.buffer === 0 && natural(start) && natural(view.byteLength) &&
+      view.byteLength > 0 && start + view.byteLength <= binary.byteLength, "Invalid buffer view.");
+    viewBytes += view.byteLength;
+  }
+  check(viewBytes <= 32 * 1024 * 1024, "Buffer views exceed 32 MiB.");
+
+  let attributeBytes = 0;
+  return list(model.accessors, 1024, "accessors").map(accessor => {
+    const view = at(model.bufferViews, accessor?.bufferView, "buffer view");
+    const { type, componentType, count, byteOffset = 0, normalized = false } = accessor;
+    const width = widths.get(type);
+    const index = type === "SCALAR";
+    const float = componentType === 5126;
+    const componentBytes = bytesByType.get(componentType);
+    check(natural(count) && count > 0 && width && componentBytes &&
+      typeof normalized === "boolean", "Invalid accessor.");
+    const packed = componentBytes * width;
+    const stride = view.byteStride ?? packed;
+    const start = (view.byteOffset ?? 0) + byteOffset;
+    check(natural(byteOffset) && byteOffset % componentBytes === 0 &&
+      start % componentBytes === 0 && natural(stride) &&
+      stride >= packed && stride <= 252 && (index ? stride === packed : stride % 4 === 0) &&
+      byteOffset + (count - 1) * stride + packed <= view.byteLength, "Invalid accessor bounds.");
+    attributeBytes += count * packed;
+    check(attributeBytes <= 32 * 1024 * 1024, "Decoded attributes exceed 32 MiB.");
+
+    let largest = 0;
+    if (index) {
+      check(!float && !normalized, "Expected integer triangle indices.");
+      const read = { 1: "getUint8", 2: "getUint16", 4: "getUint32" }[componentBytes];
+      for (let i = 0; i < count; i++) {
+        largest = Math.max(largest, binary[read](start + i * stride, true));
+      }
+    } else if (float) {
+      for (let i = 0; i < count; i++) {
+        for (let k = 0; k < packed; k += 4) {
+          check(Number.isFinite(binary.getFloat32(start + i * stride + k, true)),
+            "Non-finite vertex data.");
+        }
+      }
+    }
+    return { count, width, largest, float, normalized, componentType };
+  });
+}
+
+function checkMeshes(model, accessors) {
+  const materials = list(model.materials ?? [], 256, "materials");
+  let primitives = 0;
+  return list(model.meshes, 256, "meshes").map(mesh => {
+    let vertices = 0;
+    let triangles = 0;
+    for (const part of list(mesh?.primitives, 256, "mesh primitives")) {
+      check(++primitives <= 256 && (part?.mode ?? 4) === 4, "Expected up to 256 triangle meshes.");
+      if (part?.material !== undefined) {
+        at(materials, part.material, "material");
+      }
+      const position = at(accessors, part?.attributes?.POSITION, "position accessor");
+      vertices += position.count;
+      for (const [name, id] of Object.entries(part.attributes)) {
+        const field = at(accessors, id, "attribute");
+        const colour = name === "COLOR_0";
+        const shape = field.width === 3 || (colour && field.width === 4);
+        const float = field.float && !field.normalized;
+        const packedColour = colour && field.normalized && [5121, 5123].includes(field.componentType);
+        check(["POSITION", "NORMAL", "COLOR_0"].includes(name) &&
+          shape && (float || packedColour) && field.count === position.count,
+          "Invalid vertex attribute " + name + ".");
+      }
+      let count = position.count;
+      if (part.indices !== undefined) {
+        const indices = at(accessors, part.indices, "index accessor");
+        check(indices.width === 1 && indices.largest < count, "Invalid triangle index.");
+        count = indices.count;
+      }
+      check(count % 3 === 0, "Incomplete triangle.");
+      triangles += count / 3;
+    }
+    check(vertices > 0, "Empty mesh.");
+    return { vertices, triangles, primitives: mesh.primitives.length };
+  });
+}
+
+function checkScene(model, meshes) {
+  const scene = list(model.scenes, 1, "scenes")[0];
+  const nodes = list(model.nodes, 1024, "scene nodes");
+  const seen = new Set();
+  let triangles = 0;
+  let vertices = 0;
+  let draws = 0;
+
+  function visit(id, depth) {
+    const node = at(nodes, id, "scene node");
+    check(!seen.has(id) && depth <= 64, "Repeated or deeply nested scene node.");
+    seen.add(id);
+    for (const [key, size] of [["translation", 3], ["scale", 3], ["rotation", 4], ["matrix", 16]]) {
+      const vector = node[key];
+      if (vector !== undefined) {
+        check(Array.isArray(vector) && vector.length === size && vector.every(Number.isFinite),
+          "Invalid node " + key + ".");
+      }
+    }
+    if (node.mesh !== undefined) {
+      const mesh = at(meshes, node.mesh, "mesh");
+      vertices += mesh.vertices;
+      triangles += mesh.triangles;
+      draws += mesh.primitives;
+      check(vertices <= 500000 && triangles <= 1000000 && draws <= 1024,
+        "Too much geometry in the scene.");
+    }
+    for (const child of list(node.children ?? [], 1024, "children")) {
+      visit(child, depth + 1);
+    }
+  }
+
+  check((model.scene ?? 0) === 0, "Invalid default scene.");
+  for (const id of list(scene?.nodes, 1024, "scene roots")) {
+    visit(id, 0);
+  }
+  check(vertices && seen.size === nodes.length, "Expected one scene containing all model nodes.");
+}
+
+// Resolve model references through the board host's authorised reader.
+
+class SessionAssets {
+  constructor({ readAsset, signal } = {}) {
+    this.readAsset = readAsset;
+    this.controller = new AbortController();
+    this.signal = signal
+      ? AbortSignal.any([signal, this.controller.signal])
+      : this.controller.signal;
+  }
+
+  async read(url, requestSignal) {
+    const signal = requestSignal
+      ? AbortSignal.any([requestSignal, this.signal])
+      : this.signal;
+    signal.throwIfAborted();
+    const bytes = await this.readAsset(url, signal);
+    // The host may finish a read after the viewer has been removed.
+    signal.throwIfAborted();
+    return bytes;
+  }
+
+  async resolve({ type, data }, requestSignal) {
+    this.signal.throwIfAborted();
+    if (typeof this.readAsset !== "function") {
+      throw new TypeError(`A host readAsset function is required for ${type}.`);
+    }
+    if (type === "GLTFViewer") {
+      const glb = validateGLB(await this.read(data.url, requestSignal));
+      return { glb };
+    }
+    if (type === "TriMesh3D") {
+      const buffer = await this.read(data.url, requestSignal);
+      getPlotDefinition(type).readTM3(buffer);
+      return buffer;
+    }
+    if (type === "ExtractTilesViewer") {
+      const manifest = data.manifest ?? data;
+      // Leave no URL for the Three.js loader to follow. The host authorises
+      // each path and the loader receives only a self-contained model.
+      const tiles = manifest.tiles.map(({ url, ...tile }) => ({
+        ...tile,
+        readGLB: async signal => validateGLB(await this.read(url, signal)),
+      }));
+      return { tiles };
+    }
+    throw new TypeError(`Unsupported asset type "${type}".`);
+  }
+
+  dispose() {
+    this.controller.abort();
+  }
+}
+
+// Prepare a session before publishing its boards and resources to a Context.
+
+function checkRegistration(context, session) {
+  if (context.webgl.disposed) {
+    throw new Error("The WebGL manager has been disposed.");
+  }
+  for (const { id } of session.boards) {
+    if (context.boards.some(board => board.specId === id)) {
+      throw new Error(`Duplicate board ID "${id}".`);
+    }
+  }
+  for (const spec of session.datasets) {
+    const existing = context.getDataset(spec.id);
+    if (existing && !deepCompareStrict(existing.spec, spec)) {
+      throw new Error(`Conflicting dataset "${spec.id}".`);
+    }
+  }
+  for (const { id, datasetId } of session.filters) {
+    const existing = context.getFilter(id);
+    if (existing && existing.datasetId !== datasetId) {
+      throw new Error(`Filter "${id}" already belongs to dataset "${existing.datasetId}".`);
+    }
+  }
+}
+
+function prepareBoard(spec, boxes, assets, embedded) {
+  const placed = boxes.filter(box => box.spec.position?.x !== undefined);
+  const automatic = boxes.filter(box => box.spec.position?.x === undefined);
+  let right = 0;
+  let bottom = 0;
+  for (const box of placed) {
+    right = Math.max(right, box.x + box.width);
+    bottom = Math.max(bottom, box.y + box.height);
+  }
+  const width = spec.position?.width ?? Math.max(960, right);
+  if (automatic.length) {
+    const top = placed.length ? bottom + (spec.layout?.gap ?? 16) : 0;
+    bottom = arrangeGrid(automatic, width, spec.layout, top);
+  }
+  const height = spec.position?.height ?? (bottom || 320);
+  const board = new Board({ width, height, boxes, embedded, layout: spec.layout });
+  board.specId = spec.id;
+  board.specPosition = spec.position;
+  board.specLayout = spec.layout;
+  board.sessionAssets = assets;
+  board.showPlotGroupModalOnStart = false;
+  return board;
+}
+
+async function loadSession(context, input, { readAsset, signal, embedded = false } = {}) {
+  const lifetime = context._lifetime.signal;
+  signal = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+  signal.throwIfAborted();
+  const { session, tables } = parseSession(input, context);
+  checkRegistration(context, session);
+  const datasets = new Map(context.metaData.datasets.map(entry => [entry.id, entry]));
+  const filters = new Map(context.metaData.filters.map(entry => [entry.id, entry]));
+  const selections = new SessionSelections();
+  const resources = { datasets, filters, selections };
+  const prepared = [];
+  const boards = [];
+  try {
+    for (const spec of session.datasets) {
+      if (!datasets.has(spec.id)) {
+        const dataset = await resolveDataset(spec, tables.get(spec.id), { readAsset, signal });
+        datasets.set(spec.id, dataset);
+      }
+    }
+    for (const { id, datasetId, state = [] } of session.filters) {
+      if (!filters.has(id)) {
+        const filter = datasets.get(datasetId).createFilter();
+        filter.id = id;
+        filters.set(id, filter);
+      }
+      for (const selection of state) {
+        selections.collect(filters.get(id), selection.property, selection);
+      }
+    }
+    for (const spec of session.boards) {
+      const assets = new SessionAssets({ readAsset, signal });
+      const boxes = [];
+      prepared.push({ spec, boxes, assets });
+      for (const plot of spec.plots) {
+        boxes.push(await createSessionBox(plot, resources, assets));
+      }
+    }
+
+    // A different section may have finished loading while we waited for files.
+    signal.throwIfAborted();
+    checkRegistration(context, session);
+    for (const [id, entry] of datasets) {
+      if (context.getDataset(id) && context.getDataset(id) !== entry) {
+        throw new Error(`Dataset "${id}" was registered during loading.`);
+      }
+    }
+    for (const [id, entry] of filters) {
+      if (context.getFilter(id) && context.getFilter(id) !== entry) {
+        throw new Error(`Filter "${id}" was registered during loading.`);
+      }
+    }
+    // Board construction starts its scheduler. Wait until all reads succeed.
+    for (const { spec, boxes, assets } of prepared) {
+      boards.push(prepareBoard(spec, boxes, assets, embedded));
+    }
+  } catch (error) {
+    for (const { assets } of prepared) {
+      assets.dispose();
+    }
+    for (const board of boards) {
+      board.sharedState.services.scheduler.stop();
+    }
+    throw error;
+  }
+
+  for (const { id } of session.datasets) {
+    context.addDataset(datasets.get(id), id);
+  }
+  for (const { id } of session.filters) {
+    context.addFilter(filters.get(id), id);
+  }
+  for (const dimension of session.dimensions) {
+    if (!context.sharedState.state.dimensions.some(entry => entry.name === dimension.name)) {
+      context.createDimension(dimension);
+    }
+  }
+  selections.apply();
+  for (const board of boards) {
+    context.addBoard(board);
+    for (const box of board.getAllBoxes) {
+      box.initialPosition = { ...box.untransformed };
+    }
+  }
+  return boards;
+}
+
+// Share a lazy Three.js renderer across boards in one application window.
+
+class WebGLManager {
+  constructor({ window: win = globalThis.window } = {}) {
+    this.window = win;
+    this.boards = new Set();
+    this._renderer = null;
+    this.disposed = false;
+    this.resize = this.resize.bind(this);
+    this.requestRender = this.requestRender.bind(this);
+  }
+
+  get existingRenderer() {
+    return this._renderer;
+  }
+
+  get renderer() {
+    if (this.disposed) {
+      throw new Error("The WebGL manager has been disposed.");
+    }
+    if (this._renderer) {
+      return this._renderer;
+    }
+
+    const doc = this.window.document;
+    const canvas = doc.createElement("canvas");
+    const renderer = new WebGLRenderer({
+      canvas,
+      alpha: true,
+      logarithmicDepthBuffer: true,
+      stencil: true,
+      antialias: true,
+    });
+    renderer.setScissorTest(true);
+    renderer.outputColorSpace = SRGBColorSpace;
+
+    canvas.className = "dbslice-canvas";
+    if (!doc.getElementById("dbslice-canvas")) {
+      canvas.id = "dbslice-canvas";
+    }
+    Object.assign(canvas.style, {
+      position: "fixed",
+      top: "0",
+      left: "0",
+      width: "100%",
+      height: "100%",
+      zIndex: "var(--dbslice-canvas-z, 1)",
+      pointerEvents: "none",
+    });
+    doc.body.append(canvas);
+    this._renderer = renderer;
+    this.window.addEventListener("resize", this.resize);
+    // Scroll does not bubble. Capture it from the page and nested pane scrollers.
+    this.window.addEventListener("scroll", this.requestRender, true);
+    this.resize();
+    return renderer;
+  }
+
+  register(board) {
+    if (this.disposed) {
+      throw new Error("The WebGL manager has been disposed.");
+    }
+    this.boards.add(board);
+    board.sharedState.ownerDocument = this.window?.document;
+    board.sharedState.events.webgl.render.manager = this;
+    board.sharedState.services.scheduler.setWindow(this.window);
+  }
+
+  unregister(board, mounted) {
+    this.boards.delete(board);
+    board.sharedState.events.webgl.render.manager = null;
+    if (mounted && this._renderer) {
+      this.redraw();
+    }
+  }
+
+  resize() {
+    const renderer = this._renderer;
+    if (!renderer) {
+      return;
+    }
+    const { clientWidth, clientHeight } = renderer.domElement;
+    const size = renderer.getSize(new Vector2());
+    const ratio = this.window.devicePixelRatio;
+    if (ratio === renderer.getPixelRatio() &&
+        size.width === clientWidth && size.height === clientHeight) {
+      return;
+    }
+
+    // Supply CSS pixels. The drawing buffer follows the window's pixel ratio.
+    renderer.setDrawingBufferSize(clientWidth, clientHeight, ratio);
+    this.requestRender();
+  }
+
+  requestRender() {
+    if (!this._renderer) {
+      return;
+    }
+    // The first live board's scheduler coalesces scroll and resize events.
+    const [board] = this.boards;
+    board?.sharedState.services.scheduler.markDirty();
+  }
+
+  redraw(source, value) {
+    const renderer = this._renderer;
+    if (!renderer || this.drawing) {
+      return;
+    }
+    this.drawing = true;
+    try {
+      // Clear stale pixels left by a scroll or a removed plot before applying
+      // the per-plot scissor and depth clears.
+      renderer.setScissorTest(false);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.setScissorTest(true);
+
+      for (const board of this.boards) {
+        const { events, services } = board.sharedState;
+        const render = events.webgl.render;
+        if (render === source) {
+          render.draw(value);
+        } else if (services.scheduler.takeRedraw()) {
+          render.draw({ redraw: true });
+        } else if (render.observers.some(entry => entry.data?.boxId)) {
+          render.draw(true);
+        }
+      }
+    } finally {
+      this.drawing = false;
+    }
+  }
+
+  dispose() {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    for (const board of this.boards) {
+      this.unregister(board, false);
+    }
+    const renderer = this._renderer;
+    if (renderer) {
+      this.window.removeEventListener("resize", this.resize);
+      this.window.removeEventListener("scroll", this.requestRender, true);
+      renderer.domElement.remove();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      this._renderer = null;
+    }
+  }
+}
+
+// Share named datasets, filters and WebGL services between a context's boards.
+
+function checkId(id, kind) {
+  if (typeof id !== "string" || !id.trim()) {
+    throw new TypeError(`Expected a nonblank ${kind} ID.`);
+  }
+}
+
+function register(entries, resource, id, kind) {
+  checkId(id, kind);
+  // Dataset.createFilter() copies its dataset ID. Renaming the dataset would
+  // silently break existing bindings, including ones in another context.
+  if (resource.id !== undefined && resource.id !== id) {
+    throw new Error(`This ${kind} is already registered as "${resource.id}".`);
+  }
+  if (entries.includes(resource)) {
+    return resource;
+  }
+  if (entries.some(entry => entry.id === id)) {
+    throw new Error(`Duplicate ${kind} ID "${id}".`);
+  }
+  resource.id = id;
+  entries.push(resource);
+  return resource;
+}
+
+class Context extends Context$1 {
+  constructor({ idPrefix = "", webgl } = {}) {
+    super();
+    if (typeof idPrefix !== "string" || /\s/.test(idPrefix)) {
+      throw new TypeError("Expected an idPrefix without whitespace.");
+    }
+    this.idPrefix = idPrefix;
+    this.webgl = webgl ?? new WebGLManager();
+    this._ownsWebGL = webgl == null;
+    this.disposed = false;
+    this._lifetime = new AbortController();
+    this.resizeCanvas = this.webgl.resize;
+
+    this.metaData = { datasets: [], filters: [] };
+    const createFilter = createCommand(this, this.createNewFilter);
+    const createStore = createCommand(this, this.createDerivedDataStore);
+    const save = createCommand(this, this.saveToDerivedData);
+    const createDimension = createCommand(this, this.createDimension);
+    const setDimension = createCommand(this, this.setDimension);
+
+    const context = this;
+    this.sharedState = {
+      state: {
+        datasets: this.metaData.datasets,
+        filters: this.metaData.filters,
+        derivedData: [],
+        dimensions: [],
+      },
+      services: {
+        get existingRenderer() {
+          return context.disposed ? null : context.webgl.existingRenderer;
+        },
+        get renderer() {
+          context._assertActive();
+          return context.webgl.renderer;
+        },
+      },
+      events: {
+        filters: { create: createFilter },
+        derivedData: { createStore, save },
+        dimensions: { create: createDimension, set: setDimension },
+      },
+    };
+    this.maxDataset = 0;
+    this.maxFilter = 0;
+  }
+
+  get getNewBoardId() {
+    const id = super.getNewBoardId;
+    return this.idPrefix ? `${this.idPrefix}-${id}` : id;
+  }
+
+  _assertActive() {
+    if (this.disposed) {
+      throw new Error("The context has been disposed.");
+    }
+  }
+
+  addBoard(boardOrOptions = {}) {
+    this._assertActive();
+    if (this.webgl.disposed) {
+      throw new Error("The WebGL manager has been disposed.");
+    }
+    // Preserve the board-box return value for an existing board. Supplying
+    // options instead constructs and returns the registered board.
+    const supplied = boardOrOptions instanceof Board;
+    const boxes = boardOrOptions.boxes ?? [];
+    if (!Array.isArray(boxes) || boxes.some(box => !(box instanceof Box$1))) {
+      throw new TypeError("Expected Box instances. Use addBoardFromJson for saved descriptions.");
+    }
+    const board = supplied ? boardOrOptions : new Board(boardOrOptions);
+    if (board.removed || board.sharedStateByAncestorId.context) {
+      throw new Error("A removed or registered board cannot be registered again.");
+    }
+    const id = super.addBoard(board);
+    this.webgl.register(board);
+    board._unregister = (mounted) => {
+      this.boards.splice(this.boards.indexOf(board), 1);
+      this.webgl.unregister(board, mounted);
+    };
+    return supplied ? id : board;
+  }
+
+  removeBoard(boardOrId) {
+    const board = this.boards.find((entry) => entry === boardOrId || entry.id === boardOrId);
+    if (!board) {
+      return false;
+    }
+
+    board.remove();
+    return true;
+  }
+
+  dispose() {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this._lifetime.abort();
+    for (const board of [...this.boards]) {
+      board.remove();
+    }
+    for (const group of Object.values(this.sharedState.events)) {
+      for (const command of Object.values(group)) {
+        command.observers.length = 0;
+      }
+    }
+    const { datasets, filters, dimensions, derivedData } = this.sharedState.state;
+    for (const entries of [datasets, filters, dimensions, derivedData]) {
+      entries.length = 0;
+    }
+    if (this._ownsWebGL) {
+      this.webgl.dispose();
+    }
+  }
+
+  getDataset(id) {
+    return this.metaData.datasets.find(dataset => dataset.id === id);
+  }
+
+  addDataset(dataset, id = dataset.id) {
+    this._assertActive();
+    if (id === undefined) {
+      do {
+        id = `dataset-${this.maxDataset++}`;
+      } while (this.getDataset(id));
+    }
+    return register(this.metaData.datasets, dataset, id, "dataset");
+  }
+
+  getFilter(id) {
+    return this.metaData.filters.find(filter => filter.id === id);
+  }
+
+  addFilter(filter, id = filter.id) {
+    this._assertActive();
+    if (id === undefined) {
+      do {
+        id = `filter-${this.maxFilter++}`;
+      } while (this.getFilter(id));
+    }
+    return register(this.metaData.filters, filter, id, "filter");
+  }
+
+  getOrCreateFilter(id, datasetId) {
+    this._assertActive();
+    checkId(id, "filter");
+    const dataset = this.getDataset(datasetId);
+    if (!dataset) {
+      throw new Error(`Unknown dataset "${datasetId}".`);
+    }
+    const filter = this.getFilter(id);
+    if (filter) {
+      if (filter.datasetId !== datasetId) {
+        throw new Error(`Filter "${id}" already belongs to dataset "${filter.datasetId}".`);
+      }
+      return filter;
+    }
+    return this.addFilter(dataset.createFilter(), id);
+  }
+
+  createNewFilter({ datasetId }) {
+    this._assertActive();
+    const dataset = this.getDataset(datasetId);
+    if (dataset) {
+      return this.addFilter(dataset.createFilter());
+    }
+  }
+
+  createDerivedDataStore(data) {
+    this._assertActive();
+    const store = {
+      name: data.name,
+      data: [],
+      newData: new Observable({ flag: true, state: false }),
+    };
+    this.sharedState.state.derivedData.push(store);
+  }
+
+  saveToDerivedData(data) {
+    this._assertActive();
+    const matchesName = (entry) => entry.name === data.name;
+    let store = this.sharedState.state.derivedData.find(matchesName);
+    if (!store) {
+      this.createDerivedDataStore({ name: data.name });
+      store = this.sharedState.state.derivedData.find(matchesName);
+    }
+
+    // A new result for the same source item replaces its samples in place.
+    // Notify readers only once the row and its newData flag are both ready.
+    const itemId = data.itemId;
+    const row = store.data.find((entry) => entry.itemId === itemId);
+    if (row) {
+      row.data = data.data;
+      row.newData = true;
+    } else {
+      store.data.push({ itemId, data: data.data, newData: true });
+    }
+    store.newData.state = true;
+  }
+
+  createDimension(data) {
+    this._assertActive();
+    const dimensions = this.sharedState.state.dimensions;
+    const existing = dimensions.find((entry) => entry.name === data.name);
+    if (existing) {
+      // Keep the current value and brushing state unless given a value, including zero.
+      if (data.value !== null && data.value !== undefined) {
+        existing.state = { value: data.value, brushing: false };
+      }
+      return;
+    }
+
+    const dimension = new Observable({
+      name: data.name,
+      state: { value: data.value, brushing: false },
+      flag: false,
+    });
+    dimensions.push(dimension);
+  }
+
+  setDimension(data) {
+    this._assertActive();
+    const dimensions = this.sharedState.state.dimensions;
+    const dimension = dimensions.find((entry) => entry.name === data.name);
+    if (dimension) {
+      dimension.state = data.dimensionState;
+    }
+  }
+
+  async addSessionFromSpec(input, options) {
+    this._assertActive();
+    return loadSession(this, input, options);
+  }
+
+  async addBoardFromSpec(input, options) {
+    const board = typeof input === "string" ? JSON.parse(input) : input;
+    const [created] = await this.addSessionFromSpec({ boards: [board] }, options);
+    return created;
+  }
+
+  toSpec() {
+    return sessionSpec(this);
+  }
+
+  addBoardFromJson(boardJson) {
+    if (boardJson.plots || boardJson.boards) {
+      throw new TypeError("Use addBoardFromSpec or addSessionFromSpec for plot declarations.");
+    }
+    // Resolve all declarations first. An unknown plot must not register a partial board.
+    const boxes = (boardJson.boxes ?? []).map(createBoxFromJson);
+    const board = this.addBoard({ ...boardJson.position, ...boardJson.options, boxes });
+    board.showPlotGroupModalOnStart = false;
+    return board;
+  }
+}
+
+export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$6 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$5 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, Renderer$4 as ScatterRenderer, TriMesh3D, WebGLManager, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validatePlot };

@@ -168,7 +168,7 @@ const points = {
 export const lineData = {
   type: "object",
   additionalProperties: false,
-  required: ["series"],
+  anyOf: [{ required: ["series"] }, { required: ["filterId"] }],
   properties: {
     filterId: nonblank,
     series: {
@@ -186,12 +186,12 @@ export const lineData = {
 
 export function validateLineData(data, layout = {}) {
   validateFormats(layout);
-  checkItemIds(data.series, "data.series");
+  checkItemIds(data.series ?? [], "data.series");
   if (layout.legendFormat) {
     if (Array.isArray(layout.cSet) && layout.cSet.some(key => typeof key !== "number")) {
       throw new TypeError("layout.legendFormat requires numeric keys in layout.cSet.");
     }
-    for (const [i, row] of data.series.entries()) {
+    for (const [i, row] of (data.series ?? []).entries()) {
       if (typeof row.cKey === "string") {
         throw new TypeError(`layout.legendFormat requires a numeric key at data.series[${i}].cKey.`);
       }
