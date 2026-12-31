@@ -1,7 +1,7 @@
 // Draw one plot's Three.js scene on the shared canvas and size its SVG overlay.
 //
-// WebGLPlotBase owns the scene, camera and local controls. The context owns the
-// renderer. Each board render pass calls renderScene() in box order.
+// WebGLPlotBase owns the scene, camera and local controls. The context supplies
+// the renderer. Each board render pass calls renderScene() in box order.
 
 import * as d3 from "d3v7";
 import * as THREE from "three";
@@ -30,7 +30,7 @@ export class WebGLPlotBase extends Plot {
   createPlotArea() {
     this.addPlotAreaDiv();
 
-    const container = d3.select(`#${this.id}`);
+    const container = d3.select(this.element);
     this.overlay = container
       .append("svg")
       .attr("class", "svg-overlay")
@@ -75,6 +75,17 @@ export class WebGLPlotBase extends Plot {
     this.ensureCamera();
     this.ensureControls();
 
+    if (this.boardState?.embedded) {
+      // Text and images above a model can move it without a scroll event or
+      // a change to board width. Follow the surrounding document's reflow.
+      const doc = this.ownerDocument;
+      this._layoutObserver = new doc.defaultView.ResizeObserver(() => this.requestRender());
+      const board = doc.getElementById(this.boardId);
+      for (let parent = board.parentElement; parent; parent = parent.parentElement) {
+        this._layoutObserver.observe(parent);
+      }
+    }
+
     if (this.itemId != null) {
       const filterId = this.layout.filterId ?? this.fetchData?.filterId ?? this.data?.filterId;
       this.bindHighlight({ filterId });
@@ -93,7 +104,7 @@ export class WebGLPlotBase extends Plot {
   }
 
   highlightItems(ids = this.highlightedItemIds) {
-    const container = d3.select(`#${this.id}`);
+    const container = d3.select(this.element);
     if (!ids.includes(this.itemId)) {
       container.style("outline-width", "0px");
       return;
@@ -313,6 +324,8 @@ export class WebGLPlotBase extends Plot {
   }
 
   remove() {
+    this._layoutObserver?.disconnect();
+    this._layoutObserver = null;
     super.remove();
     this.renderObserverId = null;
 
@@ -344,22 +357,32 @@ export class WebGLPlotBase extends Plot {
     let visibleTop = Math.max(plotRect.top, canvasRect.top);
     let visibleBottom = Math.min(plotRect.bottom, canvasRect.bottom);
 
-    // The shared canvas sits outside the board and its scrollable groups.
-    // Reproduce their overflow clipping in the scissor rectangle.
-    for (const id of this.ancestorIds ?? []) {
-      if (id === "context") {
+    // A window-wide canvas sits outside the plot's scrolling ancestors.
+    // Clip to each scrollport's inner bounds, excluding borders and scrollbars.
+    const element = plotArea.node();
+    const doc = element.ownerDocument;
+    const win = doc.defaultView;
+    if (win.getComputedStyle(element).visibility !== "visible") {
+      return;
+    }
+    for (let parent = element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
+      const style = win.getComputedStyle(parent);
+      const clipX = style.overflowX !== "visible";
+      const clipY = style.overflowY !== "visible";
+      if (!clipX && !clipY) {
         continue;
       }
-      const clipId = id === this.boardId ? id : `${id}-component-plot-area`;
-      const ancestor = document.getElementById(clipId);
-      if (!ancestor) {
-        continue;
+      const rect = parent.getBoundingClientRect();
+      if (clipX) {
+        const left = rect.left + parent.clientLeft;
+        visibleLeft = Math.max(visibleLeft, left);
+        visibleRight = Math.min(visibleRight, left + parent.clientWidth);
       }
-      const bounds = ancestor.getBoundingClientRect();
-      visibleLeft = Math.max(visibleLeft, bounds.left);
-      visibleRight = Math.min(visibleRight, bounds.right);
-      visibleTop = Math.max(visibleTop, bounds.top);
-      visibleBottom = Math.min(visibleBottom, bounds.bottom);
+      if (clipY) {
+        const top = rect.top + parent.clientTop;
+        visibleTop = Math.max(visibleTop, top);
+        visibleBottom = Math.min(visibleBottom, top + parent.clientHeight);
+      }
     }
     if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) {
       return;
@@ -472,7 +495,7 @@ export class WebGLPlotBase extends Plot {
   getOverlappingBoxesInClipSpace(currentRect) {
     const currentBoxId = this.boxId;
     const idParts = (currentBoxId || "").split("-");
-    const allBoxNodes = d3.select(`#${this.boardId}`).selectAll(".board-box").nodes();
+    const allBoxNodes = d3.select(this.ownerDocument.getElementById(this.boardId)).selectAll(".board-box").nodes();
     const allBoxIds = allBoxNodes.map((box) => box.id);
 
     // Each level adds "-box-<number>" to the parent ID. Collect the current

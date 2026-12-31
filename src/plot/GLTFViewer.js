@@ -1,13 +1,202 @@
-// Display one glTF model in the shared WebGL canvas.
+// Display one glTF model on a standalone or shared WebGL canvas.
 //
-// GLTFViewer retains the current model until its replacement is ready.
+// Renderer owns a parsed model in a supplied scene. Component loads board URLs
+// and keeps the previous model visible until its replacement is ready.
 
+import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { GLTFRenderer, disposeGLTF, frameGLTF } from "../renderers/GLTFRenderer.js";
+import { shadeGltfMesh } from "../renderers/shadeGltfMesh.js";
+import { commonLayout, itemId, margin, nonblank } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
-class GLTFViewer extends WebGLPlotBase {
-  static componentType = "GLTFViewer";
+export const type = "GLTFViewer";
+export const surface = "webgl";
+
+const vector = {
+  type: "array",
+  minItems: 3,
+  maxItems: 3,
+  items: { type: "number" },
+};
+export const schema = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    required: ["url"],
+    properties: { url: nonblank, itemId },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...commonLayout,
+      margin: { ...margin, required: ["top", "right", "bottom", "left"] },
+      cameraDirection: vector,
+      cameraUp: vector,
+      cameraSync: { type: "boolean" },
+      filterId: nonblank,
+    },
+  },
+  state: { type: "object", additionalProperties: false, properties: {} },
+};
+
+export function validate({ layout }) {
+  const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
+  for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
+    const lengthSquared = axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2;
+    if (!Number.isFinite(lengthSquared) || lengthSquared === 0) {
+      throw new TypeError(`Expected a nonzero vector of finite length at layout.${name}.`);
+    }
+  }
+
+  const [x, y, z] = cameraDirection;
+  const [u, v, w] = cameraUp;
+  if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
+    throw new TypeError("The camera direction and up vector must not be parallel.");
+  }
+}
+
+export class Renderer {
+  constructor({ scene }) {
+    this.scene = scene;
+    this.modelRoot = null;
+    this.scenes = null;
+    this.importedMaterials = new Set();
+  }
+
+  /** Pass a fresh loader result for each view, or null to clear the model. */
+  update({ gltf }) {
+    if (!this.scene) {
+      return;
+    }
+
+    if (gltf && !gltf.scene) {
+      disposeGLTF(gltf);
+      throw new Error("The glTF model has no default scene.");
+    }
+    if (gltf?.scene === this.modelRoot) {
+      return;
+    }
+    if (this.modelRoot) {
+      this.scene.remove(this.modelRoot);
+      disposeGLTF({ scene: this.modelRoot, scenes: this.scenes }, this.importedMaterials);
+      this.importedMaterials.clear();
+      this.modelRoot = null;
+      this.scenes = null;
+    }
+    if (!gltf) {
+      return;
+    }
+
+    // Keep the base-colour map when applying the board's Phong shading.
+    // Multiple primitives and scenes can share the original material and maps.
+    const replaceMaterial = (original, shaded) => {
+      shaded.map = original.map ?? null;
+      this.importedMaterials.add(original);
+    };
+    this.modelRoot = gltf.scene;
+    this.scenes = gltf.scenes;
+    this.modelRoot.traverse(node => shadeGltfMesh(node, replaceMaterial));
+    this.scene.add(this.modelRoot);
+  }
+
+  destroy() {
+    this.update({ gltf: null });
+    this.scene = null;
+  }
+}
+
+/** Release each owned resource once, including unused scenes and shared image data. */
+export function disposeGLTF(gltf, importedMaterials = []) {
+  const roots = new Set([gltf.scene, ...(gltf.scenes ?? [])]);
+  const geometries = new Set();
+  const materials = new Set(importedMaterials);
+  const textures = new Set();
+  const images = new Set();
+  const skeletons = new Set();
+  for (const root of roots) {
+    root?.traverse(node => {
+      if (node.geometry) {
+        geometries.add(node.geometry);
+      }
+      if (node.skeleton) {
+        skeletons.add(node.skeleton);
+      }
+      if (node.isInstancedMesh) {
+        node.dispose();
+      }
+      if (Array.isArray(node.material)) {
+        node.material.forEach(material => materials.add(material));
+      } else if (node.material) {
+        materials.add(node.material);
+      }
+    });
+  }
+
+  for (const material of materials) {
+    if (!material) {
+      continue;
+    }
+    for (const value of Object.values(material)) {
+      if (value?.isTexture) {
+        textures.add(value);
+      }
+    }
+    material.dispose();
+  }
+  for (const texture of textures) {
+    images.add(texture.source?.data);
+    texture.dispose();
+  }
+  images.forEach(image => image?.close?.());
+  geometries.forEach(geometry => geometry.dispose());
+  skeletons.forEach(skeleton => skeleton.dispose());
+}
+
+/** Look at the model centre from the given direction, keeping the host's up vector. */
+export function frameGLTF(camera, controls, modelRoot, direction = [0, 0, 1]) {
+  if (!camera?.isPerspectiveCamera || !modelRoot) {
+    return;
+  }
+
+  const box = new THREE.Box3().setFromObject(modelRoot);
+  if (box.isEmpty()) {
+    return;
+  }
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const axis = new THREE.Vector3().fromArray(direction ?? [0, 0, 1]);
+  if (!Number.isFinite(axis.lengthSq()) || axis.lengthSq() === 0) {
+    axis.set(0, 0, 1);
+  }
+  axis.normalize();
+  camera.position.copy(center).add(axis);
+  camera.lookAt(center);
+
+  // Keep the board's original framing for an ordinary front view. For oblique
+  // views and narrow panels, also fit the closest face of the camera-space box.
+  const longestSide = Math.max(size.x, size.y, size.z, 1e-6);
+  const tanHalfFov = Math.tan(Math.PI * camera.getEffectiveFOV() / 360);
+  const originalDistance = 1.5 * longestSide / (2 * tanHalfFov);
+  const inverse = camera.quaternion.clone().invert();
+  const rotation = new THREE.Matrix4().makeRotationFromQuaternion(inverse);
+  box.translate(center.clone().negate()).applyMatrix4(rotation);
+  const halfHeight = Math.max(box.max.y, box.max.x / camera.aspect);
+  const distance = Math.max(
+    originalDistance,
+    box.max.z + halfHeight / tanHalfFov,
+    box.max.z + 2 * camera.near,
+  );
+
+  camera.position.copy(center).addScaledVector(axis, distance);
+  camera.updateProjectionMatrix();
+  controls?.target.copy(center);
+  controls?.update();
+  camera.updateMatrixWorld();
+}
+
+export class Component extends WebGLPlotBase {
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -20,6 +209,7 @@ class GLTFViewer extends WebGLPlotBase {
     this.modelRenderer = null;
     this._lastUrl = null;
     this._pendingModel = null;
+    this._fitOnResize = false;
   }
 
   get modelRoot() {
@@ -34,6 +224,35 @@ class GLTFViewer extends WebGLPlotBase {
       position: [0, 0, 5],
       up: this.layout.cameraUp,
     };
+  }
+
+  configureControls(controls) {
+    if (this.boardState?.embedded) {
+      // A reset should stop any residual movement from a drag.
+      controls.enableDamping = false;
+    }
+  }
+
+  onControlsChange() {
+    // Keep a user-selected or synchronised view when a pane changes width.
+    this._fitOnResize = false;
+  }
+
+  resizeCamera() {
+    const aspect = this.camera?.aspect;
+    super.resizeCamera();
+    if (this._fitOnResize && aspect !== this.camera?.aspect) {
+      this.resetView();
+    }
+  }
+
+  resetView() {
+    if (!this.modelRoot) {
+      return;
+    }
+    frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
+    this._fitOnResize = this.boardState?.embedded === true;
+    this.requestRender();
   }
 
   async updateContent() {
@@ -74,10 +293,10 @@ class GLTFViewer extends WebGLPlotBase {
         return;
       }
 
-      this.modelRenderer ??= new GLTFRenderer({ scene: this.scene });
+      this.modelRenderer ??= new Renderer({ scene: this.scene });
       this.modelRenderer.update({ gltf });
       if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
-        frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
+        this.resetView();
       }
       this._lastUrl = url;
     } catch (error) {
@@ -99,5 +318,3 @@ class GLTFViewer extends WebGLPlotBase {
     super.remove();
   }
 }
-
-export { GLTFViewer };

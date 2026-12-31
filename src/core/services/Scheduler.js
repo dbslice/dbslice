@@ -24,6 +24,14 @@ export class WebGLRenderEvent extends Observable {
   }
 
   set state(value) {
+    if (this.manager?.existingRenderer) {
+      this.manager.redraw(this, value);
+      return;
+    }
+    this.draw(value);
+  }
+
+  draw(value) {
     this._state = value;
     // A flagged Observable signals a redraw without arguments and resets after delivery.
     const pulse = this.flag && value;
@@ -52,13 +60,29 @@ export class Scheduler {
     this.stopped = false;
     this.jobs = new Map();
     this._loop = this._loop.bind(this);
-    this._frame = requestAnimationFrame(this._loop);
+    this.window = globalThis;
+    this._frame = this.window.requestAnimationFrame(this._loop);
+  }
+
+  setWindow(win) {
+    if (win && win !== this.window && !this.stopped) {
+      this.window.cancelAnimationFrame(this._frame);
+      this.window = win;
+      this._frame = win.requestAnimationFrame(this._loop);
+    }
   }
 
   markDirty() {
     if (!this.stopped) {
       this.dirty = true;
     }
+  }
+
+  // A sibling board may already have started this frame's shared draw.
+  takeRedraw() {
+    const requested = this.dirty;
+    this.dirty = false;
+    return requested;
   }
 
   scheduleJob(key, job) {
@@ -75,7 +99,7 @@ export class Scheduler {
   stop() {
     this.stopped = true;
     if (this._frame !== null) {
-      cancelAnimationFrame(this._frame);
+      this.window.cancelAnimationFrame(this._frame);
       this._frame = null;
     }
     this.dirty = false;
@@ -90,8 +114,7 @@ export class Scheduler {
     }
 
     try {
-      if (this.dirty && this.renderEvent) {
-        this.dirty = false;
+      if (this.renderEvent && this.takeRedraw()) {
         runFrameTask("Board render failed", () => {
           this.renderEvent.state = { redraw: true };
         });
@@ -113,7 +136,7 @@ export class Scheduler {
       }
     } finally {
       if (!this.stopped) {
-        this._frame = requestAnimationFrame(this._loop);
+        this._frame = this.window.requestAnimationFrame(this._loop);
       }
     }
   }

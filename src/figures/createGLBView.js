@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFRenderer, disposeGLTF, frameGLTF } from "../renderers/GLTFRenderer.js";
+import { Renderer, disposeGLTF, frameGLTF } from "../plot/GLTFViewer.js";
 import { validateGLB } from "./validateGLB.js";
 
 export async function createGLBView(element, buffer, options = {}) {
@@ -33,7 +33,7 @@ export async function createGLBView(element, buffer, options = {}) {
 
   // Match WebGLPlotBase's ambient and camera lights and the GLTFViewer frustum.
   const scene = new THREE.Scene();
-  const model = new GLTFRenderer({ scene });
+  const model = new Renderer({ scene });
   const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1e7);
   scene.background = new THREE.Color(0xe0e0e0);
   scene.add(new THREE.AmbientLight(0xffffff, 0.35), camera);

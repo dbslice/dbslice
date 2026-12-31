@@ -47,9 +47,10 @@ class PlotInteractionController {
       return { modal: null, modalContent: null };
     }
 
+    const doc = this.board.ownerDocument;
     return {
-      modal: d3.select(`#${boardId}-modal`),
-      modalContent: d3.select(`#${boardId}-modal-content`),
+      modal: d3.select(doc.getElementById(`${boardId}-modal`)),
+      modalContent: d3.select(doc.getElementById(`${boardId}-modal-content`)),
     };
   }
 

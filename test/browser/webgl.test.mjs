@@ -7,6 +7,41 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openBoard, waitForModels } from "./fixtures.mjs";
 
+test("the plot menu clears an existing canvas without requesting WebGL on an SVG board", async t => {
+  const page = await openBoard(t, "/test/plot-tests/standalone/board.html");
+  await page.locator(".scatter .point").first().waitFor();
+  await page.evaluate(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    window.webglRequests = 0;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      if (type.includes("webgl")) {
+        window.webglRequests++;
+      }
+      return getContext.call(this, type, ...args);
+    };
+  });
+
+  const board = page.locator(".board");
+  await board.dispatchEvent("click");
+  await page.getByRole("heading", { name: "Add plot container" }).waitFor();
+  assert.equal(await page.evaluate(() => window.webglRequests), 0);
+  assert.equal(await page.locator("#dbslice-canvas").count(), 0);
+  await page.locator(".modal .cancel").click();
+
+  const clears = await board.evaluate(element => {
+    const renderer = window.testContext.sharedState.services.renderer;
+    const clear = renderer.clear.bind(renderer);
+    let count = 0;
+    renderer.clear = (...args) => {
+      count++;
+      return clear(...args);
+    };
+    element.click();
+    return count;
+  });
+  assert.equal(clears, 1);
+});
+
 test("An SVG board acquires one shared canvas only when a WebGL plot mounts", async t => {
   const page = await openBoard(t, "/test/plot-tests/standalone/board.html");
   await page.locator(".scatter .point").first().waitFor();

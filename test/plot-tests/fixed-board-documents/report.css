@@ -43,11 +43,7 @@ footer h2 { font-size: 17px; margin: 20px 0 8px; }
 footer p { max-width: none; }
 code { font-size: .95em; }
 
-/* Only the plots take input. The page supplies the surrounding controls. */
 .frame { position: relative; }
-.frame .board { pointer-events: none; }
-.frame .board-box { pointer-events: auto; }
-.frame .board-top-right-container { display: none !important; }
 .frame .plot-title { font-size: 16px; font-weight: 630; letter-spacing: -.015em; }
 .frame .tool-tip {
   width: max-content;

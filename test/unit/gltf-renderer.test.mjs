@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { GLTFRenderer, disposeGLTF, frameGLTF } from "../../src/renderers/GLTFRenderer.js";
+import { GLTFRenderer, disposeGLTF, frameGLTF } from "dbslice/webgl";
 
 function trackDisposals(t, resources) {
   return resources.map(resource => {

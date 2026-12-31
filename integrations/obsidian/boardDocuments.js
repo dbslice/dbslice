@@ -1,20 +1,14 @@
-// Keep a dataset and its named filters alive while Obsidian recycles sections.
-// A Markdown view owns the context. Closing the view releases its WebGL renderer.
+// Keep selections alive while Obsidian recycles Markdown sections.
+//
+// BoardDocument owns a context per open view. BoardDocuments shares one lazy
+// WebGL manager across that window's views and releases it after they close.
 
 import { Context } from "../../src/core/Context.js";
 import { Dataset } from "../../src/core/model/Dataset.js";
+import { WebGLManager } from "../../src/core/services/WebGLManager.js";
 import { readCases } from "./boardSpec.js";
 
 let nextDocument = 0;
-
-// board-box uses document-wide selectors. Two panes may both have a board-0.
-class NoteContext extends Context {
-  prefix = "dbslice" + nextDocument++ + "_";
-
-  get getNewBoardId() {
-    return this.prefix + super.getNewBoardId;
-  }
-}
 
 async function loadTable(vault, path) {
   const file = vault.getAbstractFileByPath(path);
@@ -28,52 +22,39 @@ async function loadTable(vault, path) {
 }
 
 class BoardDocument {
-  constructor(view, path, vault) {
+  constructor(view, path, vault, host) {
     this.view = view;
     this.file = view?.file;
+    this.host = host;
     this.path = path;
     this.table = loadTable(vault, path);
     this.blocks = new Set();
-    this.filters = new Map();
   }
 
   start(items) {
     if (this.context) {
       return;
     }
-    this.context = new NoteContext();
-    this.dataset = new Dataset({ data: items });
-    this.dataset.applyOptions();
-    this.context.addDataset(this.dataset);
-  }
-
-  attachCanvas(frame) {
-    if (!this.renderer) {
-      this.renderer = this.context.sharedState.services.renderer;
-      this.renderer.domElement.removeAttribute("id");
-    } else if (this.renderer.domElement.parentNode) {
-      throw new Error("Only one model board can share this note's canvas.");
-    }
-    const canvas = this.renderer.domElement;
-    frame.append(canvas);
-    return canvas;
+    const dataset = new Dataset({ data: items });
+    dataset.applyOptions();
+    this.context = new Context({
+      idPrefix: "dbslice" + nextDocument++,
+      webgl: this.host.webgl,
+    });
+    this.context.addDataset(dataset, "cases");
   }
 
   filterFor({ id, data, plots }) {
     // An unnamed filter belongs only to its own board, even if another
     // board's explicit filterId happens to match this board's id.
     const key = data.filterId === undefined ? "board:" + id : "filter:" + data.filterId;
-    if (!this.filters.has(key)) {
-      const filter = this.dataset.createFilter();
-      this.context.addFilter(filter);
-      this.filters.set(key, filter);
-    }
-    const filter = this.filters.get(key);
+    const filter = this.context.getOrCreateFilter(key, "cases");
     for (const plot of plots) {
       const colour = plot.data.cProperty;
       if (colour && !Object.hasOwn(filter.categoricalUniqueValues, colour)) {
         // Numeric lean is both a scatter coordinate and a colour key.
-        filter.categoricalUniqueValues[colour] = [...new Set(this.dataset.data.map(r => r[colour]))];
+        const { data: rows } = this.context.getDataset("cases");
+        filter.categoricalUniqueValues[colour] = [...new Set(rows.map(row => row[colour]))];
       }
     }
     return filter;
@@ -83,9 +64,7 @@ class BoardDocument {
     for (const block of this.blocks) {
       block.destroy();
     }
-    this.renderer?.domElement.remove();
-    this.renderer?.dispose();
-    this.renderer?.forceContextLoss();
+    this.context?.dispose();
   }
 }
 
@@ -93,12 +72,30 @@ export class BoardDocuments {
   constructor(plugin) {
     this.plugin = plugin;
     this.notes = new Map();
+    this.windows = new Map();
+    this.nextWindowId = 0;
     const workspace = plugin.app?.workspace;
     if (workspace) {
-      for (const event of ["layout-change", "file-open"]) {
-        plugin.registerEvent(workspace.on(event, () => this.closeInactiveViews()));
+      for (const event of ["layout-change", "file-open", "active-leaf-change"]) {
+        plugin.registerEvent(workspace.on(event, () => this.updateViews()));
       }
+      plugin.registerEvent(workspace.on("window-close", (_, win) => this.closeWindow(win)));
     }
+  }
+
+  forWindow(win) {
+    let host = this.windows.get(win);
+    if (!host) {
+      host = {
+        id: this.nextWindowId++,
+        groups: new Map(),
+        webgl: new WebGLManager({ window: win }),
+        close: () => this.closeWindow(win),
+      };
+      this.windows.set(win, host);
+      win.addEventListener("pagehide", host.close);
+    }
+    return host;
   }
 
   attach(block) {
@@ -106,16 +103,19 @@ export class BoardDocuments {
     const { element, sourcePath, spec, docId } = block;
     const view = workspace?.getLeavesOfType("markdown")
       .find(leaf => leaf.view.containerEl.contains(element))?.view;
-    const key = view ?? docId;
+    const host = this.forWindow(element.ownerDocument.defaultView);
+    const key = view ?? JSON.stringify([host.id, docId]);
     const folder = sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1);
     const path = folder + spec.data.url.slice(2);
     let note = this.notes.get(key);
-    if (note && (note.file !== view?.file || (!note.blocks.size && note.path !== path))) {
+    const moved = note && (note.host !== host || note.file !== view?.file);
+    const replaced = note && !note.blocks.size && note.path !== path;
+    if (moved || replaced) {
       this.close(key);
       note = null;
     }
     if (!note) {
-      note = new BoardDocument(view, path, vault);
+      note = new BoardDocument(view, path, vault, host);
       this.notes.set(key, note);
     }
     if (note.path !== path) {
@@ -133,12 +133,16 @@ export class BoardDocuments {
     return note;
   }
 
-  closeInactiveViews() {
+  updateViews() {
     const leaves = this.plugin.app.workspace.getLeavesOfType("markdown");
     for (const [key, note] of this.notes) {
       if (note.view && (note.view.file !== note.file || !leaves.some(l => l.view === note.view))) {
         this.close(key);
       }
+    }
+    // Switching tabs can hide or reveal a model without resizing its board.
+    for (const host of this.windows.values()) {
+      host.webgl.requestRender();
     }
   }
 
@@ -148,9 +152,33 @@ export class BoardDocuments {
     note.destroy();
   }
 
+  closeWindow(win) {
+    const host = this.windows.get(win);
+    if (!host) {
+      return;
+    }
+    this.windows.delete(win);
+    win.removeEventListener("pagehide", host.close);
+
+    // Prevent pending replacements from mounting while the window closes.
+    const groups = [...host.groups.values()];
+    host.groups.clear();
+    for (const group of groups) {
+      for (const block of group) {
+        block.unload();
+      }
+    }
+    for (const [key, note] of this.notes) {
+      if (note.host === host) {
+        this.close(key);
+      }
+    }
+    host.webgl.dispose();
+  }
+
   destroy() {
-    for (const key of this.notes.keys()) {
-      this.close(key);
+    for (const win of this.windows.keys()) {
+      this.closeWindow(win);
     }
   }
 }

@@ -569,7 +569,7 @@ class TriMesh3D extends WebGLPlotBase {
     }
 
     const gradientId = `${this.id}-colorbar-gradient`;
-    let gradient = defs.select(`#${gradientId}`);
+    let gradient = defs.select(() => this.ownerDocument.getElementById(gradientId));
     if (gradient.empty()) {
       gradient = defs.append("linearGradient")
         .attr("id", gradientId)

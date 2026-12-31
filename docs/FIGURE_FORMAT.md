@@ -69,7 +69,7 @@ Both endpoints are inclusive. Equal endpoints select exact matches. A range
 with no matches remains active. The visible brush is clipped to the axis.
 Every change filters the original rows so widening can bring cases back.
 
-The [histogram renderer](../src/renderers/HistogramRenderer.js) fixes the bin
+The [histogram renderer](../src/plot/MetaDataHistogram.js) fixes the bin
 edges from the full population. It pads the extent by 5% at each end and uses
 the scale’s `ticks(20)` as suggested thresholds. A constant column uses the
 absolute value as its span, with a fallback of 1 at zero. Each bin includes

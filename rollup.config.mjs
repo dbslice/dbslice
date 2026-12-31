@@ -30,7 +30,13 @@ const offlineViewer = {
   },
 };
 
-// Build independent ES modules so a renderer-only page needs no board chunks.
+// Plot definitions also export board components. Standalone hosts only use
+// the renderers, so leave the unused bases and their UI side effects out.
+const standalone = {
+  external: [/\/(Svg|WebGL)PlotBase\.js$/],
+  treeshake: { moduleSideEffects: "no-external" },
+};
+
 export default [
   {
     input: "src/index.js",
@@ -44,16 +50,19 @@ export default [
     ],
   },
   {
+    ...standalone,
     input: "src/renderers/index.js",
     output: { file: "build/renderers.js", format: "esm" },
     plugins: [resolve()],
   },
   {
+    ...standalone,
     input: { figures: "src/figures/index.js", webgl: "src/webgl.js" },
     output: { dir: "build", format: "esm" },
     plugins: [resolve()],
   },
   {
+    ...standalone,
     input: "integrations/markdown/viewer.js",
     output: { file: "build/markdown.js", format: "iife", inlineDynamicImports: true },
     plugins: [resolve({ browser: true }), commonjs(), offlineViewer],

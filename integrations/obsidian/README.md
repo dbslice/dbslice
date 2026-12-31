@@ -77,11 +77,18 @@ and their standalone rendering are unchanged.
 - Give boards the same `data.filterId` to link selections and highlights.
   Omit it or use separate names for independent selections. The histogram's
   `state.range` supplies the **Saved range** button. The trial starts with all cases.
-- Each pane has its own context. Editing a section keeps the selection.
-  Closing the note discards it. Reopen the note to read a changed table.
+- Each pane has its own context. Editing a section or narrowing the pane
+  keeps the selection, even when plots stack. Closing the note discards it.
+  Reopen the note to read a changed table.
 - This trial supports `MetaDataHistogram`, `MetaDataScatter`, `LineSeries` and
-  one `GLTFViewer` on a board of its own. Only the model needs WebGL 2.
-  SVG boards work without a WebGL canvas.
+  `GLTFViewer`. Give each model a board of its own. Only models need WebGL 2.
+- Embedded boards share one canvas per Obsidian window, created on the first
+  model. Pop-outs have their own canvas. Closing one pane leaves the others
+  interactive. Closing the window or disabling the plugin releases its canvas.
+
+To check this, open **Stator** twice in a split view. Choose **Saved range**
+in one pane and leave the other on **All cases**. Scroll to each model and
+rotate one. The other pane should keep its camera and its selection.
 
 ## Check the integration
 

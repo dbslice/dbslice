@@ -1,5 +1,6 @@
-/* Obsidian owns the pane, scroll position and theme. Scope the board chrome
-   to the fenced block so it cannot affect the editor's own modals. */
+/* Keep the window's shared drawing surface above the workspace and below modals. */
+body > canvas.dbslice-canvas { --dbslice-canvas-z: var(--layer-cover, 5); }
+
 .dbslice-board { margin-block: 1em; }
 .dbslice-board-controls {
   display: flex;
@@ -26,10 +27,6 @@
   border-radius: 5px;
   overflow: hidden;
 }
-.dbslice-board .board { pointer-events: none; }
-.dbslice-board .board-box { pointer-events: auto; }
-.dbslice-board .board-top-right-container,
-.dbslice-board .board > .modal { display: none !important; }
 .dbslice-board .plot-title { font-size: 15px; font-weight: 600; line-height: 1.25; }
 .dbslice-board .tool-tip {
   position: absolute;

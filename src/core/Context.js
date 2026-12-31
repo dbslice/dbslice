@@ -1,65 +1,49 @@
-// Share data, filters and one WebGL renderer among a set of boards.
+// Share named datasets, filters and WebGL services between a context's boards.
 //
-// Context creates the renderer on first use and keeps it across board changes.
+// Context owns its boards and a default WebGLManager. A host that supplies
+// the manager can share it across contexts and controls its lifetime.
 
-import { Context as BaseContext, Observable } from "board-box";
-import * as THREE from "three";
+import { Box, Context as BaseContext, Observable } from "board-box";
 import { Board } from "./Board.js";
 import { createBoxFromJson } from "./composition/createBoxFromJson.js";
 import { createCommand } from "./services/createCommand.js";
+import { WebGLManager } from "./services/WebGLManager.js";
 
-function createRenderer() {
-  const renderer = new THREE.WebGLRenderer({
-    alpha: true,
-    logarithmicDepthBuffer: true,
-    stencil: true,
-    antialias: true,
-  });
-  renderer.setScissorTest(true);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+function checkId(id, kind) {
+  if (typeof id !== "string" || !id.trim()) {
+    throw new TypeError(`Expected a nonblank ${kind} ID.`);
+  }
+}
 
-  const canvas = renderer.domElement;
-  canvas.id = "dbslice-canvas";
-  Object.assign(canvas.style, {
-    position: "absolute",
-    top: "0",
-    left: "0",
-    width: "100%",
-    height: "100%",
-    zIndex: "1",
-    pointerEvents: "none",
-  });
-  document.body.append(canvas);
-  return renderer;
+function register(entries, resource, id, kind) {
+  checkId(id, kind);
+  // Dataset.createFilter() copies its dataset ID. Renaming the dataset would
+  // silently break existing bindings, including ones in another context.
+  if (resource.id !== undefined && resource.id !== id) {
+    throw new Error(`This ${kind} is already registered as "${resource.id}".`);
+  }
+  if (entries.includes(resource)) {
+    return resource;
+  }
+  if (entries.some(entry => entry.id === id)) {
+    throw new Error(`Duplicate ${kind} ID "${id}".`);
+  }
+  resource.id = id;
+  entries.push(resource);
+  return resource;
 }
 
 class Context extends BaseContext {
-  constructor() {
+  constructor({ idPrefix = "", webgl } = {}) {
     super();
-
-    this._renderer = null;
-    this.resizeCanvas = () => {
-      const renderer = this._renderer;
-      if (!renderer) {
-        return;
-      }
-
-      // Both sizes are in CSS pixels. A change of pixel ratio alone can still
-      // require a different drawing buffer, even when the layout is unchanged.
-      const { clientWidth, clientHeight } = renderer.domElement;
-      const size = renderer.getSize(new THREE.Vector2());
-      if (renderer.getPixelRatio() !== window.devicePixelRatio) {
-        renderer.setPixelRatio(window.devicePixelRatio);
-      } else if (size.width === clientWidth && size.height === clientHeight) {
-        return;
-      }
-
-      // Keep the percentage CSS size. Three.js converts the buffer to device pixels.
-      renderer.setSize(clientWidth, clientHeight, false);
-      for (const board of this.boards) {
-        board.sharedState.services.scheduler.markDirty();
-      }
-    };
+    if (typeof idPrefix !== "string" || /\s/.test(idPrefix)) {
+      throw new TypeError("Expected an idPrefix without whitespace.");
+    }
+    this.idPrefix = idPrefix;
+    this.webgl = webgl ?? new WebGLManager();
+    this._ownsWebGL = webgl == null;
+    this.disposed = false;
+    this.resizeCanvas = this.webgl.resize;
 
     this.metaData = { datasets: [], filters: [] };
     const createFilter = createCommand(this, this.createNewFilter);
@@ -78,12 +62,12 @@ class Context extends BaseContext {
         showFilters: false,
       },
       services: {
+        get existingRenderer() {
+          return context.disposed ? null : context.webgl.existingRenderer;
+        },
         get renderer() {
-          if (!context._renderer) {
-            context._renderer = createRenderer();
-            context._watchCanvas();
-          }
-          return context._renderer;
+          context._assertActive();
+          return context.webgl.renderer;
         },
       },
       events: {
@@ -96,55 +80,40 @@ class Context extends BaseContext {
     this.maxFilter = 0;
   }
 
-  // A host may request the canvas before mounting its first board. A WebGL
-  // plot may also be added to an existing set of SVG boards.
-  _watchCanvas() {
-    if (this.boards.length) {
-      window.addEventListener("resize", this.resizeCanvas);
-    }
-    this.resizeCanvas();
+  get getNewBoardId() {
+    const id = super.getNewBoardId;
+    return this.idPrefix ? `${this.idPrefix}-${id}` : id;
   }
 
-  addBoard(board) {
-    if (board.removed) {
-      throw new Error("A removed board cannot be registered again.");
+  _assertActive() {
+    if (this.disposed) {
+      throw new Error("The context has been disposed.");
     }
+  }
 
+  addBoard(boardOrOptions = {}) {
+    this._assertActive();
+    if (this.webgl.disposed) {
+      throw new Error("The WebGL manager has been disposed.");
+    }
+    // Preserve the board-box return value for an existing board. Supplying
+    // options instead constructs and returns the registered board.
+    const supplied = boardOrOptions instanceof Board;
+    const boxes = boardOrOptions.boxes ?? [];
+    if (!Array.isArray(boxes) || boxes.some(box => !(box instanceof Box))) {
+      throw new TypeError("Expected Box instances. Use addBoardFromJson for saved descriptions.");
+    }
+    const board = supplied ? boardOrOptions : new Board(boardOrOptions);
+    if (board.removed || board.sharedStateByAncestorId.context) {
+      throw new Error("A removed or registered board cannot be registered again.");
+    }
     const id = super.addBoard(board);
-    if (this._renderer && this.boards.length === 1) {
-      this._watchCanvas();
-    }
-
-    // Board.remove() can also be called directly. Either route must release
-    // the last resize listener and redraw any boards sharing this canvas.
+    this.webgl.register(board);
     board._unregister = (mounted) => {
-      const index = this.boards.indexOf(board);
-      if (index < 0) {
-        return;
-      }
-
-      this.boards.splice(index, 1);
-      const renderer = this._renderer;
-      if (!renderer) {
-        return;
-      }
-      if (!this.boards.length) {
-        window.removeEventListener("resize", this.resizeCanvas);
-      }
-      if (!mounted) {
-        return;
-      }
-
-      // Clear the whole canvas even if the last draw was clipped to one plot.
-      const clipped = renderer.getScissorTest();
-      renderer.setScissorTest(false);
-      renderer.clear();
-      renderer.setScissorTest(clipped);
-      for (const sibling of this.boards) {
-        sibling.sharedState.services.scheduler.markDirty();
-      }
+      this.boards.splice(this.boards.indexOf(board), 1);
+      this.webgl.unregister(board, mounted);
     };
-    return id;
+    return supplied ? id : board;
   }
 
   removeBoard(boardOrId) {
@@ -157,33 +126,83 @@ class Context extends BaseContext {
     return true;
   }
 
-  addDataset(dataset) {
-    const id = `dataset-${this.maxDataset}`;
-    this.maxDataset++;
-    dataset.id = id;
-    this.metaData.datasets.push(dataset);
-  }
-
-  addFilter(filter) {
-    const id = `filter-${this.maxFilter}`;
-    this.maxFilter++;
-    filter.id = id;
-    this.metaData.filters.push(filter);
-  }
-
-  createNewFilter(data) {
-    const datasetId = data.datasetId;
-    const datasets = this.sharedState.state.datasets;
-    const dataset = datasets.find((entry) => entry.id === datasetId);
-    if (!dataset) {
+  dispose() {
+    if (this.disposed) {
       return;
     }
+    this.disposed = true;
+    for (const board of [...this.boards]) {
+      board.remove();
+    }
+    for (const group of Object.values(this.sharedState.events)) {
+      for (const command of Object.values(group)) {
+        command.observers.length = 0;
+      }
+    }
+    const { datasets, filters, dimensions, derivedData } = this.sharedState.state;
+    for (const entries of [datasets, filters, dimensions, derivedData]) {
+      entries.length = 0;
+    }
+    if (this._ownsWebGL) {
+      this.webgl.dispose();
+    }
+  }
 
-    const filter = dataset.createFilter();
-    this.addFilter(filter);
+  getDataset(id) {
+    return this.metaData.datasets.find(dataset => dataset.id === id);
+  }
+
+  addDataset(dataset, id = dataset.id) {
+    this._assertActive();
+    if (id === undefined) {
+      do {
+        id = `dataset-${this.maxDataset++}`;
+      } while (this.getDataset(id));
+    }
+    return register(this.metaData.datasets, dataset, id, "dataset");
+  }
+
+  getFilter(id) {
+    return this.metaData.filters.find(filter => filter.id === id);
+  }
+
+  addFilter(filter, id = filter.id) {
+    this._assertActive();
+    if (id === undefined) {
+      do {
+        id = `filter-${this.maxFilter++}`;
+      } while (this.getFilter(id));
+    }
+    return register(this.metaData.filters, filter, id, "filter");
+  }
+
+  getOrCreateFilter(id, datasetId) {
+    this._assertActive();
+    checkId(id, "filter");
+    const dataset = this.getDataset(datasetId);
+    if (!dataset) {
+      throw new Error(`Unknown dataset "${datasetId}".`);
+    }
+    const filter = this.getFilter(id);
+    if (filter) {
+      if (filter.datasetId !== datasetId) {
+        throw new Error(`Filter "${id}" already belongs to dataset "${filter.datasetId}".`);
+      }
+      return filter;
+    }
+    return this.addFilter(dataset.createFilter(), id);
+  }
+
+  createNewFilter({ datasetId }) {
+    this._assertActive();
+    const dataset = this.getDataset(datasetId);
+    if (dataset) {
+      return this.addFilter(dataset.createFilter());
+    }
   }
 
   createDerivedDataStore(data) {
+    this._assertActive();
     const store = {
       name: data.name,
       data: [],
@@ -193,6 +212,7 @@ class Context extends BaseContext {
   }
 
   saveToDerivedData(data) {
+    this._assertActive();
     const matchesName = (entry) => entry.name === data.name;
     let store = this.sharedState.state.derivedData.find(matchesName);
     if (!store) {
@@ -214,6 +234,7 @@ class Context extends BaseContext {
   }
 
   createDimension(data) {
+    this._assertActive();
     const dimensions = this.sharedState.state.dimensions;
     const existing = dimensions.find((entry) => entry.name === data.name);
     if (existing) {
@@ -233,6 +254,7 @@ class Context extends BaseContext {
   }
 
   setDimension(data) {
+    this._assertActive();
     const dimensions = this.sharedState.state.dimensions;
     const dimension = dimensions.find((entry) => entry.name === data.name);
     if (dimension) {
@@ -243,13 +265,8 @@ class Context extends BaseContext {
   addBoardFromJson(boardJson) {
     // Resolve all declarations first. An unknown plot must not register a partial board.
     const boxes = (boardJson.boxes ?? []).map(createBoxFromJson);
-    const board = new Board({ ...boardJson.position, ...boardJson.options });
+    const board = this.addBoard({ ...boardJson.position, ...boardJson.options, boxes });
     board.showPlotGroupModalOnStart = false;
-    this.addBoard(board);
-
-    for (const box of boxes) {
-      board.addBox(box);
-    }
     return board;
   }
 }

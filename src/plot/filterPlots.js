@@ -6,11 +6,11 @@
 import { MetaDataBarChart } from "./MetaDataBarChart.js";
 import { MetaDataRankCorrBarChart } from "./MetaDataRankCorrBarChart.js";
 import { MetaDataScatter } from "./MetaDataScatter.js";
-import { MetaDataHistogram } from "./MetaDataHistogram.js";
+import * as MetaDataHistogram from "./MetaDataHistogram.js";
 
 export const filterPlotDefinitions = {
   Histogram: {
-    componentType: MetaDataHistogram.componentType,
+    componentType: MetaDataHistogram.type,
     dataNeeded: [{ name: "property", type: "continuous" }],
     getTitle: ({ property }) => property,
   },

@@ -13,7 +13,7 @@ export class SvgPlotBase extends Plot {
       return;
     }
 
-    const container = d3.select(`#${this.id}`);
+    const container = d3.select(this.element);
     container.select(".tool-tip").remove();
     container
       .append("div")

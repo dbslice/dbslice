@@ -145,7 +145,8 @@ class Plot extends Component {
       return;
     }
 
-    this._pendingFrame = requestAnimationFrame(async () => {
+    const win = this.ownerDocument?.defaultView ?? globalThis;
+    this._pendingFrame = win.requestAnimationFrame(async () => {
       this._pendingFrame = null;
       await this.update();
     });
@@ -252,7 +253,7 @@ class Plot extends Component {
       this.fetchDataNow = true;
     }
 
-    const element = globalThis.document?.getElementById(this.id);
+    const element = this.element;
     if (!element) {
       return;
     }
@@ -581,7 +582,7 @@ class Plot extends Component {
   // Plot area
 
   addPlotAreaDiv() {
-    const container = d3.select(`#${this.id}`);
+    const container = d3.select(this.element);
     container.style("pointer-events", "all");
     container
       .append("div")
@@ -593,7 +594,7 @@ class Plot extends Component {
   }
 
   addPlotAreaSvg() {
-    const container = d3.select(`#${this.id}`);
+    const container = d3.select(this.element);
     container.style("pointer-events", "all");
     container
       .append("svg")
@@ -606,7 +607,7 @@ class Plot extends Component {
   }
 
   updatePlotAreaSize() {
-    const container = d3.select(`#${this.id}`);
+    const container = d3.select(this.element);
     const plotArea = container.select(".plot-area");
     if (plotArea.empty()) {
       return;
@@ -615,13 +616,13 @@ class Plot extends Component {
   }
 
   get plotAreaSel() {
-    return d3.select(`#${this.plotAreaId}`);
+    return d3.select(this.ownerDocument.getElementById(this.plotAreaId));
   }
 
   // Header and plot actions
 
   addTitle() {
-    const container = d3.select(`#${this.id}`);
+    const container = d3.select(this.element);
     if (!this.layout.title) {
       container.select(".plot-title").remove();
       this.headerOffset = 0;
@@ -646,8 +647,8 @@ class Plot extends Component {
   }
 
   addIcons() {
-    const container = d3.select(`#${this.id}`);
-    const iconList = this.icons;
+    const container = d3.select(this.element);
+    const iconList = this.boardState?.embedded ? [] : this.icons;
     if (!iconList || !iconList.length) {
       container.select(".plot-icons").remove();
       return;
@@ -764,7 +765,8 @@ class Plot extends Component {
     this.removed = true;
     this._request?.abort();
     if (this._pendingFrame !== null) {
-      cancelAnimationFrame(this._pendingFrame);
+      const win = this.ownerDocument?.defaultView ?? globalThis;
+      win.cancelAnimationFrame(this._pendingFrame);
       this._pendingFrame = null;
     }
 

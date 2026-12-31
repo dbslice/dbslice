@@ -12,6 +12,7 @@ class Box extends BaseBox {
     options ||= {};
     options.boxesSharedStateKeys = ["boxId", "itemId"];
     super(options);
+    this._defaultComponentMargin = options.componentMargin == null;
 
     const fetchByItemIds = createCommand(this, this.fetchDataByItemIds);
     const fetchByFilter = createCommand(this, this.fetchDataByFilter);
@@ -41,10 +42,28 @@ class Box extends BaseBox {
     }
   }
 
+  get embedded() {
+    return this.sharedStateByAncestorId?.[this.boardId]?.state?.embedded;
+  }
+
+  setSize() {
+    // Embedded boards size their own rows, including on a width change.
+    if (this.embedded && this.parentBoxId === this.boardId) {
+      return;
+    }
+    super.setSize();
+  }
+
   make() {
+    if (this.embedded) {
+      this.fixed = true;
+      if (this._defaultComponentMargin) {
+        this.componentMargin = { top: 0, right: 0, bottom: 0, left: 0 };
+      }
+    }
     super.make();
     // Only a click on the board background should open the plot group selector.
-    d3.select(`#${this.id}`).on("click", (event) => {
+    d3.select(this.ownerDocument.getElementById(this.id)).on("click", (event) => {
       event.stopPropagation();
     });
   }

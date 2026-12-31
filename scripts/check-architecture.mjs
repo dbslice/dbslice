@@ -122,21 +122,33 @@ function checkImportBoundaries(relativePath, ast, report) {
     const hostImport = target === "src/index.js" || target.startsWith("src/core/")
       || target.startsWith("src/plot/") || target.startsWith("integrations/")
       || /^(board-box|dbslice|obsidian|markdown-it)(\/|$)/.test(target);
-    if (relativePath.startsWith("src/renderers/") &&
+    // Only expose the drawing API to standalone entry points and figure hosts.
+    const fromPlot = target.startsWith("src/plot/");
+    const rendererExport = relativePath === "src/renderers/index.js" && fromPlot &&
+      node.type === "ExportNamedDeclaration" &&
+      node.specifiers.every(spec => spec.local.name === "Renderer");
+    if (relativePath.startsWith("src/renderers/") && !rendererExport &&
       (hostImport || target.startsWith("src/figures/"))) {
       report(
         node.source,
         "standalone-renderer-imports",
-        "Keep standalone renderers independent of board, figure and application hosts.",
+        "Only re-export the standalone drawing API from a plot definition.",
       );
     }
 
-    if (relativePath.startsWith("src/figures/") && hostImport) {
+    const drawingImport = fromPlot && node.type === "ImportDeclaration" &&
+      node.specifiers.length > 0 &&
+      node.specifiers.every(spec => ["Renderer", "disposeGLTF", "frameGLTF"].includes(spec.imported?.name));
+    if (relativePath.startsWith("src/figures/") && hostImport && !drawingImport) {
       report(
         node.source,
         "figure-imports",
         "Keep portable figures independent of boards, document formats and editors.",
       );
+    }
+
+    if (relativePath.startsWith("src/plot/") && target.startsWith("src/figures/")) {
+      report(node.source, "plot-imports", "Keep document hosts outside plot definitions.");
     }
 
     if (relativePath.startsWith("src/core/") && isConcretePlotImport(source)) {

@@ -125,9 +125,41 @@ Pass `{ gltf: null }` to clear the model, or call `model.destroy()` to close it.
 Call `disposeGLTF(gltf)` for a result superseded before mounting.
 SVG-only pages continue to use `dbslice/renderers` independently of Three.js.
 
+## Plot definitions
+
+[MetaDataHistogram](src/plot/MetaDataHistogram.js) and
+[GLTFViewer](src/plot/GLTFViewer.js) each export a board `Component` and a
+standalone `Renderer`. Import the definitions from `dbslice` or
+`build/dbslice.js` to use both on a board.
+
+```js
+import { MetaDataHistogram, GLTFViewer } from "dbslice";
+import { validatePlot } from "dbslice/plot/validatePlot.js";
+
+// Use a filter already registered with the board's context.
+const inputs = {
+  data: { property: "Yp_hub", filterId: filter.id },
+  layout: { xLabel: "Hub loss" },
+};
+validatePlot(MetaDataHistogram, inputs);
+const histogram = new MetaDataHistogram.Component(inputs);
+const model = new GLTFViewer.Component({ data: { url: "./assets/model.glb" } });
+```
+
+For an SVG-only application, `import * as MetaDataHistogram from "dbslice/plot/MetaDataHistogram.js"`
+loads the same definition without Three.js. An independent page can validate
+`data: { property: "Yp_hub", items: rows }` with an optional `state.range`,
+then draw with `new MetaDataHistogram.Renderer({ element, onBrush })`. The host
+supplies the current selection and original extent as shown below.
+
+`validatePlot` checks a complete declaration and throws a `TypeError` for
+invalid input. It returns the same object on success. The host resolves data,
+applies state and controls access to URLs. Continue to use `readFigure` or
+`validateFigure` for version 1 Markdown blocks and their local attachment rules.
+
 ## Standalone SVG plots
 
-Five board components share four [renderers](src/renderers) with independent
+Five board components share four [renderers](src/renderers/index.js) with independent
 pages. Import them from
 `dbslice/renderers` in a bundled application or load `build/renderers.js` directly
 in a browser. The standalone module includes D3 and works without a board, WebGL
@@ -307,6 +339,78 @@ SVG to the host's rasteriser.
 
 ## Boards
 
+### Embedding boards in a document
+
+Use one `Context` for a report. Mount a board in each element between
+paragraphs. Give plots the same filter ID when their selections should follow
+each other. A second filter on the same dataset gives an independent selection.
+
+```js
+import { Box, Context, Dataset, MetaDataHistogram } from "dbslice";
+
+const context = new Context();
+const dataset = new Dataset({ data: rows }); // Each row has itemId and loss.
+dataset.applyOptions();
+context.addDataset(dataset, "stator");
+const filter = context.getOrCreateFilter("cases", "stator");
+
+const histogram = new MetaDataHistogram.Component({
+  data: { property: "loss", filterId: filter.id },
+});
+const board = context.addBoard({
+  embedded: true,
+  boxes: [new Box({ component: histogram })],
+});
+board.make(document.querySelector(".distribution"));
+```
+
+The board takes its container's width. Its top-level boxes share a grid with
+defaults of `layout: { columns: 2, gap: 16, height: 320, minColumnWidth: 320 }`.
+Sizes are in CSS pixels and `columns` is a maximum. A single box fills the
+board. Narrower containers stack plots in place, preserving selection.
+The page scrolls normally. Hold Shift while scrolling to zoom a plot.
+Embedded boards hide editing controls and fix their boxes. A dashboard with
+only `fixed: true` keeps its toolbar and box controls.
+
+`addBoard(options)` returns a new board. Passing an existing `Board` to
+`addBoard(board)` registers it and returns its ID. Use `addBoardFromJson()`
+for saved box descriptions. The [three-board HTML report](test/plot-tests/fixed-board-documents/report.js)
+uses this form. Pass the host element to `make(element)` or set `targetId` and
+call `make()`. The mounted element takes the board ID until removal.
+
+Use `getDataset(id)` and `getFilter(id)` to look up named resources. To
+register a filter yourself, call `addFilter(filter, id)`. The context assigns
+IDs when omitted and rejects duplicate names. `getOrCreateFilter(id, datasetId)`
+reuses a named filter and rejects a conflicting dataset.
+
+Remove a section with `board.remove()`. Its context retains the selection
+even if no boards remain. Call `context.dispose()` when the report closes.
+
+### Sharing a window between independent views
+
+An ordinary context owns its WebGL manager. The first WebGL plot creates the
+renderer and canvas. SVG boards need neither. An application with several
+independent views can share one manager per window and give each context
+a unique ID prefix.
+
+```js
+import { Context, WebGLManager } from "dbslice";
+
+const webgl = new WebGLManager({ window });
+const left = new Context({ idPrefix: "left", webgl });
+const right = new Context({ idPrefix: "right", webgl });
+// Mount boards in the two panes. Their IDs start at left-board-0 and right-board-0.
+left.dispose();    // The right pane can still draw.
+right.dispose();
+webgl.dispose();   // The application owns this shared manager.
+```
+
+Mount each board in the manager's window. For a pop-out, create a separate
+manager with that window. The manager redraws the visible plots on scroll
+and resize. Call `webgl.requestRender()` if the host moves a pane without a
+scroll or size change. Use `viewer.resetView()` on a `GLTFViewer.Component`
+to fit its model to the current pane.
+
 ### Saving and reopening a board
 
 Use the download button to save `board.json` or call `board.toJson()` for the same
@@ -470,8 +574,9 @@ and retries on the next update.
 
 ### Working with board-box
 
-dbslice 3.1.0 requires board-box 0.2.54. In this checkout, `package-lock.json`
-resolves that version to `vendor/board-box-0.2.54.tgz`. Run `npm ci` to install
+This development branch uses board-box 0.2.55-rc.1 for mounting in a
+pop-out window. The lockfile resolves it to `vendor/board-box-0.2.55-rc.1.tgz`.
+Run `npm ci` to install
 the pinned copy, then `npm test` to rebuild and check the browser module before
 `npm pack`. The dbslice package bundles the installed board-box dependency
 alongside the ES module, source, styles and TM3 converter. It can be installed
@@ -488,7 +593,7 @@ lockfile and the exact version in `package.json` so consumers can verify the
 bundled dependency with `npm ls board-box`.
 
 ```sh
-version=0.2.54
+version=0.2.55-rc.1
 npm install --save-exact "./vendor/board-box-$version.tgz"
 npm pkg set "dependencies.board-box=$version"
 npm install --package-lock-only

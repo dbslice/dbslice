@@ -1,4 +1,4 @@
-// Mount three fixed boards in the flow of the report. One filter connects
+// Mount three embedded boards in the flow of the report. One filter connects
 // the metadata and profiles. The model always shows the case cited in the text.
 
 import { Context, Dataset } from "../../../build/dbslice.js";
@@ -9,14 +9,13 @@ import {
 const context = new Context();
 const dataset = new Dataset({ data: rows });
 dataset.applyOptions();
-context.addDataset(dataset);
-const filter = dataset.createFilter();
-context.addFilter(filter);
-
-// Only the last board uses WebGL. Keeping the context canvas in its frame
-// lets the browser scroll the canvas and the model's interaction area together.
-const modelFrame = document.querySelector(".model");
-modelFrame.append(context.sharedState.services.renderer.domElement);
+context.addDataset(dataset, "stator");
+const filter = context.getOrCreateFilter("cases", "stator");
+window.addEventListener("pagehide", event => {
+  if (!event.persisted) {
+    context.dispose();
+  }
+});
 
 const zeroMargin = { top: 0, right: 0, bottom: 0, left: 0 };
 const filterId = filter.id;
@@ -44,7 +43,6 @@ const [model] = mountBoard("geometry", 440, [{
   data: { url: "../markdown/assets/run_190.glb" },
   layout: { margin: zeroMargin, cameraDirection: [-1, 0.5, 0.5], cameraUp: [0, 0, 1] },
 }]);
-context.resizeCanvas();
 
 // Presets and free brushing both use the histogram's filter dimension.
 const dimId = filter.continuousProperties.indexOf(property);
@@ -78,63 +76,19 @@ filter.itemIdsInFilter.subscribe(({ itemIds }) => {
 // The first update resolves after the board has framed the loaded model.
 await model.update();
 if (model.modelRoot) {
-  model.controls.saveState();
   const reset = document.querySelector("#reset");
   reset.disabled = false;
-  reset.addEventListener("click", () => model.controls.reset());
+  reset.addEventListener("click", () => model.resetView());
 }
 
-function mountBoard(targetId, plotHeight, components) {
-  const target = document.getElementById(targetId);
-  const frame = target.parentElement;
+function mountBoard(targetId, height, components) {
   const board = context.addBoardFromJson({
-    position: { targetId },
-    options: { fixed: true, downloadIcon: false },
-    boxes: components.map(component => ({
-      options: { fixed: true, componentMargin: zeroMargin },
-      component,
-    })),
+    options: {
+      embedded: true,
+      layout: { columns: components.length, minColumnWidth: 350, gap: 20, height },
+    },
+    boxes: components.map(component => ({ component })),
   });
-
-  // Reflow the pair on narrow pages without remounting plots or resetting the brush.
-  function fit() {
-    const width = frame.clientWidth;
-    const stacked = width < 720;
-    const gap = 20;
-    const columns = stacked ? 1 : components.length;
-    const rows = stacked ? components.length : 1;
-    const height = Math.min(plotHeight, Math.max(280, Math.round(width * 0.64)));
-    board.width = width;
-    board.height = rows * height + (rows - 1) * gap;
-    target.style.width = width + "px";
-    target.style.height = board.height + "px";
-    board.boxes.forEach((box, index) => {
-      box.width = (width - (columns - 1) * gap) / columns;
-      box.height = height;
-      box.x = stacked ? 0 : index * (box.width + gap);
-      box.y = stacked ? index * (height + gap) : 0;
-    });
-  }
-
-  fit();
-  board.make();
-  const observer = new ResizeObserver(() => {
-    if (frame.clientWidth !== board.width) {
-      fit();
-      if (frame === modelFrame) {
-        context.resizeCanvas();
-      }
-      board.update();
-    }
-  });
-  observer.observe(frame);
-
-  // Normal wheel movement scrolls the report, including over a zoomable plot.
-  frame.addEventListener("wheel", event => {
-    if (!event.shiftKey) {
-      event.stopPropagation();
-    }
-  }, { capture: true, passive: true });
-
+  board.make(document.getElementById(targetId));
   return board.boxes.map(box => box.component);
 }

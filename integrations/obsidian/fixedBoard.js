@@ -1,12 +1,12 @@
-// Mount one fixed board in a Markdown section. Layout belongs to the section,
-// while the open document supplies the data, filter and shared canvas.
+// Mount an embedded board when its Markdown section and local data are ready.
+//
+// FixedBoard owns this section's controls and attachment URL. The board
+// handles resizing and scrolling within its shared drawing surface.
 
 import { validateGLB } from "../../src/figures/validateGLB.js";
-import { frameGLTF } from "../../src/renderers/GLTFRenderer.js";
 import { checkPlots } from "./boardSpec.js";
 
 const zero = { top: 0, right: 0, bottom: 0, left: 0 };
-let nextTarget = 0;
 
 function append(parent, tag, className) {
   const element = parent.ownerDocument.createElement(tag);
@@ -23,24 +23,6 @@ function button(parent, label, action) {
   control.textContent = label;
   control.addEventListener("click", action);
   return control;
-}
-
-function fit(board, target, width, maxHeight) {
-  const stacked = width < 340 * board.boxes.length;
-  const gap = 16;
-  const count = board.boxes.length;
-  const columns = stacked ? 1 : count;
-  const height = Math.min(maxHeight, Math.max(280, Math.round(width * 0.64)));
-  board.width = width;
-  board.height = stacked ? count * (height + gap) - gap : height;
-  target.style.width = width + "px";
-  target.style.height = board.height + "px";
-  board.boxes.forEach((box, i) => {
-    box.width = (width - (columns - 1) * gap) / columns;
-    box.height = height;
-    box.x = stacked ? 0 : i * (box.width + gap);
-    box.y = stacked ? i * (height + gap) : 0;
-  });
 }
 
 function components(spec, filter, series, modelUrl) {
@@ -107,15 +89,9 @@ export class FixedBoard {
     this.controls = append(element, "div", "dbslice-board-controls");
     const frame = this.frame = append(element, "div", "dbslice-board-frame");
     this.target = append(frame, "div");
-    this.target.id = "dbslice-target-" + nextTarget++;
-    frame.addEventListener("wheel", event => {
-      if (!event.shiftKey) {
-        event.stopPropagation();
-      }
-    }, { capture: true, passive: true });
 
     // Obsidian can run the processor before the section joins the document.
-    // board-box needs a connected target with a measurable width.
+    // Observe it only until the embedded board takes over sizing.
     const resize = () => {
       if (!frame.isConnected || !frame.clientWidth || this.abort.signal.aborted) {
         return;
@@ -130,12 +106,10 @@ export class FixedBoard {
       } else if (this.resume) {
         this.resume();
         this.resume = null;
-      } else if (this.board && this.board.width !== frame.clientWidth) {
-        this.layout();
-        this.board.update();
       }
     };
-    this.observer = new ResizeObserver(resize);
+    const win = frame.ownerDocument.defaultView ?? window;
+    this.observer = new win.ResizeObserver(resize);
     this.observer.observe(frame);
     resize();
   }
@@ -148,57 +122,48 @@ export class FixedBoard {
     signal.throwIfAborted();
     checkPlots(spec, table);
     const model = spec.plots[0].type === "GLTFViewer";
+    let modelUrl;
     if (model) {
+      const { Blob, URL } = frame.ownerDocument.defaultView;
       const bytes = await readAsset(spec.plots[0].data.url, signal);
       signal.throwIfAborted();
       validateGLB(bytes);
-      this.url = URL.createObjectURL(new Blob([bytes], { type: "model/gltf-binary" }));
+      const blob = new Blob([bytes], { type: "model/gltf-binary" });
+      modelUrl = URL.createObjectURL(blob);
+      signal.addEventListener("abort", () => URL.revokeObjectURL(modelUrl), { once: true });
     }
     // A tab can disappear while either vault read is outstanding.
     if (!frame.isConnected || !frame.clientWidth) {
       await new Promise(resolve => { this.resume = resolve; });
       signal.throwIfAborted();
     }
+    this.observer.disconnect();
     note.start(table.items);
+    let height = spec.plots.length > 1 ? 320 : 390;
     if (model) {
       frame.classList.add("dbslice-model");
-      this.canvas = note.attachCanvas(frame);
+      height = 440;
     }
     const filter = model ? null : note.filterFor(spec);
-    const plots = components(spec, filter, table.series, this.url);
+    const plots = components(spec, filter, table.series, modelUrl);
     const board = this.board = note.context.addBoardFromJson({
-      position: { targetId: target.id },
-      options: { fixed: true, downloadIcon: false },
-      boxes: plots.map(component => ({
-        options: { fixed: true, componentMargin: zero },
-        component,
-      })),
+      options: {
+        embedded: true,
+        layout: { columns: plots.length, gap: 16, height },
+      },
+      boxes: plots.map(component => ({ component })),
     });
 
-    this.layout();
-    board.make();
+    board.make(target);
     if (model) {
       const viewer = board.boxes[0].component;
       await viewer.update();
       signal.throwIfAborted();
       if (viewer.modelRoot) {
-        // Do not carry residual drag motion into a reset. Fit the current pane width.
-        viewer.controls.enableDamping = false;
-        button(controls, "Reset view", () => {
-          frameGLTF(viewer.camera, viewer.controls, viewer.modelRoot, viewer.layout.cameraDirection);
-          viewer.requestRender();
-        });
+        button(controls, "Reset view", () => viewer.resetView());
       }
     } else {
       this.unlink = linkSelection(board, controls, spec, filter, table);
-    }
-  }
-
-  layout() {
-    const height = this.canvas ? 440 : this.board.boxes.length > 1 ? 320 : 390;
-    fit(this.board, this.target, this.frame.clientWidth, height);
-    if (this.canvas) {
-      this.note.context.resizeCanvas();
     }
   }
 
@@ -210,13 +175,7 @@ export class FixedBoard {
     this.resume?.();
     this.observer.disconnect();
     this.unlink?.();
-    if (this.board) {
-      this.note.context.removeBoard(this.board);
-    }
-    this.canvas?.remove();
-    if (this.url) {
-      URL.revokeObjectURL(this.url);
-    }
+    this.board?.remove();
     this.element.remove();
     this.detach?.();
   }

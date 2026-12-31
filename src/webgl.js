@@ -1,4 +1,4 @@
 // The optional WebGL entry point keeps Three.js out of the SVG renderers.
 
-export { GLTFRenderer, disposeGLTF, frameGLTF } from "./renderers/GLTFRenderer.js";
+export { Renderer as GLTFRenderer, disposeGLTF, frameGLTF } from "./plot/GLTFViewer.js";
 export { createGLBView } from "./figures/createGLBView.js";

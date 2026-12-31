@@ -12,7 +12,6 @@ import { FixedBoard } from "./fixedBoard.js";
 
 export default class DbslicePlugin extends Plugin {
   onload() {
-    this.groups = new Map();
     this.documents = new BoardDocuments(this);
     this.registerMarkdownCodeBlockProcessor("dbslice", (source, element, context) => {
       const { docId, sourcePath } = context;
@@ -22,15 +21,6 @@ export default class DbslicePlugin extends Plugin {
   }
 
   onunload() {
-    // Disabling the plugin can leave open panes. Stop every child without
-    // promoting another copy of a figure while the plugin is closing.
-    const groups = [...this.groups.values()];
-    this.groups.clear();
-    for (const group of groups) {
-      for (const block of group) {
-        block.unload();
-      }
-    }
     this.documents.destroy();
   }
 }
@@ -59,7 +49,6 @@ class FigureBlock extends MarkdownRenderChild {
     this.source = source;
     this.docId = docId;
     this.sourcePath = sourcePath;
-    this.groups = plugin.groups;
     this.documents = plugin.documents;
     this.readAsset = readAsset;
   }
@@ -73,7 +62,10 @@ class FigureBlock extends MarkdownRenderChild {
       return;
     }
 
-    // Two panes showing the same sourcePath have separate docIds.
+    // Two panes showing the same sourcePath have separate docIds. A pop-out
+    // can reuse an ID from another window.
+    const win = this.containerEl.ownerDocument.defaultView ?? window;
+    this.groups = this.documents.forWindow(win).groups;
     this.key = JSON.stringify([this.docId, this.figure.id]);
     const group = this.groups.get(this.key) ?? new Set();
     group.add(this);
@@ -109,7 +101,7 @@ class FigureBlock extends MarkdownRenderChild {
   onunload() {
     this.view?.destroy();
     this.view = null;
-    const group = this.groups.get(this.key);
+    const group = this.groups?.get(this.key);
     if (!group) {
       return;
     }

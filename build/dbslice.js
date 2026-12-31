@@ -386,7 +386,7 @@ function tickSpec(start, stop, count) {
   return [i1, i2, inc];
 }
 
-function ticks(start, stop, count) {
+function ticks$1(start, stop, count) {
   stop = +stop, start = +start, count = +count;
   if (!(count > 0)) return [];
   if (start === stop) return [start];
@@ -463,7 +463,7 @@ function bin() {
     if (!Array.isArray(tz)) {
       const max = x1, tn = +tz;
       if (domain === extent) [x0, x1] = nice$1(x0, x1, tn);
-      tz = ticks(x0, x1, tn);
+      tz = ticks$1(x0, x1, tn);
 
       // If the domain is aligned with the first tick (which it will by
       // default), then we can use quantization rather than bisection to bin
@@ -4813,14 +4813,14 @@ function number2(e) {
 
 var X = {
   name: "x",
-  handles: ["w", "e"].map(type),
+  handles: ["w", "e"].map(type$2),
   input: function(x, e) { return x == null ? null : [[+x[0], e[0][1]], [+x[1], e[1][1]]]; },
   output: function(xy) { return xy && [xy[0][0], xy[1][0]]; }
 };
 
 var Y = {
   name: "y",
-  handles: ["n", "s"].map(type),
+  handles: ["n", "s"].map(type$2),
   input: function(y, e) { return y == null ? null : [[e[0][0], +y[0]], [e[1][0], +y[1]]]; },
   output: function(xy) { return xy && [xy[0][1], xy[1][1]]; }
 };
@@ -4882,7 +4882,7 @@ var signsY = {
   sw: +1
 };
 
-function type(t) {
+function type$2(t) {
   return {type: t};
 }
 
@@ -4932,7 +4932,7 @@ function brush(dim) {
     var overlay = group
         .property("__brush", initialize)
       .selectAll(".overlay")
-      .data([type("overlay")]);
+      .data([type$2("overlay")]);
 
     overlay.enter().append("rect")
         .attr("class", "overlay")
@@ -4949,7 +4949,7 @@ function brush(dim) {
         });
 
     group.selectAll(".selection")
-      .data([type("selection")])
+      .data([type$2("selection")])
       .enter().append("rect")
         .attr("class", "selection")
         .attr("cursor", cursors.selection)
@@ -6927,7 +6927,7 @@ function linearish(scale) {
 
   scale.ticks = function(count) {
     var d = domain();
-    return ticks(d[0], d[d.length - 1], count == null ? 10 : count);
+    return ticks$1(d[0], d[d.length - 1], count == null ? 10 : count);
   };
 
   scale.tickFormat = function(count, specifier) {
@@ -9427,1156 +9427,31 @@ function captureMouseDrag(event, namespace) {
   };
 }
 
-// Draw a histogram in an SVG element or a translated group.
-
-class HistogramRenderer {
-  constructor({ element, onBrush }) {
-    this.root = select$1(element).append("g").attr("class", "histogram");
-    this.axes = this.root.append("g").attr("class", "axes");
-    this.bars = this.root.append("g").attr("class", "gbars");
-    this.highlights = new Set();
-    this.brushing = false;
-
-    if (onBrush) {
-      this.brushArea = this.root.append("g").attr("class", "gbrush");
-      this.brush = brushX().on("start brush end", (event) => {
-        // D3 also dispatches events when restoring the range after layout.
-        const source = event.sourceEvent;
-        if (!source) {
-          return;
-        }
-        source.stopPropagation();
-        if (event.type === "start" && source.type === "mousedown") {
-          this.cancelDrag = captureMouseDrag(source, "brush");
-        }
-        this.brushing = event.type !== "end";
-        if (!this.brushing) {
-          this.cancelDrag = null;
-        }
-        const range = event.selection ? event.selection.map(this.brushScale.invert) : [];
-        onBrush({ range, brushing: this.brushing });
-      });
-    }
-  }
-
-  update({ items, property, fullExtent, range = [], width, height, layout = {} }) {
-    if (!this.root) {
-      return;
-    }
-    if (width <= 0 || height <= 0 || fullExtent?.[0] == null) {
-      this.root.attr("display", "none");
-      return;
-    }
-    this.root.attr("display", null);
-
-    // The first frame uses the original population. During a drag keep the
-    // domain fixed even as the host supplies progressively smaller subsets.
-    if (!this.brushing) {
-      let bounds = fullExtent;
-      if (this.property === property && layout.reBin && items.length) {
-        const extent$1 = extent(items, (item) => item[property]);
-        if (extent$1[0] < extent$1[1]) {
-          bounds = extent$1;
-        }
-      }
-      this.property = property;
-      const [min, max] = bounds;
-      // Constant values still need a visible interval, including at zero.
-      const span = max - min || Math.abs(min) || 1;
-      this.xDomain = [min - 0.05 * span, max + 0.05 * span];
-    }
-
-    const x = linear$1().domain(this.xDomain).range([0, width]);
-    // Tick labels and bin thresholds are independent. Keep the original rows
-    // in each bin for linked highlighting, even when values coincide.
-    const binItems = bin()
-      .value((item) => item[property])
-      .domain(x.domain())
-      .thresholds(x.ticks(20));
-    const bins = binItems(items);
-    const maxCount = max$1(bins, (bin) => bin.length) || 1;
-    const y = linear$1().domain([0, maxCount]).range([height, 0]);
-    drawAxes(this.axes, { x, y, xLabel: property, yLabel: "Count", layout, counts: true });
-
-    const gapPx = 1;
-    this.bars.selectAll(".bar")
-      .data(bins)
-      .join("rect")
-      .attr("class", "bar")
-      .attr("x", (bin) => x(bin.x0) + gapPx)
-      .attr("y", (bin) => y(bin.length))
-      .attr("width", (bin) => Math.max(0, x(bin.x1) - x(bin.x0) - gapPx))
-      .attr("height", (bin) => height - y(bin.length))
-      .style("fill", layout.colour ?? "#4682b4")
-      .attr("fill-opacity", layout.fillOpacity ?? 0.7);
-    if (this.highlights.size) {
-      this.drawHighlights();
-    }
-
-    if (this.brush && !this.brushing) {
-      this.brushScale = x;
-      this.brush.extent([[0, 0], [width, height]]);
-      const toPixel = x.copy().clamp(true);
-      const pixelRange = range?.length ? range.map(toPixel) : null;
-      this.brushArea.call(this.brush).call(this.brush.move, pixelRange);
-      // select() would overwrite D3's drag target with the parent box's datum.
-      this.brushArea.selectAll(".selection")
-        .attr("fill", "#4682b4").attr("fill-opacity", 0.14).attr("stroke", "#326389");
-      this.brushArea.selectAll(".handle").attr("fill", "#326389").attr("fill-opacity", 0.65);
-    }
-  }
-
-  highlightItems(ids) {
-    this.highlights = new Set(ids);
-    this.drawHighlights();
-  }
-
-  drawHighlights() {
-    this.bars?.selectAll(".bar")
-      .style("stroke", "red")
-      .style("stroke-width", (bin) => {
-        const selected = bin.some((item) => this.highlights.has(item.itemId));
-        return selected ? "4px" : "0px";
-      });
-  }
-
-  destroy() {
-    this.cancelDrag?.();
-    this.cancelDrag = null;
-    this.brush?.on("start brush end", null);
-    this.brushArea?.on(".brush", null);
-    this.root?.remove();
-    this.root = null;
-    this.brushArea = null;
-    this.axes = null;
-    this.bars = null;
-    this.highlights.clear();
-  }
-}
-
-// Lay out an SVG colour key in scale order, including in a headless document.
-
-const rowHeight = 16;
-const labelOffset = 14;
-
-// Allow for wide letters and symbols without requiring browser text measurement.
-function textWidth(text) {
-  let width = 0;
-  for (const letter of text) {
-    if (/[ .,:;!'ijl|]/.test(letter)) {
-      width += 4;
-    } else if (/[MWmw@%]|[^\x20-\x7e]/.test(letter)) {
-      width += 12;
-    } else if (/[A-Z]/.test(letter)) {
-      width += 9;
-    } else {
-      width += 7;
-    }
-  }
-  return width;
-}
-
-function wrapLabel(label, width) {
-  const lines = [""];
-  let used = 0;
-  for (const word of label.match(/\S+\s*|\s+/g) ?? []) {
-    if (used && used + textWidth(word) > width) {
-      lines.push("");
-      used = 0;
-    }
-    for (const letter of word) {
-      const size = textWidth(letter);
-      if (used + size > width) {
-        lines.push("");
-        used = 0;
-      }
-      lines[lines.length - 1] += letter;
-      used += size;
-    }
-  }
-  return lines;
-}
-
-function drawColourLegend(group, { colour, title, yLabel, layout, width, height }) {
-  group.selectAll("*").remove();
-  if (!colour || layout.legend === false || width <= 0 || height <= 0) {
-    return 0;
-  }
-  const labels = layout.legendFormat ? format(layout.legendFormat) : String;
-  const entries = colour.domain().map((value) => ({
-    label: labels(value),
-    colour: colour(value),
-  }));
-  if (!entries.length) {
-    return 0;
-  }
-  const maxHeight = height * 0.4;
-
-  group.style("font-family", "system-ui, sans-serif")
-    .style("font-size", "11px")
-    .style("fill", "currentColor");
-
-  const boxes = [];
-  function place(label, offset) {
-    if (width < offset + 12) {
-      return null;
-    }
-    const previous = boxes.at(-1);
-    const length = offset + textWidth(label);
-    const inline = previous && previous.right + 12 + length <= width;
-    const x = inline ? previous.right + 12 : 0;
-    const top = inline ? previous.top : previous?.bottom ?? 0;
-    const lines = length > width ? wrapLabel(label, width - offset) : [label];
-    const bottom = top + lines.length * rowHeight;
-    if (bottom > maxHeight) {
-      return null;
-    }
-    return { x, top, lines, right: x + length, bottom };
-  }
-
-  const legendTitle = layout.legendTitle ?? title;
-  const heading = legendTitle && place(legendTitle, 0);
-  if (heading) {
-    boxes.push({ ...heading, title: true });
-  }
-  let shown = 0;
-  for (const entry of entries) {
-    const box = place(entry.label, labelOffset);
-    if (!box) {
-      break;
-    }
-    boxes.push({ ...box, entry });
-    shown++;
-  }
-
-  // Reclaim just enough space for the count, including when the last row is full.
-  while (shown < entries.length) {
-    const count = "+" + (entries.length - shown);
-    const full = count + " more";
-    const box = (textWidth(full) <= width && place(full, 0)) || place(count, 0);
-    if (box || !boxes.length) {
-      const hidden = entries.slice(shown).map((entry) => entry.label).join(", ");
-      if (!box) {
-        group.append("title").text(hidden);
-        return 0;
-      }
-      boxes.push({ ...box, hidden });
-      break;
-    }
-    if (boxes.pop().entry) {
-      shown--;
-    }
-  }
-
-  for (const box of boxes) {
-    const row = group.append("g").attr("transform", `translate(${box.x},${box.top})`);
-    if (box.entry) {
-      row.attr("class", "legend-entry");
-      row.append("rect").attr("y", 3).attr("width", 10).attr("height", 10)
-        .attr("fill", box.entry.colour);
-    } else if (box.hidden) {
-      row.attr("class", "legend-overflow").append("title").text(box.hidden);
-    }
-    const text = row.append("text");
-    if (box.title) {
-      text.attr("class", "legend-title").attr("font-weight", 600);
-    }
-    box.lines.forEach((line, i) => {
-      text.append("tspan").attr("x", box.entry ? labelOffset : 0)
-        .attr("y", 12 + i * rowHeight).text(line);
-    });
-  }
-  // The browser can measure the final text. Server-side SVG documents may
-  // have no layout engine, so keep the conservative widths used for wrapping.
-  const margin = { ...svgMargin, ...layout.margin };
-  const bounds = group.node().getBBox?.();
-  const right = bounds?.width ? bounds.x + bounds.width : Math.max(...boxes.map((b) => b.right));
-  const x = Math.max(0, width - right);
-  const label = layout.yLabel ?? yLabel;
-  const labelEnd = label ? 3 - margin.left + textWidth(`↑ ${label}`) : 0;
-  const singleRow = boxes.at(-1).bottom === rowHeight;
-  const shared = singleRow && (!label || x >= labelEnd + 14);
-  const y = (shared ? 1 : 3) - margin.top;
-  group.attr("transform", `translate(${x},${y})`);
-  return shared ? 0 : Math.min(maxHeight, boxes.at(-1).bottom + 5);
-}
-
-// Draw profiles, grouped sample statistics and movable cuts in an SVG or group.
-
-let nextClipId$1 = 0;
-
-class LineSeriesRenderer {
-  constructor({ element, tooltip, onHighlight, onCut }) {
-    this.element = element;
-    this.tooltip = select$1(tooltip);
-    this.onHighlight = onHighlight;
-    this.onCut = onCut;
-    this.highlighted = new Set();
-    this.colour = ordinal();
-
-    do {
-      this.clipId = `dbslice-lines-clip-${++nextClipId$1}`;
-    } while (element.ownerDocument.getElementById(this.clipId));
-  }
-
-  update({ series = [], width, height, layout = {}, colourDomain, cuts = layout.cuts }) {
-    if (!this.element) {
-      return;
-    }
-    const profiles = series.filter((profile) => profile.data?.length);
-    if (width <= 0 || height <= 0 || !profiles.length) {
-      this.releaseDrawing();
-      return;
-    }
-
-    if (!this.root) {
-      this.createDrawing();
-    }
-    this.tooltip.style("opacity", 0);
-    this.layout = layout;
-    this.lineWidth = layout.lineWidth ?? 2.5;
-    this.width = width;
-
-    // The full category order keeps colours stable when only a subset is visible.
-    const domain = colourDomain ?? (Array.isArray(layout.cSet) ? layout.cSet : null);
-    const property = layout.cProperty ?? (typeof layout.cSet === "string" ? layout.cSet : "");
-    if (domain || this.colourProperty !== property) {
-      this.colour.domain(domain ?? []);
-    }
-    this.colourProperty = property;
-    this.colour.range(layout.colourMap ?? Tableau10);
-    const keyed = profiles.filter((profile) => profile.cKey !== undefined);
-    for (const profile of keyed) {
-      this.colour(profile.cKey);
-    }
-
-    let legendHeight = 0;
-    if (keyed.length) {
-      legendHeight = drawColourLegend(this.legend, {
-        colour: this.colour,
-        title: property,
-        yLabel: layout.yLabel ?? layout.yAxisLabel,
-        layout,
-        width,
-        height,
-      });
-    } else {
-      this.legend.selectAll("*").remove();
-    }
-    this.height = height - legendHeight;
-    this.area.attr("transform", `translate(0,${legendHeight})`);
-    this.area.selectAll(".clip-rect, .zoom-area").attr("width", width).attr("height", this.height);
-
-    this.setScales(profiles);
-    this.bindProfiles(profiles);
-    this.setCuts(cuts);
-    const { xAxis, yAxis } = this.drawView();
-
-    // Gridlines extend into the data. Give each axis a separate hit area in its margin.
-    const margin = layout.margin ?? {};
-    xAxis.selectAll(".axis-hit").data([null]).join("rect")
-      .attr("class", "axis-hit").attr("fill", "transparent")
-      .attr("width", width).attr("height", margin.bottom ?? svgMargin.bottom).lower();
-    const left = margin.left ?? svgMargin.left;
-    yAxis.selectAll(".axis-hit").data([null]).join("rect")
-      .attr("class", "axis-hit").attr("fill", "transparent")
-      .attr("x", -left).attr("width", left).attr("height", this.height).lower();
-
-    if (layout.panZoom === false) {
-      this.releaseZoom();
-    } else {
-      this.bindZoom(this.area, "both");
-      this.bindZoom(xAxis, "x");
-      this.bindZoom(yAxis, "y");
-    }
-  }
-
-  createDrawing() {
-    this.root = select$1(this.element).append("g").attr("class", "line-series");
-    this.legend = this.root.append("g").attr("class", "legend");
-    this.area = this.root.append("g");
-    this.area.append("defs").append("clipPath").attr("id", this.clipId)
-      .append("rect").attr("class", "clip-rect");
-    this.area.append("rect").attr("class", "zoom-area").attr("fill", "transparent");
-    this.axes = this.area.append("g");
-    this.marks = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
-    this.guides = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
-    this.zoom = {
-      both: zoom$1().scaleExtent([0.5, Infinity]),
-      x: zoom$1(),
-      y: zoom$1(),
-    };
-  }
-
-  setScales(profiles) {
-    const layout = this.layout;
-    if (layout.segmentedLine) {
-      // Mesh segments need both endpoints, including when their order is reversed.
-      let xMin = Infinity;
-      let xMax = -Infinity;
-      let yMin = Infinity;
-      let yMax = -Infinity;
-      for (const profile of profiles) {
-        for (const segment of profile.data) {
-          for (const [x, y] of segment) {
-            xMin = Math.min(xMin, x);
-            xMax = Math.max(xMax, x);
-            yMin = Math.min(yMin, y);
-            yMax = Math.max(yMax, y);
-          }
-        }
-      }
-      this.xDataRange = [xMin, xMax];
-      this.yDataRange = [yMin, yMax];
-    } else {
-      this.xDataRange = sampleRange(profiles, "x");
-      this.yDataRange = sampleRange(profiles, "y");
-    }
-
-    // Explicit ranges keep their current zoom through a resize. A changed
-    // range or scale type establishes a new view, even with the same samples.
-    const time$1 = layout.xscale === "time";
-    if (time$1 !== this.time || !sameRange(layout.xRange, this.xRange)) {
-      this.xRange = layout.xRange?.slice() ?? paddedRange(this.xDataRange);
-      this.xScale = time$1 ? time() : linear$1();
-      this.xScale.domain(this.xRange);
-      this.time = time$1;
-    }
-    if (!sameRange(layout.yRange, this.yRange)) {
-      this.yRange = layout.yRange?.slice() ?? paddedRange(this.yDataRange);
-      this.yScale = linear$1().domain(this.yRange);
-    }
-    this.xScale.range([0, this.width]);
-    this.yScale.range([this.height, 0]);
-  }
-
-  bindProfiles(profiles) {
-    const { xAxisMean, yAxisMean, enableTips } = this.layout;
-    const showMeans = xAxisMean || yAxisMean;
-    const bands = showMeans ? meanBands(profiles, xAxisMean ? "x" : "y") : [];
-
-    // Keep numeric and string IDs distinct after D3 converts join keys to strings.
-    const groups = this.marks.selectAll(".plot-series")
-      .data(showMeans ? [] : profiles, (profile, i) => {
-        if (profile.itemId == null) {
-          return `index:${i}`;
-        }
-        return `${typeof profile.itemId}:${profile.itemId}`;
-      })
-      .join(
-        (enter) => {
-          const group = enter.append("g").attr("class", "plot-series");
-          group.append("path").attr("class", "line").attr("fill", "none");
-          return group;
-        },
-        (update) => update,
-        (exit) => {
-          exit.select(".line").on(".profile", null);
-          exit.remove();
-        }
-      )
-      .attr("series-name", (profile) => profile.label ?? profile.itemId);
-    this.lines = groups.select(".line");
-    this.areas = this.marks.selectAll(".area").data(bands).join("path").attr("class", "area");
-    this.means = this.marks.selectAll(".mean-line").data(bands)
-      .join("path").attr("class", "mean-line").attr("fill", "none").raise();
-
-    this.drawHighlight();
-    this.highlightMean();
-    const tips = enableTips !== false;
-    this.lines.on(".profile", null);
-    this.means.on(".profile", null);
-    if (tips) {
-      this.lines
-        .on("mouseover.profile", (event, profile) => {
-          this.lines.style("stroke", "#d3d3d3");
-          select$1(event.currentTarget)
-            .style("stroke", this.lineColour(profile.cKey))
-            .style("stroke-width", "4px")
-            .each(raiseSeries);
-          this.showTip(event, profile.label ?? profile.itemId);
-          if (profile.itemId != null) {
-            this.onHighlight?.([profile.itemId]);
-          }
-        })
-        .on("mouseout.profile", (event, profile) => {
-          this.tooltip.style("opacity", 0);
-          if (!this.layout.timeSync) {
-            this.drawHighlight();
-          }
-          if (profile.itemId != null) {
-            this.onHighlight?.([]);
-          }
-        });
-      this.means
-        .on("mouseover.profile", (event, band) => {
-          this.highlightMean(band);
-          this.showTip(event, band.c);
-        })
-        .on("mouseout.profile", () => {
-          this.tooltip.style("opacity", 0);
-          this.highlightMean();
-        });
-    }
-    if (this.tooltip.empty()) {
-      this.marks.selectAll(".line, .mean-line").selectAll("title")
-        .data((row) => tips ? [row] : [])
-        .join("title").text((row) => row.label ?? row.itemId ?? row.c);
-    }
-  }
-
-  drawView() {
-    const x = this.xScale;
-    const y = this.yScale;
-    const { layout } = this;
-    const axes = drawAxes(this.axes, {
-      x,
-      y,
-      xLabel: layout.xAxisLabel,
-      yLabel: layout.yAxisLabel,
-      layout,
-    });
-
-    if (layout.segmentedLine) {
-      // Each segment is an independent SVG subpath, so gaps stay open.
-      const segment = line().x((point) => x(point[0])).y((point) => y(point[1]));
-      this.lines.attr("d", (profile) => profile.data.map((pair) => segment(pair)).join(""));
-    } else {
-      const line$1 = line().x((point) => x(point.x)).y((point) => y(point.y));
-      this.lines.attr("d", (profile) => line$1(profile.data));
-      this.means.attr("d", (band) => line$1(band.data));
-      if (!this.areas.empty()) {
-        const area$1 = area();
-        if (layout.xAxisMean) {
-          area$1.y((p) => y(p.y)).x0((p) => x(p.x0)).x1((p) => x(p.x1));
-        } else {
-          area$1.x((p) => x(p.x)).y0((p) => y(p.y0)).y1((p) => y(p.y1));
-        }
-        this.areas.attr("d", (band) => area$1(band.data));
-      }
-    }
-    this.drawCuts();
-    return axes;
-  }
-
-  bindZoom(target, axis) {
-    const zoom = this.zoom[axis];
-    let start = transform(target.node());
-    let xStart = this.xScale.copy();
-    let yStart = this.yScale.copy();
-    zoom.extent([[0, 0], [this.width, this.height]])
-      .on("start", ({ sourceEvent, transform }) => {
-        if (sourceEvent?.type === "mousedown") {
-          this.cancelZoom = captureMouseDrag(sourceEvent, "zoom");
-        }
-        start = transform;
-        xStart = this.xScale.copy();
-        yStart = this.yScale.copy();
-      })
-      .on("zoom", ({ transform }) => {
-        // Each target has a separate transform. Apply its change since the
-        // gesture began to the current view, preserving zoom on the other axis.
-        const k = transform.k / start.k;
-        const dx = transform.x - k * start.x;
-        const dy = transform.y - k * start.y;
-        const change = identity$2.translate(dx, dy).scale(k);
-        if (axis !== "y") {
-          this.xScale.domain(change.rescaleX(xStart).domain());
-        }
-        if (axis !== "x") {
-          this.yScale.domain(change.rescaleY(yStart).domain());
-        }
-        this.drawView();
-      })
-      .on("end", ({ sourceEvent }) => {
-        if (sourceEvent?.type === "mouseup") {
-          this.cancelZoom = null;
-        }
-      });
-    target.call(zoom);
-  }
-
-  /** A changed binding ends the old gesture before the new guides are drawn. */
-  setCuts(cuts = []) {
-    if (!this.root) {
-      return;
-    }
-    const active = this.activeCut?.cut;
-    if (active && !cuts.some((cut) => cut.dimensionName === active.dimensionName && cut.type === active.type)) {
-      this.cancelCutDrag();
-    }
-    const displayed = cuts.map((cut) => {
-      const bounds = cut.type === "x" ? this.xDataRange : this.yDataRange;
-      return { ...cut, value: cut.value ?? mean$1(bounds) };
-    });
-    this.cutLines = this.guides.selectAll(".cut-line")
-      .data(displayed, (cut) => cut.dimensionName)
-      .join("path", (update) => update, (exit) => exit.on(".drag", null).remove())
-      .attr("class", "cut-line")
-      .attr("fill", "none")
-      .attr("stroke-width", 3)
-      .style("opacity", 0.9);
-
-    if (this.onCut && displayed.length) {
-      const drag = drag$1()
-        .on("start", ({ sourceEvent }, cut) => {
-          this.cancelCutDrag();
-          const cancel = sourceEvent.type === "mousedown" ? captureMouseDrag(sourceEvent, "drag") : null;
-          this.activeCut = { cut, original: cut.value, cancel };
-          cut.brushing = true;
-          this.drawCuts();
-        })
-        .on("drag", (event, cut) => {
-          if (this.activeCut?.cut !== cut) {
-            return;
-          }
-          const horizontal = cut.type === "x";
-          const scale = horizontal ? this.xScale : this.yScale;
-          const bounds = horizontal ? this.xRange : this.yRange;
-          // Convert the three-pixel inset to data units at the current zoom.
-          const [min, max] = extent(bounds, Number);
-          const distance = Math.abs(scale.invert(3) - scale.invert(0));
-          const inset = Math.min(distance, (max - min) / 2);
-          const value = +scale.invert(horizontal ? event.x : event.y);
-          cut.value = Math.max(min + inset, Math.min(max - inset, value));
-          this.publishCut(cut);
-        })
-        .on("end", (event, cut) => {
-          if (this.activeCut?.cut !== cut) {
-            return;
-          }
-          this.activeCut = null;
-          cut.brushing = false;
-          this.publishCut(cut);
-        });
-      this.cutLines.call(drag);
-    }
-    this.drawCuts();
-  }
-
-  // Restore the last committed position so linked views can leave preview mode.
-  cancelCutDrag() {
-    if (!this.activeCut) {
-      return;
-    }
-    const { cut, original, cancel } = this.activeCut;
-    this.activeCut = null;
-    cancel?.();
-    this.publishCut({ dimensionName: cut.dimensionName, value: original, brushing: false });
-  }
-
-  publishCut({ dimensionName, value, brushing }) {
-    this.setCut({ dimensionName, value, brushing });
-    this.onCut({ dimensionName, value, brushing });
-  }
-
-  setCut({ dimensionName, value, brushing }) {
-    if (!this.root) {
-      return;
-    }
-    const cut = this.cutLines.data().find((entry) => entry.dimensionName === dimensionName);
-    if (cut) {
-      cut.value = value;
-      cut.brushing = brushing;
-      this.drawCuts();
-    }
-  }
-
-  drawCuts() {
-    this.cutLines.attr("d", (cut) => {
-      if (cut.type === "x") {
-        const x = this.xScale(cut.value);
-        return `M ${x} 0 L ${x} ${this.height}`;
-      }
-      const y = this.yScale(cut.value);
-      return `M 0 ${y} L ${this.width} ${y}`;
-    }).style("stroke", (cut) => {
-      return cut.brushing ? "#42d4f5" : this.layout.cutLineColor ?? "#d0d5db";
-    });
-  }
-
-  showTip(event, label) {
-    if (!this.tooltip.empty()) {
-      const [left, top] = pointer$1(event, this.tooltip.node().offsetParent);
-      this.tooltip.text(label ?? "")
-        .style("opacity", 1)
-        .style("left", `${left}px`)
-        .style("top", `${top}px`);
-    }
-  }
-
-  lineColour(key) {
-    return key === undefined ? this.layout.colour ?? "#4682b4" : this.colour(key);
-  }
-
-  highlightItems(ids) {
-    this.highlighted = new Set(ids);
-    this.drawHighlight();
-  }
-
-  drawHighlight() {
-    if (!this.lines) {
-      return;
-    }
-    const active = this.highlighted.size > 0;
-    const colour = (profile) => this.lineColour(profile.cKey);
-    this.lines
-      .style("stroke-width", `${this.lineWidth}px`)
-      .style("stroke", active ? "#d3d3d3" : colour);
-    if (active) {
-      this.lines.filter((profile) => this.highlighted.has(profile.itemId))
-        .style("stroke", colour)
-        .style("stroke-width", "4px")
-        .each(raiseSeries);
-    }
-  }
-
-  highlightMean(selected) {
-    const colour = (band) => {
-      return selected && selected !== band ? "#d3d3d3" : this.lineColour(band.c);
-    };
-    this.areas.style("fill", colour).style("opacity", (band) => band === selected ? 0.7 : 0.5);
-    this.means.style("stroke", colour)
-      .style("stroke-width", (band) => band === selected ? "4px" : `${this.lineWidth}px`);
-    this.areas.filter((band) => band === selected).raise();
-    this.means.raise();
-  }
-
-  releaseZoom() {
-    this.cancelZoom?.();
-    this.cancelZoom = null;
-    for (const zoom of Object.values(this.zoom)) {
-      zoom.on("start zoom end", null);
-    }
-    this.area.interrupt().on(".zoom", null);
-    this.axes.selectAll(".axis-x, .axis-y").interrupt().on(".zoom", null);
-  }
-
-  releaseDrawing() {
-    if (!this.root) {
-      return;
-    }
-    this.releaseZoom();
-    this.cancelCutDrag();
-    this.cutLines?.on(".drag", null);
-    this.marks.selectAll(".line, .mean-line").on(".profile", null);
-    this.tooltip.style("opacity", 0);
-    this.root.remove();
-    this.root = null;
-    this.legend = null;
-    this.area = null;
-    this.axes = null;
-    this.marks = null;
-    this.guides = null;
-    this.lines = null;
-    this.areas = null;
-    this.means = null;
-    this.cutLines = null;
-  }
-
-  destroy() {
-    this.releaseDrawing();
-    this.element = null;
-    this.tooltip = null;
-    this.onHighlight = null;
-    this.onCut = null;
-    this.highlighted.clear();
-  }
-}
-
-function sampleRange(series, axis) {
-  const lower = min$1(series, (profile) => min$1(profile.data, (point) => point[axis]));
-  const upper = max$1(series, (profile) => max$1(profile.data, (point) => point[axis]));
-  return [lower, upper];
-}
-
-function paddedRange([min, max]) {
-  // Numeric arithmetic also handles Date samples in milliseconds.
-  const padding = 0.05 * (max - min);
-  return [+min - padding, +max + padding];
-}
-
-function sameRange(requested, previous) {
-  return requested && previous && +requested[0] === +previous[0] && +requested[1] === +previous[1];
-}
-
-function raiseSeries() {
-  this.parentNode.parentNode.appendChild(this.parentNode);
-}
-
-/**
- * Profiles in a group share sample indices. Each profile has equal weight and
- * the first supplies the coordinate along the other axis.
- */
-function meanBands(series, axis) {
-  const bands = [];
-  for (const [c, profiles] of group(series, (profile) => profile.cKey)) {
-    const data = profiles[0].data.map((reference, i) => {
-      const values = profiles.map((profile) => profile.data[i][axis]);
-      const mean = mean$1(values);
-      // A singleton has no sample deviation. Show a zero-width band.
-      const deviation$1 = deviation(values) ?? 0;
-      if (axis === "x") {
-        return { y: reference.y, x: mean, x0: mean - deviation$1, x1: mean + deviation$1 };
-      }
-      return { x: reference.x, y: mean, y0: mean - deviation$1, y1: mean + deviation$1 };
-    });
-    bands.push({ c, data });
-  }
-  return bands;
-}
-
-// Draw a scatter plot and optional joining lines within a supplied SVG or group.
-
-let nextClipId = 0;
-
-class ScatterRenderer {
-  constructor({ element, onHighlight, tooltip }) {
-    this.element = element;
-    this.onHighlight = onHighlight;
-    this.tooltip = select$1(tooltip);
-    this.highlighted = new Set();
-    this.colour = ordinal();
-    this.transform = identity$2;
-
-    // A board and an independent figure can appear in the same document.
-    do {
-      this.clipId = `dbslice-scatter-clip-${++nextClipId}`;
-    } while (element.ownerDocument.getElementById(this.clipId));
-  }
-
-  update({
-    items = [],
-    xProperty,
-    yProperty,
-    cProperty,
-    fullExtents = {},
-    colourDomain,
-    width,
-    height,
-    layout = {},
-  }) {
-    if (!this.element) {
-      return;
-    }
-
-    const axesChanged = this.xProperty !== xProperty || this.yProperty !== yProperty;
-    const limitsChanged = layout.xRange?.[0] !== this.xRange?.[0]
-      || layout.xRange?.[1] !== this.xRange?.[1]
-      || layout.yRange?.[0] !== this.yRange?.[0]
-      || layout.yRange?.[1] !== this.yRange?.[1];
-    if (axesChanged || limitsChanged) {
-      this.releaseDrawing();
-      this.transform = identity$2;
-      this.xProperty = xProperty;
-      this.yProperty = yProperty;
-      this.xRange = layout.xRange?.slice();
-      this.yRange = layout.yRange?.slice();
-    }
-
-    const extentX = layout.noAxesAutoScale && fullExtents[xProperty];
-    const extentY = layout.noAxesAutoScale && fullExtents[yProperty];
-    const missingBounds = !items.length && (!(layout.xRange || extentX) || !(layout.yRange || extentY));
-    if (!xProperty || !yProperty || missingBounds || width <= 0 || height <= 0) {
-      this.releaseDrawing();
-      return;
-    }
-
-    if (!this.area) {
-      this.createDrawing();
-    }
-    this.tooltip.style("opacity", 0);
-    this.layout = layout;
-    if (this.cProperty !== cProperty || colourDomain?.length) {
-      this.colour.domain(colourDomain ?? []);
-    }
-    this.cProperty = cProperty;
-    this.colour.range(layout.colourMap ?? Tableau10);
-
-    // Resolve colours before drawing either the legend or highlighted points.
-    // With no supplied domain the scale remembers categories across selections.
-    if (cProperty) {
-      for (const item of items) {
-        this.colour(item[cProperty]);
-      }
-    }
-    const legendHeight = drawColourLegend(this.legend, {
-      colour: cProperty ? this.colour : null,
-      title: cProperty,
-      yLabel: yProperty,
-      layout,
-      width,
-      height,
-    });
-    this.area.attr("transform", `translate(0,${legendHeight})`);
-    height -= legendHeight;
-
-    // Autoscale an untouched view. After a zoom or pan keep the same data window,
-    // even if the visible rows change or a resize changes the translation in CSS pixels.
-    const { k, x, y } = this.transform;
-    if (k === 1 && x === 0 && y === 0) {
-      this.baseX = linear$1().domain(layout.xRange ?? paddedRange(xProperty, extentX));
-      this.baseY = linear$1().domain(layout.yRange ?? paddedRange(yProperty, extentY));
-    } else if (width !== this.width || height !== this.height) {
-      const dx = x * width / this.width;
-      const dy = y * height / this.height;
-      this.transform = identity$2.translate(dx, dy).scale(k);
-    }
-    this.width = width;
-    this.height = height;
-    this.baseX.range([0, width]);
-    this.baseY.range([height, 0]);
-    this.zoom.extent([[0, 0], [width, height]]);
-    this.area.selectAll(".clip-rect, .zoom-area").attr("width", width).attr("height", height);
-
-    let lines = [];
-    if (layout.groupBy?.length) {
-      const keys = layout.groupBy.map((property) => (row) => row[property]);
-      const orderBy = layout.orderBy ?? xProperty;
-      lines = flatGroup(items, ...keys)
-        .map((group) => group.at(-1))
-        .filter((rows) => rows.length > 1)
-        .map((rows) => sort(rows, (row) => row[orderBy]));
-    }
-    this.lines = this.marks.selectAll(".joining-line")
-      .data(lines)
-      .join("path")
-      .attr("class", "joining-line")
-      .style("stroke", "#848484")
-      .style("fill", "none")
-      .style("stroke-width", "2.5px")
-      .lower();
-
-    // D3 stringifies join keys. Include the type so 7 and "7" can share a location.
-    this.points = this.marks.selectAll(".point")
-      .data(items, (row) => `${typeof row.itemId}:${row.itemId}`)
-      .join("circle")
-      .attr("class", "point")
-      .attr("item-id", (row) => row.itemId)
-      .attr("r", 5)
-      .attr("fill-opacity", layout.fillOpacity ?? 0.5)
-      .on("mouseover.scatter", (event, row) => this.showPoint(event, row))
-      .on("mouseout.scatter", () => {
-        this.tooltip.style("opacity", 0);
-        this.points.attr("r", 5);
-        this.drawHighlight();
-        this.onHighlight?.([]);
-      });
-
-    if (this.tooltip.empty()) {
-      this.points.selectAll("title")
-        .data((row) => layout.enableTips === false ? [] : [row])
-        .join("title")
-        .text((row) => this.pointLabel(row));
-    }
-
-    this.drawHighlight();
-    this.area.call(this.zoom.transform, this.transform);
-
-    function paddedRange(property, original) {
-      const [min, max] = original || extent(items, (row) => row[property]);
-      const span = max - min;
-      return [min - 0.1 * span, max + 0.1 * span];
-    }
-  }
-
-  createDrawing() {
-    this.root = select$1(this.element).append("g").attr("class", "scatter");
-    this.legend = this.root.append("g").attr("class", "legend");
-    this.area = this.root.append("g").attr("class", "scatter-area");
-    this.axes = this.area.append("g").attr("class", "axes");
-    this.area.append("defs").append("clipPath").attr("id", this.clipId)
-      .append("rect").attr("class", "clip-rect");
-    this.area.append("rect").attr("class", "zoom-area").attr("fill", "transparent");
-    this.marks = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
-
-    this.zoom = zoom$1()
-      .scaleExtent([0.01, Infinity])
-      .on("start", ({ sourceEvent }) => {
-        if (sourceEvent?.type === "mousedown") {
-          this.cancelDrag = captureMouseDrag(sourceEvent, "zoom");
-        }
-      })
-      .on("end", () => {
-        this.cancelDrag = null;
-      })
-      .on("zoom", ({ transform }) => this.drawView(transform));
-    this.area.call(this.zoom);
-  }
-
-  drawView(transform) {
-    this.transform = transform;
-    const x = transform.rescaleX(this.baseX);
-    const y = transform.rescaleY(this.baseY);
-    drawAxes(this.axes, {
-      x,
-      y,
-      xLabel: this.xProperty,
-      yLabel: this.yProperty,
-      layout: this.layout,
-    });
-
-    const xValue = (row) => x(row[this.xProperty]);
-    const yValue = (row) => y(row[this.yProperty]);
-    this.points.attr("cx", xValue).attr("cy", yValue);
-    this.lines.attr("d", line().x(xValue).y(yValue));
-  }
-
-  pointLabel(row) {
-    const { toolTipXFormat, toolTipYFormat, toolTipProperties } = this.layout;
-    const x = row[this.xProperty];
-    const y = row[this.yProperty];
-    const xText = toolTipXFormat ? format(toolTipXFormat)(x) : x;
-    const yText = toolTipYFormat ? format(toolTipYFormat)(y) : y;
-    const label = toolTipProperties
-      ? toolTipProperties.map((property) => row[property]).join("; ")
-      : row.label;
-    return `${label || row.itemId}: ${this.xProperty}=${xText}, ${this.yProperty}=${yText}`;
-  }
-
-  showPoint(event, row) {
-    this.points.style("opacity", 0.2);
-    select$1(event.currentTarget).style("opacity", 1).attr("r", 7);
-    if (!this.tooltip.empty() && this.layout.enableTips !== false) {
-      const [left, top] = pointer$1(event, this.tooltip.node().offsetParent);
-      this.tooltip.text(this.pointLabel(row))
-        .style("opacity", 1)
-        .style("left", `${left}px`)
-        .style("top", `${top - 30}px`);
-    }
-    this.onHighlight?.([row.itemId]);
-  }
-
-  highlightItems(ids) {
-    this.highlighted = new Set(ids);
-    this.drawHighlight();
-  }
-
-  drawHighlight() {
-    if (!this.points) {
-      return;
-    }
-    const opacity = this.layout.opacity ?? 1;
-    const colour = this.cProperty
-      ? (row) => this.colour(row[this.cProperty])
-      : this.layout.colour ?? this.layout.colourMap?.[0] ?? "#4682b4";
-    const active = this.highlighted.size > 0;
-    this.points
-      .style("opacity", active ? 0.2 : opacity)
-      .style("stroke", active ? "#d3d3d3" : colour)
-      .style("stroke-width", active ? "0px" : "1.5px")
-      .style("fill", active ? "#d3d3d3" : colour);
-    if (active) {
-      this.points.filter((row) => this.highlighted.has(row.itemId))
-        .style("fill", colour)
-        .style("opacity", opacity)
-        .style("stroke", "red")
-        .style("stroke-width", "2px")
-        .raise();
-    }
-  }
-
-  releaseDrawing() {
-    if (!this.area) {
-      return;
-    }
-
-    this.cancelDrag?.();
-    this.cancelDrag = null;
-    this.zoom.on("start zoom end", null);
-    this.points?.on(".scatter", null);
-    this.area.interrupt().on(".zoom", null);
-    this.root.remove();
-    this.tooltip.style("opacity", 0);
-    this.area = null;
-    this.points = null;
-    this.lines = null;
-    this.marks = null;
-    this.root = null;
-    this.axes = null;
-    this.legend = null;
-  }
-
-  destroy() {
-    this.releaseDrawing();
-    this.element = null;
-    this.tooltip = null;
-    this.onHighlight = null;
-    this.highlighted.clear();
-  }
-}
-
-// Export the complete SVG viewport, including axes and margins, as a PNG Blob.
+// Share JSON Schema fragments for fields with the same meaning across plots.
 //
-// svgToPng uses the SVG's own attributes and inline styles. The host decides
-// whether to preview, save or download the resulting image.
+// Each plot chooses its own inputs and adds its own display options.
 
-async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = {}) {
-  if (!Number.isFinite(scale) || scale <= 0) {
-    throw new RangeError("PNG scale must be a positive finite number.");
-  }
+const nonblank = { type: "string", pattern: "\\S" };
+const itemId = {
+  description: "Supply a nonblank string or a safe integer.",
+  oneOf: [
+    nonblank,
+    { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
+  ],
+};
 
-  const viewBox = svg.viewBox.baseVal;
-  const hasViewBox = viewBox.width > 0 && viewBox.height > 0;
-  // A board plot draws its axes in the overflow of the inner SVG viewport.
-  // A standalone page normally includes the margins in the viewport already.
-  const { top = 0, right = 0, bottom = 0, left = 0 } = margin;
-  const contentWidth = hasViewBox ? viewBox.width : svg.clientWidth || svg.width.baseVal.value;
-  const contentHeight = hasViewBox ? viewBox.height : svg.clientHeight || svg.height.baseVal.value;
-  const width = contentWidth + left + right;
-  const height = contentHeight + top + bottom;
-  if (!(width > 0 && height > 0)) {
-    throw new RangeError("SVG export requires a positive width and height.");
-  }
+const spacing = { type: "number", minimum: 0 };
+const margin = {
+  type: "object",
+  additionalProperties: false,
+  properties: { top: spacing, right: spacing, bottom: spacing, left: spacing },
+};
 
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) {
-    throw new Error("Could not create a canvas for PNG export.");
-  }
-
-  // Freeze responsive dimensions on the copy. Preserve a non-zero viewBox origin.
-  const copy = svg.cloneNode(true);
-  // Axes and legend text use currentColor, which the page can supply.
-  copy.style.color = getComputedStyle(svg).color;
-  const x = (hasViewBox ? viewBox.x : 0) - left;
-  const y = (hasViewBox ? viewBox.y : 0) - top;
-  copy.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
-  // Only the board needs CSS positioning. Leaving it on the image would
-  // apply the host's offset again and crop the right and bottom axes.
-  for (const property of ["width", "height", "position", "left", "top", "right", "bottom"]) {
-    copy.style.removeProperty(property);
-  }
-  copy.setAttribute("width", canvas.width);
-  copy.setAttribute("height", canvas.height);
-
-  const xml = new XMLSerializer().serializeToString(copy);
-  const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    if (background) {
-      context.fillStyle = background;
-      context.fillRect(0, 0, canvas.width, canvas.height);
-    }
-    context.drawImage(image, 0, 0);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) {
-        resolve(blob);
-      } else {
-        reject(new Error("Could not encode the canvas as a PNG."));
-      }
-    }, "image/png");
-  });
-}
+const commonLayout = {
+  title: { type: "string" },
+  icons: { type: "array", items: { enum: ["remove", "filter", "add"] } },
+  highlightItems: { type: "boolean" },
+};
 
 var xhtml = "http://www.w3.org/1999/xhtml";
 
@@ -15105,7 +13980,7 @@ function disposeBox(box) {
   box.boxInsertOrder = [];
   box.sharedState.boxes = [];
   box.component?.remove?.();
-  globalThis.document?.getElementById(box.id)?.remove();
+  box.ownerDocument?.getElementById(box.id)?.remove();
 }
 
 function removeChild(parent, id) {
@@ -15265,13 +14140,17 @@ class Box$1 {
     return `${this.boxId}-component`;
   }
 
+  get ownerDocument() {
+    return this.sharedStateByAncestorId?.[this.boardId]?.ownerDocument ?? globalThis.document;
+  }
+
   get getAllBoxes() {
     return collectBoxes(this);
   }
 
   setSize() {
     // Both axes use a square grid based on the owning box's width in CSS pixels.
-    const parent = select(`#${this.parentBoxId}`).node();
+    const parent = this.ownerDocument.getElementById(this.parentBoxId);
     const gridXMax = this.sharedStateByAncestorId[this.parentBoxId].gridXMax;
     this.dx = parent.clientWidth / gridXMax;
 
@@ -15298,7 +14177,7 @@ class Box$1 {
 
   setQuantise() {
     // During a drag, measure the DOM container. It can be inside the owning box.
-    const container = select(`#${this.parentId}`).node();
+    const container = this.ownerDocument.getElementById(this.parentId);
     const gridXMax = this.sharedStateByAncestorId[this.parentBoxId].gridXMax;
     this.dx = container.clientWidth / gridXMax;
 
@@ -15332,16 +14211,16 @@ class Box$1 {
   }
 
   renderDivPosition() {
-    const div = select(`#${this.id}`);
+    const div = select(this.ownerDocument.getElementById(this.id));
     positionBox(div, this);
   }
 
   raiseDiv() {
-    select(`#${this.id}`).raise();
+    select(this.ownerDocument.getElementById(this.id)).raise();
   }
 
   makeComponentDiv() {
-    const div = select(`#${this.id}`);
+    const div = select(this.ownerDocument.getElementById(this.id));
     const component = div.append("div")
       .attr("id", `${this.componentId}`)
       .attr("class", "board-box-component");
@@ -15354,7 +14233,7 @@ class Box$1 {
   }
 
   updateComponentDiv() {
-    const div = select(`#${this.id}`);
+    const div = select(this.ownerDocument.getElementById(this.id));
     const component = div.select(".board-box-component");
     positionComponent(component, this);
   }
@@ -15636,7 +14515,7 @@ class Box$1 {
       end: this.dragEnd.bind(this),
     };
 
-    const parent = select(`#${this.parentId}`);
+    const parent = select(this.ownerDocument.getElementById(this.parentId));
     this.setSize();
     const div = parent.append("div")
       .datum({ id: this.id })
@@ -15770,7 +14649,7 @@ function bindDragHandles(div, box, handlers) {
 
   // Left and top drags move the box origin. Measure them in the parent's
   // coordinates. The other handles measure sizes relative to the box itself.
-  const parent = () => select(`#${box.id}`).node().parentNode;
+  const parent = () => box.ownerDocument.getElementById(box.id).parentNode;
   const vertical = { width: "15px", height: "calc(100% - 20px)" };
   const horizontal = { width: "calc(100% - 20px)", height: "15px" };
   const corner = { width: "15px", height: "15px" };
@@ -15883,16 +14762,19 @@ class Board$1 {
     return id;
   }
 
+  get ownerDocument() {
+    return this.sharedState.ownerDocument ?? globalThis.document;
+  }
+
   setSize() {
-    const board = select(`#${this.id}`);
-    const parent = board.node().parentNode;
+    const parent = this.ownerDocument.getElementById(this.id).parentNode;
     if (this.widthPerCent !== undefined) {
       this.width = (this.widthPerCent / 100) * parent.clientWidth;
     }
     if (this.heightPerCent !== undefined) {
       let parentHeight = parent.clientHeight;
       if (parentHeight === 0) {
-        parentHeight = document.documentElement.clientHeight;
+        parentHeight = this.ownerDocument.documentElement.clientHeight;
       }
       this.height = (this.heightPerCent / 100) * parentHeight;
     }
@@ -15908,13 +14790,13 @@ class Board$1 {
     removeChild(this, id);
   }
 
-  make() {
-    const boundZoomed = this.zoomed.bind(this);
-
-    // Reuse the target element. setSize() looks it up by its new board ID.
-    select(`#${this.targetId}`).attr("id", this.id);
+  make(element = this.ownerDocument.getElementById(this.targetId)) {
+    // A host may supply an element in another window. Descendants mounted
+    // before or after this call share the board's document through its state.
+    this.sharedState.ownerDocument = element.ownerDocument;
+    const board = select(element).attr("id", this.id);
     this.setSize();
-    select(`#${this.id}`)
+    board
       .attr("class", `board ${this.className}`)
       .style("width", `${this.width}px`)
       .style("height", `${this.height}px`)
@@ -15922,13 +14804,13 @@ class Board$1 {
       .style("overflow", "hidden");
 
     if (!this.fixed) {
-      select(`#${this.id}`).call(zoom().on("zoom", boundZoomed));
+      board.call(zoom().on("zoom", this.zoomed.bind(this)));
     }
     this.update();
   }
 
   update() {
-    const board = select(`#${this.id}`);
+    const board = select(this.ownerDocument.getElementById(this.id));
     const boxes = board.selectAll(".board-box")
       .data(this.getAllBoxes, (box) => box.id);
 
@@ -15976,10 +14858,10 @@ class Board$1 {
   downloadJson() {
     const contents = JSON.stringify(this.toJson(), null, 2);
     const blob = new Blob([contents], { type: "application/json" });
-    const link = document.createElement("a");
+    const link = this.ownerDocument.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = "board.json";
-    document.body.appendChild(link);
+    this.ownerDocument.body.appendChild(link);
     link.click();
     link.remove();
 
@@ -16031,25 +14913,32 @@ class Context$1 {
 //
 // Component exposes client dimensions and viewport-relative positions in CSS pixels.
 
-
-class Component {
+class Component$2 {
   // Keep the options argument for subclasses. The base reads all geometry from the DOM.
   constructor(_options) {}
 
+  get ownerDocument() {
+    return this.sharedStateByAncestorId?.[this.boardId]?.ownerDocument ?? globalThis.document;
+  }
+
+  get element() {
+    return this.ownerDocument?.getElementById(this.id);
+  }
+
   get width() {
-    return select(`#${this.id}`).node().clientWidth;
+    return this.element.clientWidth;
   }
 
   get height() {
-    return select(`#${this.id}`).node().clientHeight;
+    return this.element.clientHeight;
   }
 
   get left() {
-    return select(`#${this.id}`).node().getBoundingClientRect().left;
+    return this.element.getBoundingClientRect().left;
   }
 
   get top() {
-    return select(`#${this.id}`).node().getBoundingClientRect().top;
+    return this.element.getBoundingClientRect().top;
   }
 }
 
@@ -19255,7 +18144,7 @@ function loadPlotInputs(value) {
 
 // Coordinate the plot lifecycle, data requests and subscriptions within a box.
 
-class Plot extends Component {
+class Plot extends Component$2 {
   constructor(options = {}) {
     super(options);
 
@@ -19390,7 +18279,8 @@ class Plot extends Component {
       return;
     }
 
-    this._pendingFrame = requestAnimationFrame(async () => {
+    const win = this.ownerDocument?.defaultView ?? globalThis;
+    this._pendingFrame = win.requestAnimationFrame(async () => {
       this._pendingFrame = null;
       await this.update();
     });
@@ -19497,7 +18387,7 @@ class Plot extends Component {
       this.fetchDataNow = true;
     }
 
-    const element = globalThis.document?.getElementById(this.id);
+    const element = this.element;
     if (!element) {
       return;
     }
@@ -19826,7 +18716,7 @@ class Plot extends Component {
   // Plot area
 
   addPlotAreaDiv() {
-    const container = select$1(`#${this.id}`);
+    const container = select$1(this.element);
     container.style("pointer-events", "all");
     container
       .append("div")
@@ -19838,7 +18728,7 @@ class Plot extends Component {
   }
 
   addPlotAreaSvg() {
-    const container = select$1(`#${this.id}`);
+    const container = select$1(this.element);
     container.style("pointer-events", "all");
     container
       .append("svg")
@@ -19851,7 +18741,7 @@ class Plot extends Component {
   }
 
   updatePlotAreaSize() {
-    const container = select$1(`#${this.id}`);
+    const container = select$1(this.element);
     const plotArea = container.select(".plot-area");
     if (plotArea.empty()) {
       return;
@@ -19860,13 +18750,13 @@ class Plot extends Component {
   }
 
   get plotAreaSel() {
-    return select$1(`#${this.plotAreaId}`);
+    return select$1(this.ownerDocument.getElementById(this.plotAreaId));
   }
 
   // Header and plot actions
 
   addTitle() {
-    const container = select$1(`#${this.id}`);
+    const container = select$1(this.element);
     if (!this.layout.title) {
       container.select(".plot-title").remove();
       this.headerOffset = 0;
@@ -19891,8 +18781,8 @@ class Plot extends Component {
   }
 
   addIcons() {
-    const container = select$1(`#${this.id}`);
-    const iconList = this.icons;
+    const container = select$1(this.element);
+    const iconList = this.boardState?.embedded ? [] : this.icons;
     if (!iconList || !iconList.length) {
       container.select(".plot-icons").remove();
       return;
@@ -20009,7 +18899,8 @@ class Plot extends Component {
     this.removed = true;
     this._request?.abort();
     if (this._pendingFrame !== null) {
-      cancelAnimationFrame(this._pendingFrame);
+      const win = this.ownerDocument?.defaultView ?? globalThis;
+      win.cancelAnimationFrame(this._pendingFrame);
       this._pendingFrame = null;
     }
 
@@ -20030,6 +18921,1381 @@ function setPlotAreaBounds(area, plot) {
     .style("height", `${plot.plotAreaHeight}px`)
     .attr("width", plot.plotAreaWidth)
     .attr("height", plot.plotAreaHeight);
+}
+
+// Create the local SVG surface and optional tooltip for a plot.
+
+class SvgPlotBase extends Plot {
+  createPlotArea() {
+    this.addPlotAreaSvg();
+
+    if (this.layout.enableTips === false) {
+      return;
+    }
+
+    const container = select$1(this.element);
+    container.select(".tool-tip").remove();
+    container
+      .append("div")
+      .attr("class", "tool-tip")
+      .style("opacity", 0);
+  }
+}
+
+// Draw a histogram and link its brush to a board filter when mounted in a box.
+
+const type$1 = "MetaDataHistogram";
+const surface$1 = "svg";
+
+const ticks = { type: "integer", minimum: 1, maximum: 50 };
+const schema$1 = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    required: ["property"],
+    description: "Supply exactly one of items or filterId alongside property.",
+    oneOf: [{ required: ["items"] }, { required: ["filterId"] }],
+    properties: {
+      property: { ...nonblank, not: { const: "itemId" } },
+      filterId: nonblank,
+      items: {
+        type: "array",
+        minItems: 1,
+        items: { type: "object", required: ["itemId"], properties: { itemId } },
+      },
+    },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...commonLayout,
+      margin,
+      xLabel: { type: "string" },
+      yLabel: { type: "string" },
+      xTickNumber: ticks,
+      yTickNumber: ticks,
+      xTickFormat: { type: "string" },
+      yTickFormat: { type: "string" },
+      grid: { type: "boolean" },
+      colour: { type: "string", pattern: "^#[a-fA-F0-9]{6}$" },
+      fillOpacity: { type: "number", minimum: 0, maximum: 1 },
+      reBin: { type: "boolean" },
+      enableTips: { type: "boolean" },
+    },
+  },
+  state: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      range: {
+        type: "array",
+        description: "Supply [] or a pair of endpoints.",
+        items: { type: "number" },
+        oneOf: [{ maxItems: 0 }, { minItems: 2, maxItems: 2 }],
+      },
+    },
+  },
+};
+
+function validate$1({ data, layout, state }) {
+  for (const option of ["xTickFormat", "yTickFormat"]) {
+    if (layout[option] === undefined) {
+      continue;
+    }
+    let format;
+    try {
+      format = formatSpecifier(layout[option]);
+    } catch {
+      throw new TypeError(`Invalid number format at layout.${option}.`);
+    }
+    // D3 allocates the requested padding for each tick label.
+    if (format.width > 100) {
+      throw new TypeError(`Expected at most 100 characters of padding at layout.${option}.`);
+    }
+  }
+
+  const { range } = state;
+  if (range?.length && range[0] > range[1]) {
+    throw new TypeError("Expected ordered endpoints at state.range.");
+  }
+
+  // A named filter is resolved by the context. Check the population once,
+  // outside the drawing loop, since a brush can legitimately select no rows.
+  const { items, property } = data;
+  if (!items) {
+    return;
+  }
+  const ids = new Set();
+  for (const [index, row] of items.entries()) {
+    if (ids.has(row.itemId)) {
+      throw new TypeError(`Duplicate itemId at data.items[${index}].itemId.`);
+    }
+    ids.add(row.itemId);
+    if (!Object.hasOwn(row, property) || !Number.isFinite(row[property])) {
+      throw new TypeError(`Expected a finite number at data.items[${index}].${property}.`);
+    }
+  }
+}
+
+class Renderer$1 {
+  constructor({ element, onBrush }) {
+    this.root = select$1(element).append("g").attr("class", "histogram");
+    this.axes = this.root.append("g").attr("class", "axes");
+    this.bars = this.root.append("g").attr("class", "gbars");
+    this.highlights = new Set();
+    this.brushing = false;
+
+    if (onBrush) {
+      this.brushArea = this.root.append("g").attr("class", "gbrush");
+      this.brush = brushX().on("start brush end", (event) => {
+        // D3 also dispatches events when restoring the range after layout.
+        const source = event.sourceEvent;
+        if (!source) {
+          return;
+        }
+        source.stopPropagation();
+        if (event.type === "start" && source.type === "mousedown") {
+          this.cancelDrag = captureMouseDrag(source, "brush");
+        }
+        this.brushing = event.type !== "end";
+        if (!this.brushing) {
+          this.cancelDrag = null;
+        }
+        const range = event.selection ? event.selection.map(this.brushScale.invert) : [];
+        onBrush({ range, brushing: this.brushing });
+      });
+    }
+  }
+
+  update({ items, property, fullExtent, range = [], width, height, layout = {} }) {
+    if (!this.root) {
+      return;
+    }
+    if (width <= 0 || height <= 0 || fullExtent?.[0] == null) {
+      this.root.attr("display", "none");
+      return;
+    }
+    this.root.attr("display", null);
+
+    // The first frame uses the original population. During a drag keep the
+    // domain fixed even as the host supplies progressively smaller subsets.
+    if (!this.brushing) {
+      let bounds = fullExtent;
+      if (this.property === property && layout.reBin && items.length) {
+        const extent$1 = extent(items, (item) => item[property]);
+        if (extent$1[0] < extent$1[1]) {
+          bounds = extent$1;
+        }
+      }
+      this.property = property;
+      const [min, max] = bounds;
+      // Constant values still need a visible interval, including at zero.
+      const span = max - min || Math.abs(min) || 1;
+      this.xDomain = [min - 0.05 * span, max + 0.05 * span];
+    }
+
+    const x = linear$1().domain(this.xDomain).range([0, width]);
+    // Tick labels and bin thresholds are independent. Keep the original rows
+    // in each bin for linked highlighting, even when values coincide.
+    const binItems = bin()
+      .value((item) => item[property])
+      .domain(x.domain())
+      .thresholds(x.ticks(20));
+    const bins = binItems(items);
+    const maxCount = max$1(bins, (bin) => bin.length) || 1;
+    const y = linear$1().domain([0, maxCount]).range([height, 0]);
+    drawAxes(this.axes, { x, y, xLabel: property, yLabel: "Count", layout, counts: true });
+
+    const gapPx = 1;
+    this.bars.selectAll(".bar")
+      .data(bins)
+      .join("rect")
+      .attr("class", "bar")
+      .attr("x", (bin) => x(bin.x0) + gapPx)
+      .attr("y", (bin) => y(bin.length))
+      .attr("width", (bin) => Math.max(0, x(bin.x1) - x(bin.x0) - gapPx))
+      .attr("height", (bin) => height - y(bin.length))
+      .style("fill", layout.colour ?? "#4682b4")
+      .attr("fill-opacity", layout.fillOpacity ?? 0.7);
+    if (this.highlights.size) {
+      this.drawHighlights();
+    }
+
+    if (this.brush && !this.brushing) {
+      this.brushScale = x;
+      this.brush.extent([[0, 0], [width, height]]);
+      const toPixel = x.copy().clamp(true);
+      const pixelRange = range?.length ? range.map(toPixel) : null;
+      this.brushArea.call(this.brush).call(this.brush.move, pixelRange);
+      // select() would overwrite D3's drag target with the parent box's datum.
+      this.brushArea.selectAll(".selection")
+        .attr("fill", "#4682b4").attr("fill-opacity", 0.14).attr("stroke", "#326389");
+      this.brushArea.selectAll(".handle").attr("fill", "#326389").attr("fill-opacity", 0.65);
+    }
+  }
+
+  highlightItems(ids) {
+    this.highlights = new Set(ids);
+    this.drawHighlights();
+  }
+
+  drawHighlights() {
+    this.bars?.selectAll(".bar")
+      .style("stroke", "red")
+      .style("stroke-width", (bin) => {
+        const selected = bin.some((item) => this.highlights.has(item.itemId));
+        return selected ? "4px" : "0px";
+      });
+  }
+
+  destroy() {
+    this.cancelDrag?.();
+    this.cancelDrag = null;
+    this.brush?.on("start brush end", null);
+    this.brushArea?.on(".brush", null);
+    this.root?.remove();
+    this.root = null;
+    this.brushArea = null;
+    this.axes = null;
+    this.bars = null;
+    this.highlights.clear();
+  }
+}
+
+class Component$1 extends SvgPlotBase {
+  static componentType = type$1;
+
+  constructor(options = {}) {
+    options.layout ??= {};
+    options.layout.margin = axisMargins(options.layout.margin);
+    options.layout.highlightItems ??= true;
+    super(options);
+    this.dimId = null;
+    this.dimension = null;
+    this.histogramRenderer = null;
+    this.preview = null;
+  }
+
+  initBindings() {
+    super.initBindings();
+    this.bindFilterFromData();
+  }
+
+  bindFilter(options) {
+    const previous = this.filter;
+    const filter = super.bindFilter(options);
+    // A mouseup can arrive before the next scheduled draw.
+    if (previous !== filter) {
+      this.releaseDimension();
+    }
+    return filter;
+  }
+
+  updateContent() {
+    const property = this.data?.property;
+    const filter = this.filter;
+    const dimId = filter?.continuousProperties.indexOf(property);
+    const dimension = filter?.continuousDims?.[dimId];
+    const fullExtent = filter?.continuousExtents?.[property];
+    if (dimension !== this.dimension) {
+      this.releaseDimension();
+    }
+    if (!dimension || fullExtent?.[0] == null) {
+      return;
+    }
+
+    if (!this.histogramRenderer) {
+      this.dimension = dimension;
+      this.dimId = dimId;
+      this.histogramRenderer = new Renderer$1({
+        element: this.plotAreaSel.node(),
+        onBrush: (event) => this.handleBrush(event),
+      });
+    }
+
+    // Include this dimension's own constraint when counting the visible rows.
+    this.histogramRenderer.update({
+      items: dimension.top(Infinity),
+      property,
+      fullExtent,
+      range: filter.continuousFilterSelectedRanges[dimId],
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout: this.layout,
+    });
+  }
+
+  handleBrush({ range, brushing }) {
+    const filter = this.filter;
+    const dimId = this.dimId;
+    if (brushing && !this.preview) {
+      const committed = filter.continuousFilterSelectedRanges[dimId] ?? [];
+      this.preview = { filter, dimId, range: committed.slice() };
+    }
+    if (!brushing) {
+      this.preview = null;
+    }
+    filter.requestSetContinuousFilterRange.state = { dimId, range, brushing };
+  }
+
+  highlightItems(ids = this.highlightedItemIds) {
+    this.histogramRenderer?.highlightItems(ids);
+  }
+
+  releaseDimension() {
+    this.histogramRenderer?.destroy();
+    this.histogramRenderer = null;
+    this.dimension = null;
+    this.dimId = null;
+
+    // Roll back an interrupted preview on the original filter. Publish a
+    // completed selection so linked views that ignore previews agree again.
+    if (this.preview) {
+      const { filter, dimId, range } = this.preview;
+      this.preview = null;
+      filter.requestSetContinuousFilterRange.state = { dimId, range, brushing: false };
+    }
+  }
+
+  remove() {
+    this.releaseDimension();
+    super.remove();
+  }
+}
+
+var MetaDataHistogram = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$1,
+  surface: surface$1,
+  schema: schema$1,
+  validate: validate$1,
+  Renderer: Renderer$1,
+  Component: Component$1
+});
+
+// Lay out an SVG colour key in scale order, including in a headless document.
+
+const rowHeight = 16;
+const labelOffset = 14;
+
+// Allow for wide letters and symbols without requiring browser text measurement.
+function textWidth(text) {
+  let width = 0;
+  for (const letter of text) {
+    if (/[ .,:;!'ijl|]/.test(letter)) {
+      width += 4;
+    } else if (/[MWmw@%]|[^\x20-\x7e]/.test(letter)) {
+      width += 12;
+    } else if (/[A-Z]/.test(letter)) {
+      width += 9;
+    } else {
+      width += 7;
+    }
+  }
+  return width;
+}
+
+function wrapLabel(label, width) {
+  const lines = [""];
+  let used = 0;
+  for (const word of label.match(/\S+\s*|\s+/g) ?? []) {
+    if (used && used + textWidth(word) > width) {
+      lines.push("");
+      used = 0;
+    }
+    for (const letter of word) {
+      const size = textWidth(letter);
+      if (used + size > width) {
+        lines.push("");
+        used = 0;
+      }
+      lines[lines.length - 1] += letter;
+      used += size;
+    }
+  }
+  return lines;
+}
+
+function drawColourLegend(group, { colour, title, yLabel, layout, width, height }) {
+  group.selectAll("*").remove();
+  if (!colour || layout.legend === false || width <= 0 || height <= 0) {
+    return 0;
+  }
+  const labels = layout.legendFormat ? format(layout.legendFormat) : String;
+  const entries = colour.domain().map((value) => ({
+    label: labels(value),
+    colour: colour(value),
+  }));
+  if (!entries.length) {
+    return 0;
+  }
+  const maxHeight = height * 0.4;
+
+  group.style("font-family", "system-ui, sans-serif")
+    .style("font-size", "11px")
+    .style("fill", "currentColor");
+
+  const boxes = [];
+  function place(label, offset) {
+    if (width < offset + 12) {
+      return null;
+    }
+    const previous = boxes.at(-1);
+    const length = offset + textWidth(label);
+    const inline = previous && previous.right + 12 + length <= width;
+    const x = inline ? previous.right + 12 : 0;
+    const top = inline ? previous.top : previous?.bottom ?? 0;
+    const lines = length > width ? wrapLabel(label, width - offset) : [label];
+    const bottom = top + lines.length * rowHeight;
+    if (bottom > maxHeight) {
+      return null;
+    }
+    return { x, top, lines, right: x + length, bottom };
+  }
+
+  const legendTitle = layout.legendTitle ?? title;
+  const heading = legendTitle && place(legendTitle, 0);
+  if (heading) {
+    boxes.push({ ...heading, title: true });
+  }
+  let shown = 0;
+  for (const entry of entries) {
+    const box = place(entry.label, labelOffset);
+    if (!box) {
+      break;
+    }
+    boxes.push({ ...box, entry });
+    shown++;
+  }
+
+  // Reclaim just enough space for the count, including when the last row is full.
+  while (shown < entries.length) {
+    const count = "+" + (entries.length - shown);
+    const full = count + " more";
+    const box = (textWidth(full) <= width && place(full, 0)) || place(count, 0);
+    if (box || !boxes.length) {
+      const hidden = entries.slice(shown).map((entry) => entry.label).join(", ");
+      if (!box) {
+        group.append("title").text(hidden);
+        return 0;
+      }
+      boxes.push({ ...box, hidden });
+      break;
+    }
+    if (boxes.pop().entry) {
+      shown--;
+    }
+  }
+
+  for (const box of boxes) {
+    const row = group.append("g").attr("transform", `translate(${box.x},${box.top})`);
+    if (box.entry) {
+      row.attr("class", "legend-entry");
+      row.append("rect").attr("y", 3).attr("width", 10).attr("height", 10)
+        .attr("fill", box.entry.colour);
+    } else if (box.hidden) {
+      row.attr("class", "legend-overflow").append("title").text(box.hidden);
+    }
+    const text = row.append("text");
+    if (box.title) {
+      text.attr("class", "legend-title").attr("font-weight", 600);
+    }
+    box.lines.forEach((line, i) => {
+      text.append("tspan").attr("x", box.entry ? labelOffset : 0)
+        .attr("y", 12 + i * rowHeight).text(line);
+    });
+  }
+  // The browser can measure the final text. Server-side SVG documents may
+  // have no layout engine, so keep the conservative widths used for wrapping.
+  const margin = { ...svgMargin, ...layout.margin };
+  const bounds = group.node().getBBox?.();
+  const right = bounds?.width ? bounds.x + bounds.width : Math.max(...boxes.map((b) => b.right));
+  const x = Math.max(0, width - right);
+  const label = layout.yLabel ?? yLabel;
+  const labelEnd = label ? 3 - margin.left + textWidth(`↑ ${label}`) : 0;
+  const singleRow = boxes.at(-1).bottom === rowHeight;
+  const shared = singleRow && (!label || x >= labelEnd + 14);
+  const y = (shared ? 1 : 3) - margin.top;
+  group.attr("transform", `translate(${x},${y})`);
+  return shared ? 0 : Math.min(maxHeight, boxes.at(-1).bottom + 5);
+}
+
+// Draw profiles, grouped sample statistics and movable cuts in an SVG or group.
+
+let nextClipId$1 = 0;
+
+class LineSeriesRenderer {
+  constructor({ element, tooltip, onHighlight, onCut }) {
+    this.element = element;
+    this.tooltip = select$1(tooltip);
+    this.onHighlight = onHighlight;
+    this.onCut = onCut;
+    this.highlighted = new Set();
+    this.colour = ordinal();
+
+    do {
+      this.clipId = `dbslice-lines-clip-${++nextClipId$1}`;
+    } while (element.ownerDocument.getElementById(this.clipId));
+  }
+
+  update({ series = [], width, height, layout = {}, colourDomain, cuts = layout.cuts }) {
+    if (!this.element) {
+      return;
+    }
+    const profiles = series.filter((profile) => profile.data?.length);
+    if (width <= 0 || height <= 0 || !profiles.length) {
+      this.releaseDrawing();
+      return;
+    }
+
+    if (!this.root) {
+      this.createDrawing();
+    }
+    this.tooltip.style("opacity", 0);
+    this.layout = layout;
+    this.lineWidth = layout.lineWidth ?? 2.5;
+    this.width = width;
+
+    // The full category order keeps colours stable when only a subset is visible.
+    const domain = colourDomain ?? (Array.isArray(layout.cSet) ? layout.cSet : null);
+    const property = layout.cProperty ?? (typeof layout.cSet === "string" ? layout.cSet : "");
+    if (domain || this.colourProperty !== property) {
+      this.colour.domain(domain ?? []);
+    }
+    this.colourProperty = property;
+    this.colour.range(layout.colourMap ?? Tableau10);
+    const keyed = profiles.filter((profile) => profile.cKey !== undefined);
+    for (const profile of keyed) {
+      this.colour(profile.cKey);
+    }
+
+    let legendHeight = 0;
+    if (keyed.length) {
+      legendHeight = drawColourLegend(this.legend, {
+        colour: this.colour,
+        title: property,
+        yLabel: layout.yLabel ?? layout.yAxisLabel,
+        layout,
+        width,
+        height,
+      });
+    } else {
+      this.legend.selectAll("*").remove();
+    }
+    this.height = height - legendHeight;
+    this.area.attr("transform", `translate(0,${legendHeight})`);
+    this.area.selectAll(".clip-rect, .zoom-area").attr("width", width).attr("height", this.height);
+
+    this.setScales(profiles);
+    this.bindProfiles(profiles);
+    this.setCuts(cuts);
+    const { xAxis, yAxis } = this.drawView();
+
+    // Gridlines extend into the data. Give each axis a separate hit area in its margin.
+    const margin = layout.margin ?? {};
+    xAxis.selectAll(".axis-hit").data([null]).join("rect")
+      .attr("class", "axis-hit").attr("fill", "transparent")
+      .attr("width", width).attr("height", margin.bottom ?? svgMargin.bottom).lower();
+    const left = margin.left ?? svgMargin.left;
+    yAxis.selectAll(".axis-hit").data([null]).join("rect")
+      .attr("class", "axis-hit").attr("fill", "transparent")
+      .attr("x", -left).attr("width", left).attr("height", this.height).lower();
+
+    if (layout.panZoom === false) {
+      this.releaseZoom();
+    } else {
+      this.bindZoom(this.area, "both");
+      this.bindZoom(xAxis, "x");
+      this.bindZoom(yAxis, "y");
+    }
+  }
+
+  createDrawing() {
+    this.root = select$1(this.element).append("g").attr("class", "line-series");
+    this.legend = this.root.append("g").attr("class", "legend");
+    this.area = this.root.append("g");
+    this.area.append("defs").append("clipPath").attr("id", this.clipId)
+      .append("rect").attr("class", "clip-rect");
+    this.area.append("rect").attr("class", "zoom-area").attr("fill", "transparent");
+    this.axes = this.area.append("g");
+    this.marks = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
+    this.guides = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
+    this.zoom = {
+      both: zoom$1().scaleExtent([0.5, Infinity]),
+      x: zoom$1(),
+      y: zoom$1(),
+    };
+  }
+
+  setScales(profiles) {
+    const layout = this.layout;
+    if (layout.segmentedLine) {
+      // Mesh segments need both endpoints, including when their order is reversed.
+      let xMin = Infinity;
+      let xMax = -Infinity;
+      let yMin = Infinity;
+      let yMax = -Infinity;
+      for (const profile of profiles) {
+        for (const segment of profile.data) {
+          for (const [x, y] of segment) {
+            xMin = Math.min(xMin, x);
+            xMax = Math.max(xMax, x);
+            yMin = Math.min(yMin, y);
+            yMax = Math.max(yMax, y);
+          }
+        }
+      }
+      this.xDataRange = [xMin, xMax];
+      this.yDataRange = [yMin, yMax];
+    } else {
+      this.xDataRange = sampleRange(profiles, "x");
+      this.yDataRange = sampleRange(profiles, "y");
+    }
+
+    // Explicit ranges keep their current zoom through a resize. A changed
+    // range or scale type establishes a new view, even with the same samples.
+    const time$1 = layout.xscale === "time";
+    if (time$1 !== this.time || !sameRange(layout.xRange, this.xRange)) {
+      this.xRange = layout.xRange?.slice() ?? paddedRange(this.xDataRange);
+      this.xScale = time$1 ? time() : linear$1();
+      this.xScale.domain(this.xRange);
+      this.time = time$1;
+    }
+    if (!sameRange(layout.yRange, this.yRange)) {
+      this.yRange = layout.yRange?.slice() ?? paddedRange(this.yDataRange);
+      this.yScale = linear$1().domain(this.yRange);
+    }
+    this.xScale.range([0, this.width]);
+    this.yScale.range([this.height, 0]);
+  }
+
+  bindProfiles(profiles) {
+    const { xAxisMean, yAxisMean, enableTips } = this.layout;
+    const showMeans = xAxisMean || yAxisMean;
+    const bands = showMeans ? meanBands(profiles, xAxisMean ? "x" : "y") : [];
+
+    // Keep numeric and string IDs distinct after D3 converts join keys to strings.
+    const groups = this.marks.selectAll(".plot-series")
+      .data(showMeans ? [] : profiles, (profile, i) => {
+        if (profile.itemId == null) {
+          return `index:${i}`;
+        }
+        return `${typeof profile.itemId}:${profile.itemId}`;
+      })
+      .join(
+        (enter) => {
+          const group = enter.append("g").attr("class", "plot-series");
+          group.append("path").attr("class", "line").attr("fill", "none");
+          return group;
+        },
+        (update) => update,
+        (exit) => {
+          exit.select(".line").on(".profile", null);
+          exit.remove();
+        }
+      )
+      .attr("series-name", (profile) => profile.label ?? profile.itemId);
+    this.lines = groups.select(".line");
+    this.areas = this.marks.selectAll(".area").data(bands).join("path").attr("class", "area");
+    this.means = this.marks.selectAll(".mean-line").data(bands)
+      .join("path").attr("class", "mean-line").attr("fill", "none").raise();
+
+    this.drawHighlight();
+    this.highlightMean();
+    const tips = enableTips !== false;
+    this.lines.on(".profile", null);
+    this.means.on(".profile", null);
+    if (tips) {
+      this.lines
+        .on("mouseover.profile", (event, profile) => {
+          this.lines.style("stroke", "#d3d3d3");
+          select$1(event.currentTarget)
+            .style("stroke", this.lineColour(profile.cKey))
+            .style("stroke-width", "4px")
+            .each(raiseSeries);
+          this.showTip(event, profile.label ?? profile.itemId);
+          if (profile.itemId != null) {
+            this.onHighlight?.([profile.itemId]);
+          }
+        })
+        .on("mouseout.profile", (event, profile) => {
+          this.tooltip.style("opacity", 0);
+          if (!this.layout.timeSync) {
+            this.drawHighlight();
+          }
+          if (profile.itemId != null) {
+            this.onHighlight?.([]);
+          }
+        });
+      this.means
+        .on("mouseover.profile", (event, band) => {
+          this.highlightMean(band);
+          this.showTip(event, band.c);
+        })
+        .on("mouseout.profile", () => {
+          this.tooltip.style("opacity", 0);
+          this.highlightMean();
+        });
+    }
+    if (this.tooltip.empty()) {
+      this.marks.selectAll(".line, .mean-line").selectAll("title")
+        .data((row) => tips ? [row] : [])
+        .join("title").text((row) => row.label ?? row.itemId ?? row.c);
+    }
+  }
+
+  drawView() {
+    const x = this.xScale;
+    const y = this.yScale;
+    const { layout } = this;
+    const axes = drawAxes(this.axes, {
+      x,
+      y,
+      xLabel: layout.xAxisLabel,
+      yLabel: layout.yAxisLabel,
+      layout,
+    });
+
+    if (layout.segmentedLine) {
+      // Each segment is an independent SVG subpath, so gaps stay open.
+      const segment = line().x((point) => x(point[0])).y((point) => y(point[1]));
+      this.lines.attr("d", (profile) => profile.data.map((pair) => segment(pair)).join(""));
+    } else {
+      const line$1 = line().x((point) => x(point.x)).y((point) => y(point.y));
+      this.lines.attr("d", (profile) => line$1(profile.data));
+      this.means.attr("d", (band) => line$1(band.data));
+      if (!this.areas.empty()) {
+        const area$1 = area();
+        if (layout.xAxisMean) {
+          area$1.y((p) => y(p.y)).x0((p) => x(p.x0)).x1((p) => x(p.x1));
+        } else {
+          area$1.x((p) => x(p.x)).y0((p) => y(p.y0)).y1((p) => y(p.y1));
+        }
+        this.areas.attr("d", (band) => area$1(band.data));
+      }
+    }
+    this.drawCuts();
+    return axes;
+  }
+
+  bindZoom(target, axis) {
+    const zoom = this.zoom[axis];
+    let start = transform(target.node());
+    let xStart = this.xScale.copy();
+    let yStart = this.yScale.copy();
+    zoom.extent([[0, 0], [this.width, this.height]])
+      .on("start", ({ sourceEvent, transform }) => {
+        if (sourceEvent?.type === "mousedown") {
+          this.cancelZoom = captureMouseDrag(sourceEvent, "zoom");
+        }
+        start = transform;
+        xStart = this.xScale.copy();
+        yStart = this.yScale.copy();
+      })
+      .on("zoom", ({ transform }) => {
+        // Each target has a separate transform. Apply its change since the
+        // gesture began to the current view, preserving zoom on the other axis.
+        const k = transform.k / start.k;
+        const dx = transform.x - k * start.x;
+        const dy = transform.y - k * start.y;
+        const change = identity$2.translate(dx, dy).scale(k);
+        if (axis !== "y") {
+          this.xScale.domain(change.rescaleX(xStart).domain());
+        }
+        if (axis !== "x") {
+          this.yScale.domain(change.rescaleY(yStart).domain());
+        }
+        this.drawView();
+      })
+      .on("end", ({ sourceEvent }) => {
+        if (sourceEvent?.type === "mouseup") {
+          this.cancelZoom = null;
+        }
+      });
+    target.call(zoom);
+  }
+
+  /** A changed binding ends the old gesture before the new guides are drawn. */
+  setCuts(cuts = []) {
+    if (!this.root) {
+      return;
+    }
+    const active = this.activeCut?.cut;
+    if (active && !cuts.some((cut) => cut.dimensionName === active.dimensionName && cut.type === active.type)) {
+      this.cancelCutDrag();
+    }
+    const displayed = cuts.map((cut) => {
+      const bounds = cut.type === "x" ? this.xDataRange : this.yDataRange;
+      return { ...cut, value: cut.value ?? mean$1(bounds) };
+    });
+    this.cutLines = this.guides.selectAll(".cut-line")
+      .data(displayed, (cut) => cut.dimensionName)
+      .join("path", (update) => update, (exit) => exit.on(".drag", null).remove())
+      .attr("class", "cut-line")
+      .attr("fill", "none")
+      .attr("stroke-width", 3)
+      .style("opacity", 0.9);
+
+    if (this.onCut && displayed.length) {
+      const drag = drag$1()
+        .on("start", ({ sourceEvent }, cut) => {
+          this.cancelCutDrag();
+          const cancel = sourceEvent.type === "mousedown" ? captureMouseDrag(sourceEvent, "drag") : null;
+          this.activeCut = { cut, original: cut.value, cancel };
+          cut.brushing = true;
+          this.drawCuts();
+        })
+        .on("drag", (event, cut) => {
+          if (this.activeCut?.cut !== cut) {
+            return;
+          }
+          const horizontal = cut.type === "x";
+          const scale = horizontal ? this.xScale : this.yScale;
+          const bounds = horizontal ? this.xRange : this.yRange;
+          // Convert the three-pixel inset to data units at the current zoom.
+          const [min, max] = extent(bounds, Number);
+          const distance = Math.abs(scale.invert(3) - scale.invert(0));
+          const inset = Math.min(distance, (max - min) / 2);
+          const value = +scale.invert(horizontal ? event.x : event.y);
+          cut.value = Math.max(min + inset, Math.min(max - inset, value));
+          this.publishCut(cut);
+        })
+        .on("end", (event, cut) => {
+          if (this.activeCut?.cut !== cut) {
+            return;
+          }
+          this.activeCut = null;
+          cut.brushing = false;
+          this.publishCut(cut);
+        });
+      this.cutLines.call(drag);
+    }
+    this.drawCuts();
+  }
+
+  // Restore the last committed position so linked views can leave preview mode.
+  cancelCutDrag() {
+    if (!this.activeCut) {
+      return;
+    }
+    const { cut, original, cancel } = this.activeCut;
+    this.activeCut = null;
+    cancel?.();
+    this.publishCut({ dimensionName: cut.dimensionName, value: original, brushing: false });
+  }
+
+  publishCut({ dimensionName, value, brushing }) {
+    this.setCut({ dimensionName, value, brushing });
+    this.onCut({ dimensionName, value, brushing });
+  }
+
+  setCut({ dimensionName, value, brushing }) {
+    if (!this.root) {
+      return;
+    }
+    const cut = this.cutLines.data().find((entry) => entry.dimensionName === dimensionName);
+    if (cut) {
+      cut.value = value;
+      cut.brushing = brushing;
+      this.drawCuts();
+    }
+  }
+
+  drawCuts() {
+    this.cutLines.attr("d", (cut) => {
+      if (cut.type === "x") {
+        const x = this.xScale(cut.value);
+        return `M ${x} 0 L ${x} ${this.height}`;
+      }
+      const y = this.yScale(cut.value);
+      return `M 0 ${y} L ${this.width} ${y}`;
+    }).style("stroke", (cut) => {
+      return cut.brushing ? "#42d4f5" : this.layout.cutLineColor ?? "#d0d5db";
+    });
+  }
+
+  showTip(event, label) {
+    if (!this.tooltip.empty()) {
+      const [left, top] = pointer$1(event, this.tooltip.node().offsetParent);
+      this.tooltip.text(label ?? "")
+        .style("opacity", 1)
+        .style("left", `${left}px`)
+        .style("top", `${top}px`);
+    }
+  }
+
+  lineColour(key) {
+    return key === undefined ? this.layout.colour ?? "#4682b4" : this.colour(key);
+  }
+
+  highlightItems(ids) {
+    this.highlighted = new Set(ids);
+    this.drawHighlight();
+  }
+
+  drawHighlight() {
+    if (!this.lines) {
+      return;
+    }
+    const active = this.highlighted.size > 0;
+    const colour = (profile) => this.lineColour(profile.cKey);
+    this.lines
+      .style("stroke-width", `${this.lineWidth}px`)
+      .style("stroke", active ? "#d3d3d3" : colour);
+    if (active) {
+      this.lines.filter((profile) => this.highlighted.has(profile.itemId))
+        .style("stroke", colour)
+        .style("stroke-width", "4px")
+        .each(raiseSeries);
+    }
+  }
+
+  highlightMean(selected) {
+    const colour = (band) => {
+      return selected && selected !== band ? "#d3d3d3" : this.lineColour(band.c);
+    };
+    this.areas.style("fill", colour).style("opacity", (band) => band === selected ? 0.7 : 0.5);
+    this.means.style("stroke", colour)
+      .style("stroke-width", (band) => band === selected ? "4px" : `${this.lineWidth}px`);
+    this.areas.filter((band) => band === selected).raise();
+    this.means.raise();
+  }
+
+  releaseZoom() {
+    this.cancelZoom?.();
+    this.cancelZoom = null;
+    for (const zoom of Object.values(this.zoom)) {
+      zoom.on("start zoom end", null);
+    }
+    this.area.interrupt().on(".zoom", null);
+    this.axes.selectAll(".axis-x, .axis-y").interrupt().on(".zoom", null);
+  }
+
+  releaseDrawing() {
+    if (!this.root) {
+      return;
+    }
+    this.releaseZoom();
+    this.cancelCutDrag();
+    this.cutLines?.on(".drag", null);
+    this.marks.selectAll(".line, .mean-line").on(".profile", null);
+    this.tooltip.style("opacity", 0);
+    this.root.remove();
+    this.root = null;
+    this.legend = null;
+    this.area = null;
+    this.axes = null;
+    this.marks = null;
+    this.guides = null;
+    this.lines = null;
+    this.areas = null;
+    this.means = null;
+    this.cutLines = null;
+  }
+
+  destroy() {
+    this.releaseDrawing();
+    this.element = null;
+    this.tooltip = null;
+    this.onHighlight = null;
+    this.onCut = null;
+    this.highlighted.clear();
+  }
+}
+
+function sampleRange(series, axis) {
+  const lower = min$1(series, (profile) => min$1(profile.data, (point) => point[axis]));
+  const upper = max$1(series, (profile) => max$1(profile.data, (point) => point[axis]));
+  return [lower, upper];
+}
+
+function paddedRange([min, max]) {
+  // Numeric arithmetic also handles Date samples in milliseconds.
+  const padding = 0.05 * (max - min);
+  return [+min - padding, +max + padding];
+}
+
+function sameRange(requested, previous) {
+  return requested && previous && +requested[0] === +previous[0] && +requested[1] === +previous[1];
+}
+
+function raiseSeries() {
+  this.parentNode.parentNode.appendChild(this.parentNode);
+}
+
+/**
+ * Profiles in a group share sample indices. Each profile has equal weight and
+ * the first supplies the coordinate along the other axis.
+ */
+function meanBands(series, axis) {
+  const bands = [];
+  for (const [c, profiles] of group(series, (profile) => profile.cKey)) {
+    const data = profiles[0].data.map((reference, i) => {
+      const values = profiles.map((profile) => profile.data[i][axis]);
+      const mean = mean$1(values);
+      // A singleton has no sample deviation. Show a zero-width band.
+      const deviation$1 = deviation(values) ?? 0;
+      if (axis === "x") {
+        return { y: reference.y, x: mean, x0: mean - deviation$1, x1: mean + deviation$1 };
+      }
+      return { x: reference.x, y: mean, y0: mean - deviation$1, y1: mean + deviation$1 };
+    });
+    bands.push({ c, data });
+  }
+  return bands;
+}
+
+// Draw a scatter plot and optional joining lines within a supplied SVG or group.
+
+let nextClipId = 0;
+
+class ScatterRenderer {
+  constructor({ element, onHighlight, tooltip }) {
+    this.element = element;
+    this.onHighlight = onHighlight;
+    this.tooltip = select$1(tooltip);
+    this.highlighted = new Set();
+    this.colour = ordinal();
+    this.transform = identity$2;
+
+    // A board and an independent figure can appear in the same document.
+    do {
+      this.clipId = `dbslice-scatter-clip-${++nextClipId}`;
+    } while (element.ownerDocument.getElementById(this.clipId));
+  }
+
+  update({
+    items = [],
+    xProperty,
+    yProperty,
+    cProperty,
+    fullExtents = {},
+    colourDomain,
+    width,
+    height,
+    layout = {},
+  }) {
+    if (!this.element) {
+      return;
+    }
+
+    const axesChanged = this.xProperty !== xProperty || this.yProperty !== yProperty;
+    const limitsChanged = layout.xRange?.[0] !== this.xRange?.[0]
+      || layout.xRange?.[1] !== this.xRange?.[1]
+      || layout.yRange?.[0] !== this.yRange?.[0]
+      || layout.yRange?.[1] !== this.yRange?.[1];
+    if (axesChanged || limitsChanged) {
+      this.releaseDrawing();
+      this.transform = identity$2;
+      this.xProperty = xProperty;
+      this.yProperty = yProperty;
+      this.xRange = layout.xRange?.slice();
+      this.yRange = layout.yRange?.slice();
+    }
+
+    const extentX = layout.noAxesAutoScale && fullExtents[xProperty];
+    const extentY = layout.noAxesAutoScale && fullExtents[yProperty];
+    const missingBounds = !items.length && (!(layout.xRange || extentX) || !(layout.yRange || extentY));
+    if (!xProperty || !yProperty || missingBounds || width <= 0 || height <= 0) {
+      this.releaseDrawing();
+      return;
+    }
+
+    if (!this.area) {
+      this.createDrawing();
+    }
+    this.tooltip.style("opacity", 0);
+    this.layout = layout;
+    if (this.cProperty !== cProperty || colourDomain?.length) {
+      this.colour.domain(colourDomain ?? []);
+    }
+    this.cProperty = cProperty;
+    this.colour.range(layout.colourMap ?? Tableau10);
+
+    // Resolve colours before drawing either the legend or highlighted points.
+    // With no supplied domain the scale remembers categories across selections.
+    if (cProperty) {
+      for (const item of items) {
+        this.colour(item[cProperty]);
+      }
+    }
+    const legendHeight = drawColourLegend(this.legend, {
+      colour: cProperty ? this.colour : null,
+      title: cProperty,
+      yLabel: yProperty,
+      layout,
+      width,
+      height,
+    });
+    this.area.attr("transform", `translate(0,${legendHeight})`);
+    height -= legendHeight;
+
+    // Autoscale an untouched view. After a zoom or pan keep the same data window,
+    // even if the visible rows change or a resize changes the translation in CSS pixels.
+    const { k, x, y } = this.transform;
+    if (k === 1 && x === 0 && y === 0) {
+      this.baseX = linear$1().domain(layout.xRange ?? paddedRange(xProperty, extentX));
+      this.baseY = linear$1().domain(layout.yRange ?? paddedRange(yProperty, extentY));
+    } else if (width !== this.width || height !== this.height) {
+      const dx = x * width / this.width;
+      const dy = y * height / this.height;
+      this.transform = identity$2.translate(dx, dy).scale(k);
+    }
+    this.width = width;
+    this.height = height;
+    this.baseX.range([0, width]);
+    this.baseY.range([height, 0]);
+    this.zoom.extent([[0, 0], [width, height]]);
+    this.area.selectAll(".clip-rect, .zoom-area").attr("width", width).attr("height", height);
+
+    let lines = [];
+    if (layout.groupBy?.length) {
+      const keys = layout.groupBy.map((property) => (row) => row[property]);
+      const orderBy = layout.orderBy ?? xProperty;
+      lines = flatGroup(items, ...keys)
+        .map((group) => group.at(-1))
+        .filter((rows) => rows.length > 1)
+        .map((rows) => sort(rows, (row) => row[orderBy]));
+    }
+    this.lines = this.marks.selectAll(".joining-line")
+      .data(lines)
+      .join("path")
+      .attr("class", "joining-line")
+      .style("stroke", "#848484")
+      .style("fill", "none")
+      .style("stroke-width", "2.5px")
+      .lower();
+
+    // D3 stringifies join keys. Include the type so 7 and "7" can share a location.
+    this.points = this.marks.selectAll(".point")
+      .data(items, (row) => `${typeof row.itemId}:${row.itemId}`)
+      .join("circle")
+      .attr("class", "point")
+      .attr("item-id", (row) => row.itemId)
+      .attr("r", 5)
+      .attr("fill-opacity", layout.fillOpacity ?? 0.5)
+      .on("mouseover.scatter", (event, row) => this.showPoint(event, row))
+      .on("mouseout.scatter", () => {
+        this.tooltip.style("opacity", 0);
+        this.points.attr("r", 5);
+        this.drawHighlight();
+        this.onHighlight?.([]);
+      });
+
+    if (this.tooltip.empty()) {
+      this.points.selectAll("title")
+        .data((row) => layout.enableTips === false ? [] : [row])
+        .join("title")
+        .text((row) => this.pointLabel(row));
+    }
+
+    this.drawHighlight();
+    this.area.call(this.zoom.transform, this.transform);
+
+    function paddedRange(property, original) {
+      const [min, max] = original || extent(items, (row) => row[property]);
+      const span = max - min;
+      return [min - 0.1 * span, max + 0.1 * span];
+    }
+  }
+
+  createDrawing() {
+    this.root = select$1(this.element).append("g").attr("class", "scatter");
+    this.legend = this.root.append("g").attr("class", "legend");
+    this.area = this.root.append("g").attr("class", "scatter-area");
+    this.axes = this.area.append("g").attr("class", "axes");
+    this.area.append("defs").append("clipPath").attr("id", this.clipId)
+      .append("rect").attr("class", "clip-rect");
+    this.area.append("rect").attr("class", "zoom-area").attr("fill", "transparent");
+    this.marks = this.area.append("g").attr("clip-path", `url(#${this.clipId})`);
+
+    this.zoom = zoom$1()
+      .scaleExtent([0.01, Infinity])
+      .on("start", ({ sourceEvent }) => {
+        if (sourceEvent?.type === "mousedown") {
+          this.cancelDrag = captureMouseDrag(sourceEvent, "zoom");
+        }
+      })
+      .on("end", () => {
+        this.cancelDrag = null;
+      })
+      .on("zoom", ({ transform }) => this.drawView(transform));
+    this.area.call(this.zoom);
+  }
+
+  drawView(transform) {
+    this.transform = transform;
+    const x = transform.rescaleX(this.baseX);
+    const y = transform.rescaleY(this.baseY);
+    drawAxes(this.axes, {
+      x,
+      y,
+      xLabel: this.xProperty,
+      yLabel: this.yProperty,
+      layout: this.layout,
+    });
+
+    const xValue = (row) => x(row[this.xProperty]);
+    const yValue = (row) => y(row[this.yProperty]);
+    this.points.attr("cx", xValue).attr("cy", yValue);
+    this.lines.attr("d", line().x(xValue).y(yValue));
+  }
+
+  pointLabel(row) {
+    const { toolTipXFormat, toolTipYFormat, toolTipProperties } = this.layout;
+    const x = row[this.xProperty];
+    const y = row[this.yProperty];
+    const xText = toolTipXFormat ? format(toolTipXFormat)(x) : x;
+    const yText = toolTipYFormat ? format(toolTipYFormat)(y) : y;
+    const label = toolTipProperties
+      ? toolTipProperties.map((property) => row[property]).join("; ")
+      : row.label;
+    return `${label || row.itemId}: ${this.xProperty}=${xText}, ${this.yProperty}=${yText}`;
+  }
+
+  showPoint(event, row) {
+    this.points.style("opacity", 0.2);
+    select$1(event.currentTarget).style("opacity", 1).attr("r", 7);
+    if (!this.tooltip.empty() && this.layout.enableTips !== false) {
+      const [left, top] = pointer$1(event, this.tooltip.node().offsetParent);
+      this.tooltip.text(this.pointLabel(row))
+        .style("opacity", 1)
+        .style("left", `${left}px`)
+        .style("top", `${top - 30}px`);
+    }
+    this.onHighlight?.([row.itemId]);
+  }
+
+  highlightItems(ids) {
+    this.highlighted = new Set(ids);
+    this.drawHighlight();
+  }
+
+  drawHighlight() {
+    if (!this.points) {
+      return;
+    }
+    const opacity = this.layout.opacity ?? 1;
+    const colour = this.cProperty
+      ? (row) => this.colour(row[this.cProperty])
+      : this.layout.colour ?? this.layout.colourMap?.[0] ?? "#4682b4";
+    const active = this.highlighted.size > 0;
+    this.points
+      .style("opacity", active ? 0.2 : opacity)
+      .style("stroke", active ? "#d3d3d3" : colour)
+      .style("stroke-width", active ? "0px" : "1.5px")
+      .style("fill", active ? "#d3d3d3" : colour);
+    if (active) {
+      this.points.filter((row) => this.highlighted.has(row.itemId))
+        .style("fill", colour)
+        .style("opacity", opacity)
+        .style("stroke", "red")
+        .style("stroke-width", "2px")
+        .raise();
+    }
+  }
+
+  releaseDrawing() {
+    if (!this.area) {
+      return;
+    }
+
+    this.cancelDrag?.();
+    this.cancelDrag = null;
+    this.zoom.on("start zoom end", null);
+    this.points?.on(".scatter", null);
+    this.area.interrupt().on(".zoom", null);
+    this.root.remove();
+    this.tooltip.style("opacity", 0);
+    this.area = null;
+    this.points = null;
+    this.lines = null;
+    this.marks = null;
+    this.root = null;
+    this.axes = null;
+    this.legend = null;
+  }
+
+  destroy() {
+    this.releaseDrawing();
+    this.element = null;
+    this.tooltip = null;
+    this.onHighlight = null;
+    this.highlighted.clear();
+  }
+}
+
+// Export the complete SVG viewport, including axes and margins, as a PNG Blob.
+//
+// svgToPng uses the SVG's own attributes and inline styles. The host decides
+// whether to preview, save or download the resulting image.
+
+async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = {}) {
+  if (!Number.isFinite(scale) || scale <= 0) {
+    throw new RangeError("PNG scale must be a positive finite number.");
+  }
+
+  const viewBox = svg.viewBox.baseVal;
+  const hasViewBox = viewBox.width > 0 && viewBox.height > 0;
+  // A board plot draws its axes in the overflow of the inner SVG viewport.
+  // A standalone page normally includes the margins in the viewport already.
+  const { top = 0, right = 0, bottom = 0, left = 0 } = margin;
+  const contentWidth = hasViewBox ? viewBox.width : svg.clientWidth || svg.width.baseVal.value;
+  const contentHeight = hasViewBox ? viewBox.height : svg.clientHeight || svg.height.baseVal.value;
+  const width = contentWidth + left + right;
+  const height = contentHeight + top + bottom;
+  if (!(width > 0 && height > 0)) {
+    throw new RangeError("SVG export requires a positive width and height.");
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("Could not create a canvas for PNG export.");
+  }
+
+  // Freeze responsive dimensions on the copy. Preserve a non-zero viewBox origin.
+  const copy = svg.cloneNode(true);
+  // Axes and legend text use currentColor, which the page can supply.
+  copy.style.color = getComputedStyle(svg).color;
+  const x = (hasViewBox ? viewBox.x : 0) - left;
+  const y = (hasViewBox ? viewBox.y : 0) - top;
+  copy.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
+  // Only the board needs CSS positioning. Leaving it on the image would
+  // apply the host's offset again and crop the right and bottom axes.
+  for (const property of ["width", "height", "position", "left", "top", "right", "bottom"]) {
+    copy.style.removeProperty(property);
+  }
+  copy.setAttribute("width", canvas.width);
+  copy.setAttribute("height", canvas.height);
+
+  const xml = new XMLSerializer().serializeToString(copy);
+  const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (background) {
+      context.fillStyle = background;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    context.drawImage(image, 0, 0);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error("Could not encode the canvas as a PNG."));
+      }
+    }, "image/png");
+  });
 }
 
 // Keep the live membership of a line plot or viewer group separate from its specification.
@@ -59612,7 +59878,7 @@ class WebGLPlotBase extends Plot {
   createPlotArea() {
     this.addPlotAreaDiv();
 
-    const container = select$1(`#${this.id}`);
+    const container = select$1(this.element);
     this.overlay = container
       .append("svg")
       .attr("class", "svg-overlay")
@@ -59657,6 +59923,17 @@ class WebGLPlotBase extends Plot {
     this.ensureCamera();
     this.ensureControls();
 
+    if (this.boardState?.embedded) {
+      // Text and images above a model can move it without a scroll event or
+      // a change to board width. Follow the surrounding document's reflow.
+      const doc = this.ownerDocument;
+      this._layoutObserver = new doc.defaultView.ResizeObserver(() => this.requestRender());
+      const board = doc.getElementById(this.boardId);
+      for (let parent = board.parentElement; parent; parent = parent.parentElement) {
+        this._layoutObserver.observe(parent);
+      }
+    }
+
     if (this.itemId != null) {
       const filterId = this.layout.filterId ?? this.fetchData?.filterId ?? this.data?.filterId;
       this.bindHighlight({ filterId });
@@ -59675,7 +59952,7 @@ class WebGLPlotBase extends Plot {
   }
 
   highlightItems(ids = this.highlightedItemIds) {
-    const container = select$1(`#${this.id}`);
+    const container = select$1(this.element);
     if (!ids.includes(this.itemId)) {
       container.style("outline-width", "0px");
       return;
@@ -59895,6 +60172,8 @@ class WebGLPlotBase extends Plot {
   }
 
   remove() {
+    this._layoutObserver?.disconnect();
+    this._layoutObserver = null;
     super.remove();
     this.renderObserverId = null;
 
@@ -59926,22 +60205,32 @@ class WebGLPlotBase extends Plot {
     let visibleTop = Math.max(plotRect.top, canvasRect.top);
     let visibleBottom = Math.min(plotRect.bottom, canvasRect.bottom);
 
-    // The shared canvas sits outside the board and its scrollable groups.
-    // Reproduce their overflow clipping in the scissor rectangle.
-    for (const id of this.ancestorIds ?? []) {
-      if (id === "context") {
+    // A window-wide canvas sits outside the plot's scrolling ancestors.
+    // Clip to each scrollport's inner bounds, excluding borders and scrollbars.
+    const element = plotArea.node();
+    const doc = element.ownerDocument;
+    const win = doc.defaultView;
+    if (win.getComputedStyle(element).visibility !== "visible") {
+      return;
+    }
+    for (let parent = element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
+      const style = win.getComputedStyle(parent);
+      const clipX = style.overflowX !== "visible";
+      const clipY = style.overflowY !== "visible";
+      if (!clipX && !clipY) {
         continue;
       }
-      const clipId = id === this.boardId ? id : `${id}-component-plot-area`;
-      const ancestor = document.getElementById(clipId);
-      if (!ancestor) {
-        continue;
+      const rect = parent.getBoundingClientRect();
+      if (clipX) {
+        const left = rect.left + parent.clientLeft;
+        visibleLeft = Math.max(visibleLeft, left);
+        visibleRight = Math.min(visibleRight, left + parent.clientWidth);
       }
-      const bounds = ancestor.getBoundingClientRect();
-      visibleLeft = Math.max(visibleLeft, bounds.left);
-      visibleRight = Math.min(visibleRight, bounds.right);
-      visibleTop = Math.max(visibleTop, bounds.top);
-      visibleBottom = Math.min(visibleBottom, bounds.bottom);
+      if (clipY) {
+        const top = rect.top + parent.clientTop;
+        visibleTop = Math.max(visibleTop, top);
+        visibleBottom = Math.min(visibleBottom, top + parent.clientHeight);
+      }
     }
     if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) {
       return;
@@ -60054,7 +60343,7 @@ class WebGLPlotBase extends Plot {
   getOverlappingBoxesInClipSpace(currentRect) {
     const currentBoxId = this.boxId;
     const idParts = (currentBoxId || "").split("-");
-    const allBoxNodes = select$1(`#${this.boardId}`).selectAll(".board-box").nodes();
+    const allBoxNodes = select$1(this.ownerDocument.getElementById(this.boardId)).selectAll(".board-box").nodes();
     const allBoxIds = allBoxNodes.map((box) => box.id);
 
     // Each level adds "-box-<number>" to the parent ID. Collect the current
@@ -62332,7 +62621,7 @@ class TriMesh3D extends WebGLPlotBase {
     }
 
     const gradientId = `${this.id}-colorbar-gradient`;
-    let gradient = defs.select(`#${gradientId}`);
+    let gradient = defs.select(() => this.ownerDocument.getElementById(gradientId));
     if (gradient.empty()) {
       gradient = defs.append("linearGradient")
         .attr("id", gradientId)
@@ -67369,9 +67658,56 @@ function shadeGltfMesh(node, onReplace) {
   }
 }
 
-// Put one parsed glTF model in a scene supplied by the host.
+// Display one glTF model on a standalone or shared WebGL canvas.
 
-class GLTFRenderer {
+const type = "GLTFViewer";
+const surface = "webgl";
+
+const vector = {
+  type: "array",
+  minItems: 3,
+  maxItems: 3,
+  items: { type: "number" },
+};
+const schema = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    required: ["url"],
+    properties: { url: nonblank, itemId },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...commonLayout,
+      margin: { ...margin, required: ["top", "right", "bottom", "left"] },
+      cameraDirection: vector,
+      cameraUp: vector,
+      cameraSync: { type: "boolean" },
+      filterId: nonblank,
+    },
+  },
+  state: { type: "object", additionalProperties: false, properties: {} },
+};
+
+function validate({ layout }) {
+  const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
+  for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
+    const lengthSquared = axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2;
+    if (!Number.isFinite(lengthSquared) || lengthSquared === 0) {
+      throw new TypeError(`Expected a nonzero vector of finite length at layout.${name}.`);
+    }
+  }
+
+  const [x, y, z] = cameraDirection;
+  const [u, v, w] = cameraUp;
+  if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
+    throw new TypeError("The camera direction and up vector must not be parallel.");
+  }
+}
+
+class Renderer {
   constructor({ scene }) {
     this.scene = scene;
     this.modelRoot = null;
@@ -67510,10 +67846,8 @@ function frameGLTF(camera, controls, modelRoot, direction = [0, 0, 1]) {
   camera.updateMatrixWorld();
 }
 
-// Display one glTF model in the shared WebGL canvas.
-
-class GLTFViewer extends WebGLPlotBase {
-  static componentType = "GLTFViewer";
+class Component extends WebGLPlotBase {
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -67526,6 +67860,7 @@ class GLTFViewer extends WebGLPlotBase {
     this.modelRenderer = null;
     this._lastUrl = null;
     this._pendingModel = null;
+    this._fitOnResize = false;
   }
 
   get modelRoot() {
@@ -67540,6 +67875,35 @@ class GLTFViewer extends WebGLPlotBase {
       position: [0, 0, 5],
       up: this.layout.cameraUp,
     };
+  }
+
+  configureControls(controls) {
+    if (this.boardState?.embedded) {
+      // A reset should stop any residual movement from a drag.
+      controls.enableDamping = false;
+    }
+  }
+
+  onControlsChange() {
+    // Keep a user-selected or synchronised view when a pane changes width.
+    this._fitOnResize = false;
+  }
+
+  resizeCamera() {
+    const aspect = this.camera?.aspect;
+    super.resizeCamera();
+    if (this._fitOnResize && aspect !== this.camera?.aspect) {
+      this.resetView();
+    }
+  }
+
+  resetView() {
+    if (!this.modelRoot) {
+      return;
+    }
+    frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
+    this._fitOnResize = this.boardState?.embedded === true;
+    this.requestRender();
   }
 
   async updateContent() {
@@ -67580,10 +67944,10 @@ class GLTFViewer extends WebGLPlotBase {
         return;
       }
 
-      this.modelRenderer ??= new GLTFRenderer({ scene: this.scene });
+      this.modelRenderer ??= new Renderer({ scene: this.scene });
       this.modelRenderer.update({ gltf });
       if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
-        frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
+        this.resetView();
       }
       this._lastUrl = url;
     } catch (error) {
@@ -67605,6 +67969,18 @@ class GLTFViewer extends WebGLPlotBase {
     super.remove();
   }
 }
+
+var GLTFViewer = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type,
+  surface: surface,
+  schema: schema,
+  validate: validate,
+  Renderer: Renderer,
+  disposeGLTF: disposeGLTF,
+  frameGLTF: frameGLTF,
+  Component: Component
+});
 
 // Initialise dimension-driven cuts for SVG and WebGL line plots.
 
@@ -67639,25 +68015,6 @@ function bindLineCuts(plot, xRange, yRange) {
     cut.value = dimensionValues.get(name);
   }
   plot.cuts = [...cutsByDimension.values()];
-}
-
-// Create the local SVG surface and optional tooltip for a plot.
-
-class SvgPlotBase extends Plot {
-  createPlotArea() {
-    this.addPlotAreaSvg();
-
-    if (this.layout.enableTips === false) {
-      return;
-    }
-
-    const container = select$1(`#${this.id}`);
-    container.select(".tool-tip").remove();
-    container
-      .append("div")
-      .attr("class", "tool-tip")
-      .style("opacity", 0);
-  }
 }
 
 // Connect board profiles, shared dimensions and linked highlights to SVG lines.
@@ -68844,109 +69201,6 @@ class MetaDataScatter extends SvgPlotBase {
   }
 }
 
-// Connect a board's current filter to a histogram.
-
-class MetaDataHistogram extends SvgPlotBase {
-  static componentType = "MetaDataHistogram";
-
-  constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = axisMargins(options.layout.margin);
-    options.layout.highlightItems ??= true;
-    super(options);
-    this.dimId = null;
-    this.dimension = null;
-    this.histogramRenderer = null;
-    this.preview = null;
-  }
-
-  initBindings() {
-    super.initBindings();
-    this.bindFilterFromData();
-  }
-
-  bindFilter(options) {
-    const previous = this.filter;
-    const filter = super.bindFilter(options);
-    // A mouseup can arrive before the next scheduled draw.
-    if (previous !== filter) {
-      this.releaseDimension();
-    }
-    return filter;
-  }
-
-  updateContent() {
-    const property = this.data?.property;
-    const filter = this.filter;
-    const dimId = filter?.continuousProperties.indexOf(property);
-    const dimension = filter?.continuousDims?.[dimId];
-    const fullExtent = filter?.continuousExtents?.[property];
-    if (dimension !== this.dimension) {
-      this.releaseDimension();
-    }
-    if (!dimension || fullExtent?.[0] == null) {
-      return;
-    }
-
-    if (!this.histogramRenderer) {
-      this.dimension = dimension;
-      this.dimId = dimId;
-      this.histogramRenderer = new HistogramRenderer({
-        element: this.plotAreaSel.node(),
-        onBrush: (event) => this.handleBrush(event),
-      });
-    }
-
-    // Include this dimension's own constraint when counting the visible rows.
-    this.histogramRenderer.update({
-      items: dimension.top(Infinity),
-      property,
-      fullExtent,
-      range: filter.continuousFilterSelectedRanges[dimId],
-      width: this.plotAreaWidth,
-      height: this.plotAreaHeight,
-      layout: this.layout,
-    });
-  }
-
-  handleBrush({ range, brushing }) {
-    const filter = this.filter;
-    const dimId = this.dimId;
-    if (brushing && !this.preview) {
-      const committed = filter.continuousFilterSelectedRanges[dimId] ?? [];
-      this.preview = { filter, dimId, range: committed.slice() };
-    }
-    if (!brushing) {
-      this.preview = null;
-    }
-    filter.requestSetContinuousFilterRange.state = { dimId, range, brushing };
-  }
-
-  highlightItems(ids = this.highlightedItemIds) {
-    this.histogramRenderer?.highlightItems(ids);
-  }
-
-  releaseDimension() {
-    this.histogramRenderer?.destroy();
-    this.histogramRenderer = null;
-    this.dimension = null;
-    this.dimId = null;
-
-    // Roll back an interrupted preview on the original filter. Publish a
-    // completed selection so linked views that ignore previews agree again.
-    if (this.preview) {
-      const { filter, dimId, range } = this.preview;
-      this.preview = null;
-      filter.requestSetContinuousFilterRange.state = { dimId, range, brushing: false };
-    }
-  }
-
-  remove() {
-    this.releaseDimension();
-    super.remove();
-  }
-}
-
 // Display a tiled glTF dataset in the shared WebGL canvas.
 
 class ExtractTilesViewer extends WebGLPlotBase {
@@ -69731,14 +69985,14 @@ function getPlotClasses() {
   return [
     PlotGroup,
     TriMesh3D,
-    GLTFViewer,
+    Component,
     LineSeries,
     LineSeriesGL,
     DimensionSliders,
     MetaDataBarChart,
     MetaDataRankCorrBarChart,
     MetaDataScatter,
-    MetaDataHistogram,
+    Component$1,
     ExtractTilesViewer,
   ];
 }
@@ -69754,7 +70008,7 @@ function getComponentFromType(type) {
 
 const filterPlotDefinitions = {
   Histogram: {
-    componentType: MetaDataHistogram.componentType,
+    componentType: type$1,
     dataNeeded: [{ name: "property", type: "continuous" }],
     getTitle: ({ property }) => property,
   },
@@ -69834,6 +70088,7 @@ class Box extends Box$1 {
     options ||= {};
     options.boxesSharedStateKeys = ["boxId", "itemId"];
     super(options);
+    this._defaultComponentMargin = options.componentMargin == null;
 
     const fetchByItemIds = createCommand(this, this.fetchDataByItemIds);
     const fetchByFilter = createCommand(this, this.fetchDataByFilter);
@@ -69863,10 +70118,28 @@ class Box extends Box$1 {
     }
   }
 
+  get embedded() {
+    return this.sharedStateByAncestorId?.[this.boardId]?.state?.embedded;
+  }
+
+  setSize() {
+    // Embedded boards size their own rows, including on a width change.
+    if (this.embedded && this.parentBoxId === this.boardId) {
+      return;
+    }
+    super.setSize();
+  }
+
   make() {
+    if (this.embedded) {
+      this.fixed = true;
+      if (this._defaultComponentMargin) {
+        this.componentMargin = { top: 0, right: 0, bottom: 0, left: 0 };
+      }
+    }
     super.make();
     // Only a click on the board background should open the plot group selector.
-    select$1(`#${this.id}`).on("click", (event) => {
+    select$1(this.ownerDocument.getElementById(this.id)).on("click", (event) => {
       event.stopPropagation();
     });
   }
@@ -70070,6 +70343,14 @@ class WebGLRenderEvent extends Observable {
   }
 
   set state(value) {
+    if (this.manager?.existingRenderer) {
+      this.manager.redraw(this, value);
+      return;
+    }
+    this.draw(value);
+  }
+
+  draw(value) {
     this._state = value;
     // A flagged Observable signals a redraw without arguments and resets after delivery.
     const pulse = this.flag && value;
@@ -70098,13 +70379,29 @@ class Scheduler {
     this.stopped = false;
     this.jobs = new Map();
     this._loop = this._loop.bind(this);
-    this._frame = requestAnimationFrame(this._loop);
+    this.window = globalThis;
+    this._frame = this.window.requestAnimationFrame(this._loop);
+  }
+
+  setWindow(win) {
+    if (win && win !== this.window && !this.stopped) {
+      this.window.cancelAnimationFrame(this._frame);
+      this.window = win;
+      this._frame = win.requestAnimationFrame(this._loop);
+    }
   }
 
   markDirty() {
     if (!this.stopped) {
       this.dirty = true;
     }
+  }
+
+  // A sibling board may already have started this frame's shared draw.
+  takeRedraw() {
+    const requested = this.dirty;
+    this.dirty = false;
+    return requested;
   }
 
   scheduleJob(key, job) {
@@ -70121,7 +70418,7 @@ class Scheduler {
   stop() {
     this.stopped = true;
     if (this._frame !== null) {
-      cancelAnimationFrame(this._frame);
+      this.window.cancelAnimationFrame(this._frame);
       this._frame = null;
     }
     this.dirty = false;
@@ -70136,8 +70433,7 @@ class Scheduler {
     }
 
     try {
-      if (this.dirty && this.renderEvent) {
-        this.dirty = false;
+      if (this.renderEvent && this.takeRedraw()) {
         runFrameTask("Board render failed", () => {
           this.renderEvent.state = { redraw: true };
         });
@@ -70159,7 +70455,7 @@ class Scheduler {
       }
     } finally {
       if (!this.stopped) {
-        this._frame = requestAnimationFrame(this._loop);
+        this._frame = this.window.requestAnimationFrame(this._loop);
       }
     }
   }
@@ -70233,9 +70529,10 @@ class PlotInteractionController {
       return { modal: null, modalContent: null };
     }
 
+    const doc = this.board.ownerDocument;
     return {
-      modal: select$1(`#${boardId}-modal`),
-      modalContent: select$1(`#${boardId}-modal-content`),
+      modal: select$1(doc.getElementById(`${boardId}-modal`)),
+      modalContent: select$1(doc.getElementById(`${boardId}-modal-content`)),
     };
   }
 
@@ -70592,22 +70889,41 @@ class PlotInteractionController {
 
 // Host a board-box tree and coordinate its plots on the shared renderer.
 
+function embeddedLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 } = {}) {
+  if (!Number.isSafeInteger(columns) || columns < 1) {
+    throw new RangeError("Expected a positive integer for layout.columns.");
+  }
+  if (!Number.isFinite(gap) || gap < 0) {
+    throw new RangeError("Expected a nonnegative layout.gap.");
+  }
+  if (![height, minColumnWidth].every(size => Number.isFinite(size) && size > 0)) {
+    throw new RangeError("Expected positive values for layout.height and layout.minColumnWidth.");
+  }
+  return { columns, gap, height, minColumnWidth };
+}
+
 class Board extends Board$1 {
   constructor(options) {
     options ||= {};
     super(options);
+
+    this.embedded = options.embedded === true;
+    if (this.embedded) {
+      this.fixed = true;
+      this.layout = embeddedLayout(options.layout);
+    }
 
     // Register the order update before any plot subscribes to the render pass.
     const render = new WebGLRenderEvent({ flag: true, state: false });
     render.subscribe(this.webGLRenderOrderUpdate.bind(this));
     const setTrafficLight = createCommand(this, this.setTrafficLightColor, "green");
     const scheduler = new Scheduler(render);
-    const plotInteractions = new PlotInteractionController(this);
+    const plotInteractions = this.embedded ? null : new PlotInteractionController(this);
 
-    this.downloadIcon = options.downloadIcon === undefined ? true : options.downloadIcon;
+    this.downloadIcon = !this.embedded && (options.downloadIcon ?? true);
     this.sharedState = {
       ...this.sharedState,
-      state: { trafficLight: "green" },
+      state: { trafficLight: "green", embedded: this.embedded },
       services: { scheduler, plotInteractions },
       events: {
         boxes: { update: this.sharedState.requestUpdateBoxes },
@@ -70620,21 +70936,51 @@ class Board extends Board$1 {
     this._mount = null;
   }
 
-  make() {
+  make(element) {
     if (this.removed || this._mount) {
       return;
     }
 
     // board-box renames and styles the caller's element in place. Save the
     // original attributes before mounting so remove() can return the element.
-    const target = select$1(`#${this.targetId}`);
+    const node = element ?? this.ownerDocument.getElementById(this.targetId);
+    if (!node?.isConnected) {
+      throw new Error("A board needs a connected target element.");
+    }
+    if (this.sharedState.ownerDocument && node.ownerDocument !== this.sharedState.ownerDocument) {
+      throw new Error("Mount the board in the same window as its WebGL manager.");
+    }
+    // When the caller passed the element directly, remember where to reopen it.
+    if (node.id) {
+      this.targetId = node.id;
+    }
+    const target = select$1(node);
     this._mount = {
       target,
       id: target.attr("id"),
       className: target.attr("class"),
       style: target.attr("style"),
+      width: node.style.width,
     };
-    super.make();
+    super.make(node);
+
+    if (this.embedded) {
+      // Leave ordinary scrolling to the page. Shift-wheel reaches plot zoom controls.
+      target.on("wheel.dbslice", (event) => {
+        if (!event.shiftKey) {
+          event.stopPropagation();
+        }
+      }, { capture: true, passive: true });
+
+      const observer = new node.ownerDocument.defaultView.ResizeObserver(() => {
+        if (!this.removed && this.width !== node.clientWidth) {
+          this.update();
+        }
+      });
+      this._mount.observer = observer;
+      observer.observe(node);
+      return;
+    }
 
     this._mount.modal = target.append("div")
       .attr("class", "modal")
@@ -70697,9 +71043,55 @@ class Board extends Board$1 {
     }
   }
 
+  update() {
+    if (this.embedded) {
+      if (!this._mount) {
+        return;
+      }
+      const { target, observer, width, className } = this._mount;
+      if (!observer) {
+        // board-box sets pixel dimensions before calling update() on first mount.
+        target.style("width", width || null);
+        if (className) {
+          target.classed(className, true);
+        }
+      }
+      this.width = target.node().clientWidth;
+      if (!this.width) {
+        // A hidden pane still needs to clear its former area on the shared canvas.
+        this.sharedState.services.scheduler.markDirty();
+        return;
+      }
+      this.arrangeBoxes();
+      target.style("height", `${this.height}px`);
+    }
+    super.update();
+  }
+
+  arrangeBoxes() {
+    const { columns, height, gap, minColumnWidth } = this.layout;
+    const available = Math.floor((this.width + gap) / (minColumnWidth + gap));
+    const count = Math.max(1, Math.min(this.boxes.length, columns, available));
+    const rows = Math.ceil(this.boxes.length / count);
+    const width = (this.width - (count - 1) * gap) / count;
+    this.height = rows * height + Math.max(0, rows - 1) * gap;
+
+    // Only the board's direct children share this grid. Nested boxes retain
+    // their own sizing rules and the same plot instances across resizes.
+    this.boxes.forEach((box, index) => {
+      box.width = width;
+      box.height = height;
+      box.x = (index % count) * (width + gap);
+      box.y = Math.floor(index / count) * (height + gap);
+    });
+  }
+
   toJson() {
     const board = super.toJson();
     board.position.downloadIcon = this.downloadIcon;
+    if (this.embedded) {
+      board.options = { embedded: true, layout: { ...this.layout } };
+    }
     return board;
   }
 
@@ -70709,6 +71101,7 @@ class Board extends Board$1 {
     }
 
     this.removed = true;
+    this._mount?.observer?.disconnect();
     this.sharedState.preventZoom = true;
     this.sharedState.services.scheduler.stop();
 
@@ -70728,18 +71121,24 @@ class Board extends Board$1 {
     const mounted = this._mount !== null;
     if (mounted) {
       const { target, id, className, style, modal, toolbar } = this._mount;
-      target.on("click.dbslice", null);
+      target.on(".dbslice", null);
       if (!this.fixed) {
         target.interrupt().on(".zoom", null).property("__zoom", null);
       }
       modal?.remove();
       toolbar?.remove();
+      // Editors may detach a section before teardown. In that case board-box
+      // has disposed the plots but document lookups cannot remove their nodes.
+      if (!target.node().isConnected) {
+        target.selectAll(":scope > .board-box").remove();
+      }
       target.attr("id", id).attr("class", className).attr("style", style);
       this._mount = null;
     }
 
     this._unregister?.(mounted);
     this._unregister = null;
+    delete this.sharedState.ownerDocument;
     delete this.sharedStateByAncestorId.context;
   }
 
@@ -70752,13 +71151,13 @@ class Board extends Board$1 {
   }
 
   plotGroupModal() {
-    this.sharedState.services.plotInteractions.openBoardPlotGroupSelector(this);
+    this.sharedState.services.plotInteractions?.openBoardPlotGroupSelector(this);
   }
 
   positionPlotGroup() {}
 
   webGLRenderOrderUpdate() {
-    const board = globalThis.document?.getElementById(this.id);
+    const board = this.ownerDocument?.getElementById(this.id);
     if (!board) {
       return;
     }
@@ -70789,12 +71188,8 @@ class Board extends Board$1 {
   }
 
   clearWebGLRenderer() {
-    const renderer = this.sharedStateByAncestorId?.context?.services?.renderer;
-    if (!renderer) {
-      return;
-    }
-    renderer.setClearColor(0x000000, 0);
-    renderer.clear();
+    // The shared drawing buffer must include the other boards after a clear.
+    this.sharedState.events.webgl.render.manager?.redraw();
   }
 
   setTrafficLightColor(status) {
@@ -70805,66 +71200,202 @@ class Board extends Board$1 {
       this.fetchCount--;
     }
 
-    const board = select$1(`#${this.id}`);
+    const board = select$1(this.ownerDocument?.getElementById(this.id));
     const colour = this.fetchCount > 0 ? "yellow" : "green";
     board.select(".board-traffic-light").attr("fill", colour);
   }
 }
 
-// Share data, filters and one WebGL renderer among a set of boards.
+// Share a lazy Three.js renderer across boards in one application window.
 
-function createRenderer() {
-  const renderer = new WebGLRenderer({
-    alpha: true,
-    logarithmicDepthBuffer: true,
-    stencil: true,
-    antialias: true,
-  });
-  renderer.setScissorTest(true);
-  renderer.outputColorSpace = SRGBColorSpace;
+class WebGLManager {
+  constructor({ window: win = globalThis.window } = {}) {
+    this.window = win;
+    this.boards = new Set();
+    this._renderer = null;
+    this.disposed = false;
+    this.resize = this.resize.bind(this);
+    this.requestRender = this.requestRender.bind(this);
+  }
 
-  const canvas = renderer.domElement;
-  canvas.id = "dbslice-canvas";
-  Object.assign(canvas.style, {
-    position: "absolute",
-    top: "0",
-    left: "0",
-    width: "100%",
-    height: "100%",
-    zIndex: "1",
-    pointerEvents: "none",
-  });
-  document.body.append(canvas);
-  return renderer;
+  get existingRenderer() {
+    return this._renderer;
+  }
+
+  get renderer() {
+    if (this.disposed) {
+      throw new Error("The WebGL manager has been disposed.");
+    }
+    if (this._renderer) {
+      return this._renderer;
+    }
+
+    const doc = this.window.document;
+    const canvas = doc.createElement("canvas");
+    const renderer = new WebGLRenderer({
+      canvas,
+      alpha: true,
+      logarithmicDepthBuffer: true,
+      stencil: true,
+      antialias: true,
+    });
+    renderer.setScissorTest(true);
+    renderer.outputColorSpace = SRGBColorSpace;
+
+    canvas.className = "dbslice-canvas";
+    if (!doc.getElementById("dbslice-canvas")) {
+      canvas.id = "dbslice-canvas";
+    }
+    Object.assign(canvas.style, {
+      position: "fixed",
+      top: "0",
+      left: "0",
+      width: "100%",
+      height: "100%",
+      zIndex: "var(--dbslice-canvas-z, 1)",
+      pointerEvents: "none",
+    });
+    doc.body.append(canvas);
+    this._renderer = renderer;
+    this.window.addEventListener("resize", this.resize);
+    // Scroll does not bubble. Capture it from the page and nested pane scrollers.
+    this.window.addEventListener("scroll", this.requestRender, true);
+    this.resize();
+    return renderer;
+  }
+
+  register(board) {
+    if (this.disposed) {
+      throw new Error("The WebGL manager has been disposed.");
+    }
+    this.boards.add(board);
+    board.sharedState.ownerDocument = this.window?.document;
+    board.sharedState.events.webgl.render.manager = this;
+    board.sharedState.services.scheduler.setWindow(this.window);
+  }
+
+  unregister(board, mounted) {
+    this.boards.delete(board);
+    board.sharedState.events.webgl.render.manager = null;
+    if (mounted && this._renderer) {
+      this.redraw();
+    }
+  }
+
+  resize() {
+    const renderer = this._renderer;
+    if (!renderer) {
+      return;
+    }
+    const { clientWidth, clientHeight } = renderer.domElement;
+    const size = renderer.getSize(new Vector2());
+    const ratio = this.window.devicePixelRatio;
+    if (ratio === renderer.getPixelRatio() &&
+        size.width === clientWidth && size.height === clientHeight) {
+      return;
+    }
+
+    // Supply CSS pixels. The drawing buffer follows the window's pixel ratio.
+    renderer.setDrawingBufferSize(clientWidth, clientHeight, ratio);
+    this.requestRender();
+  }
+
+  requestRender() {
+    if (!this._renderer) {
+      return;
+    }
+    // The first live board's scheduler coalesces scroll and resize events.
+    const [board] = this.boards;
+    board?.sharedState.services.scheduler.markDirty();
+  }
+
+  redraw(source, value) {
+    const renderer = this._renderer;
+    if (!renderer || this.drawing) {
+      return;
+    }
+    this.drawing = true;
+    try {
+      // Clear stale pixels left by a scroll or a removed plot before applying
+      // the per-plot scissor and depth clears.
+      renderer.setScissorTest(false);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.setScissorTest(true);
+
+      for (const board of this.boards) {
+        const { events, services } = board.sharedState;
+        const render = events.webgl.render;
+        if (render === source) {
+          render.draw(value);
+        } else if (services.scheduler.takeRedraw()) {
+          render.draw({ redraw: true });
+        } else if (render.observers.some(entry => entry.data?.boxId)) {
+          render.draw(true);
+        }
+      }
+    } finally {
+      this.drawing = false;
+    }
+  }
+
+  dispose() {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    for (const board of this.boards) {
+      this.unregister(board, false);
+    }
+    const renderer = this._renderer;
+    if (renderer) {
+      this.window.removeEventListener("resize", this.resize);
+      this.window.removeEventListener("scroll", this.requestRender, true);
+      renderer.domElement.remove();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      this._renderer = null;
+    }
+  }
+}
+
+// Share named datasets, filters and WebGL services between a context's boards.
+
+function checkId(id, kind) {
+  if (typeof id !== "string" || !id.trim()) {
+    throw new TypeError(`Expected a nonblank ${kind} ID.`);
+  }
+}
+
+function register(entries, resource, id, kind) {
+  checkId(id, kind);
+  // Dataset.createFilter() copies its dataset ID. Renaming the dataset would
+  // silently break existing bindings, including ones in another context.
+  if (resource.id !== undefined && resource.id !== id) {
+    throw new Error(`This ${kind} is already registered as "${resource.id}".`);
+  }
+  if (entries.includes(resource)) {
+    return resource;
+  }
+  if (entries.some(entry => entry.id === id)) {
+    throw new Error(`Duplicate ${kind} ID "${id}".`);
+  }
+  resource.id = id;
+  entries.push(resource);
+  return resource;
 }
 
 class Context extends Context$1 {
-  constructor() {
+  constructor({ idPrefix = "", webgl } = {}) {
     super();
-
-    this._renderer = null;
-    this.resizeCanvas = () => {
-      const renderer = this._renderer;
-      if (!renderer) {
-        return;
-      }
-
-      // Both sizes are in CSS pixels. A change of pixel ratio alone can still
-      // require a different drawing buffer, even when the layout is unchanged.
-      const { clientWidth, clientHeight } = renderer.domElement;
-      const size = renderer.getSize(new Vector2());
-      if (renderer.getPixelRatio() !== window.devicePixelRatio) {
-        renderer.setPixelRatio(window.devicePixelRatio);
-      } else if (size.width === clientWidth && size.height === clientHeight) {
-        return;
-      }
-
-      // Keep the percentage CSS size. Three.js converts the buffer to device pixels.
-      renderer.setSize(clientWidth, clientHeight, false);
-      for (const board of this.boards) {
-        board.sharedState.services.scheduler.markDirty();
-      }
-    };
+    if (typeof idPrefix !== "string" || /\s/.test(idPrefix)) {
+      throw new TypeError("Expected an idPrefix without whitespace.");
+    }
+    this.idPrefix = idPrefix;
+    this.webgl = webgl ?? new WebGLManager();
+    this._ownsWebGL = webgl == null;
+    this.disposed = false;
+    this.resizeCanvas = this.webgl.resize;
 
     this.metaData = { datasets: [], filters: [] };
     const createFilter = createCommand(this, this.createNewFilter);
@@ -70883,12 +71414,12 @@ class Context extends Context$1 {
         showFilters: false,
       },
       services: {
+        get existingRenderer() {
+          return context.disposed ? null : context.webgl.existingRenderer;
+        },
         get renderer() {
-          if (!context._renderer) {
-            context._renderer = createRenderer();
-            context._watchCanvas();
-          }
-          return context._renderer;
+          context._assertActive();
+          return context.webgl.renderer;
         },
       },
       events: {
@@ -70901,55 +71432,40 @@ class Context extends Context$1 {
     this.maxFilter = 0;
   }
 
-  // A host may request the canvas before mounting its first board. A WebGL
-  // plot may also be added to an existing set of SVG boards.
-  _watchCanvas() {
-    if (this.boards.length) {
-      window.addEventListener("resize", this.resizeCanvas);
-    }
-    this.resizeCanvas();
+  get getNewBoardId() {
+    const id = super.getNewBoardId;
+    return this.idPrefix ? `${this.idPrefix}-${id}` : id;
   }
 
-  addBoard(board) {
-    if (board.removed) {
-      throw new Error("A removed board cannot be registered again.");
+  _assertActive() {
+    if (this.disposed) {
+      throw new Error("The context has been disposed.");
     }
+  }
 
+  addBoard(boardOrOptions = {}) {
+    this._assertActive();
+    if (this.webgl.disposed) {
+      throw new Error("The WebGL manager has been disposed.");
+    }
+    // Preserve the board-box return value for an existing board. Supplying
+    // options instead constructs and returns the registered board.
+    const supplied = boardOrOptions instanceof Board;
+    const boxes = boardOrOptions.boxes ?? [];
+    if (!Array.isArray(boxes) || boxes.some(box => !(box instanceof Box$1))) {
+      throw new TypeError("Expected Box instances. Use addBoardFromJson for saved descriptions.");
+    }
+    const board = supplied ? boardOrOptions : new Board(boardOrOptions);
+    if (board.removed || board.sharedStateByAncestorId.context) {
+      throw new Error("A removed or registered board cannot be registered again.");
+    }
     const id = super.addBoard(board);
-    if (this._renderer && this.boards.length === 1) {
-      this._watchCanvas();
-    }
-
-    // Board.remove() can also be called directly. Either route must release
-    // the last resize listener and redraw any boards sharing this canvas.
+    this.webgl.register(board);
     board._unregister = (mounted) => {
-      const index = this.boards.indexOf(board);
-      if (index < 0) {
-        return;
-      }
-
-      this.boards.splice(index, 1);
-      const renderer = this._renderer;
-      if (!renderer) {
-        return;
-      }
-      if (!this.boards.length) {
-        window.removeEventListener("resize", this.resizeCanvas);
-      }
-      if (!mounted) {
-        return;
-      }
-
-      // Clear the whole canvas even if the last draw was clipped to one plot.
-      const clipped = renderer.getScissorTest();
-      renderer.setScissorTest(false);
-      renderer.clear();
-      renderer.setScissorTest(clipped);
-      for (const sibling of this.boards) {
-        sibling.sharedState.services.scheduler.markDirty();
-      }
+      this.boards.splice(this.boards.indexOf(board), 1);
+      this.webgl.unregister(board, mounted);
     };
-    return id;
+    return supplied ? id : board;
   }
 
   removeBoard(boardOrId) {
@@ -70962,33 +71478,83 @@ class Context extends Context$1 {
     return true;
   }
 
-  addDataset(dataset) {
-    const id = `dataset-${this.maxDataset}`;
-    this.maxDataset++;
-    dataset.id = id;
-    this.metaData.datasets.push(dataset);
-  }
-
-  addFilter(filter) {
-    const id = `filter-${this.maxFilter}`;
-    this.maxFilter++;
-    filter.id = id;
-    this.metaData.filters.push(filter);
-  }
-
-  createNewFilter(data) {
-    const datasetId = data.datasetId;
-    const datasets = this.sharedState.state.datasets;
-    const dataset = datasets.find((entry) => entry.id === datasetId);
-    if (!dataset) {
+  dispose() {
+    if (this.disposed) {
       return;
     }
+    this.disposed = true;
+    for (const board of [...this.boards]) {
+      board.remove();
+    }
+    for (const group of Object.values(this.sharedState.events)) {
+      for (const command of Object.values(group)) {
+        command.observers.length = 0;
+      }
+    }
+    const { datasets, filters, dimensions, derivedData } = this.sharedState.state;
+    for (const entries of [datasets, filters, dimensions, derivedData]) {
+      entries.length = 0;
+    }
+    if (this._ownsWebGL) {
+      this.webgl.dispose();
+    }
+  }
 
-    const filter = dataset.createFilter();
-    this.addFilter(filter);
+  getDataset(id) {
+    return this.metaData.datasets.find(dataset => dataset.id === id);
+  }
+
+  addDataset(dataset, id = dataset.id) {
+    this._assertActive();
+    if (id === undefined) {
+      do {
+        id = `dataset-${this.maxDataset++}`;
+      } while (this.getDataset(id));
+    }
+    return register(this.metaData.datasets, dataset, id, "dataset");
+  }
+
+  getFilter(id) {
+    return this.metaData.filters.find(filter => filter.id === id);
+  }
+
+  addFilter(filter, id = filter.id) {
+    this._assertActive();
+    if (id === undefined) {
+      do {
+        id = `filter-${this.maxFilter++}`;
+      } while (this.getFilter(id));
+    }
+    return register(this.metaData.filters, filter, id, "filter");
+  }
+
+  getOrCreateFilter(id, datasetId) {
+    this._assertActive();
+    checkId(id, "filter");
+    const dataset = this.getDataset(datasetId);
+    if (!dataset) {
+      throw new Error(`Unknown dataset "${datasetId}".`);
+    }
+    const filter = this.getFilter(id);
+    if (filter) {
+      if (filter.datasetId !== datasetId) {
+        throw new Error(`Filter "${id}" already belongs to dataset "${filter.datasetId}".`);
+      }
+      return filter;
+    }
+    return this.addFilter(dataset.createFilter(), id);
+  }
+
+  createNewFilter({ datasetId }) {
+    this._assertActive();
+    const dataset = this.getDataset(datasetId);
+    if (dataset) {
+      return this.addFilter(dataset.createFilter());
+    }
   }
 
   createDerivedDataStore(data) {
+    this._assertActive();
     const store = {
       name: data.name,
       data: [],
@@ -70998,6 +71564,7 @@ class Context extends Context$1 {
   }
 
   saveToDerivedData(data) {
+    this._assertActive();
     const matchesName = (entry) => entry.name === data.name;
     let store = this.sharedState.state.derivedData.find(matchesName);
     if (!store) {
@@ -71019,6 +71586,7 @@ class Context extends Context$1 {
   }
 
   createDimension(data) {
+    this._assertActive();
     const dimensions = this.sharedState.state.dimensions;
     const existing = dimensions.find((entry) => entry.name === data.name);
     if (existing) {
@@ -71038,6 +71606,7 @@ class Context extends Context$1 {
   }
 
   setDimension(data) {
+    this._assertActive();
     const dimensions = this.sharedState.state.dimensions;
     const dimension = dimensions.find((entry) => entry.name === data.name);
     if (dimension) {
@@ -71048,13 +71617,8 @@ class Context extends Context$1 {
   addBoardFromJson(boardJson) {
     // Resolve all declarations first. An unknown plot must not register a partial board.
     const boxes = (boardJson.boxes ?? []).map(createBoxFromJson);
-    const board = new Board({ ...boardJson.position, ...boardJson.options });
+    const board = this.addBoard({ ...boardJson.position, ...boardJson.options, boxes });
     board.showPlotGroupModalOnStart = false;
-    this.addBoard(board);
-
-    for (const box of boxes) {
-      board.addBox(box);
-    }
     return board;
   }
 }
@@ -73264,4 +73828,4 @@ class Dataset {
   }
 }
 
-export { BarChartRenderer, Board, Box, Context, Dataset, Filter, HistogramRenderer, LineSeries, LineSeriesGL, LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, ScatterRenderer, TriMesh3D, getDataFilterFunc, svgToPng };
+export { BarChartRenderer, Board, Box, Context, Dataset, Filter, GLTFViewer, Renderer$1 as HistogramRenderer, LineSeries, LineSeriesGL, LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, ScatterRenderer, TriMesh3D, WebGLManager, getDataFilterFunc, svgToPng };

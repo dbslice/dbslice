@@ -8872,9 +8872,9 @@ function captureMouseDrag(event, namespace) {
   };
 }
 
-// Draw a histogram in an SVG element or a translated group.
+// Draw a histogram and link its brush to a board filter when mounted in a box.
 
-class HistogramRenderer {
+class Renderer {
   constructor({ element, onBrush }) {
     this.root = select(element).append("g").attr("class", "histogram");
     this.axes = this.root.append("g").attr("class", "axes");
@@ -10113,7 +10113,7 @@ function mountFigure(element, definition, { readAsset } = {}) {
 
   function createRenderer() {
     if (histogram) {
-      return new HistogramRenderer({
+      return new Renderer({
         element: group,
         onBrush(event) {
           range = event.range;
