@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { shadeGltfMesh } from "../renderers/shadeGltfMesh.js";
-import { commonLayout, itemId, margin, nonblank } from "./plotSchema.js";
+import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 export const type = "GLTFViewer";
@@ -37,7 +37,7 @@ export const schema = {
       filterId: nonblank,
     },
   },
-  state: { type: "object", additionalProperties: false, properties: {} },
+  state: emptyState,
 };
 
 export function validate({ layout }) {

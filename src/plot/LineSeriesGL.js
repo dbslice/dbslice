@@ -1,17 +1,47 @@
-// Draw a set of line series on the shared WebGL canvas.
+// Draw profiles and dimension cuts in data coordinates on a supplied scene.
 //
-// LineSeriesGL keeps vertices in data coordinates. The orthographic camera
-// determines which values the SVG axes and shared cuts display.
+// Renderer fits an orthographic view and keeps any SVG axes in step with it.
+// Component binds the board's current selection, shared dimensions and controls.
 
-import { bindLineCuts } from "./bindLineCuts.js";
-import { disposeMesh } from "./disposeMesh.js";
-import { initLineSelection } from "./ItemSelection.js";
 import * as THREE from "three";
 import * as d3 from "d3v7";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
+import { axisMargins, drawAxes } from "../renderers/svgAxes.js";
+import { bindLineCuts } from "./bindLineCuts.js";
+import { disposeMesh } from "./disposeMesh.js";
+import { initLineSelection, lineColourDomain, selectedLineSeries } from "./ItemSelection.js";
+import { emptyState, lineData, lineLayout, validateLineData } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
+
+export const type = "LineSeriesGL";
+export const surface = "webgl";
+
+export const schema = {
+  data: lineData,
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...lineLayout,
+      cameraSync: { type: "boolean" },
+    },
+  },
+  state: emptyState,
+};
+
+export function validate({ data, layout }) {
+  validateLineData(data, layout);
+}
+
+function lineMargins(layout) {
+  if (layout.xLabel || layout.yLabel || layout.xAxisLabel || layout.yAxisLabel) {
+    return axisMargins(layout.margin);
+  }
+  return { top: 5, right: 20, bottom: 30, left: 53, ...layout.margin };
+}
 
 function lineRange(configured, min, max) {
   if (configured) {
@@ -27,111 +57,110 @@ function lineRange(configured, min, max) {
   return [min - 0.05 * span, max + 0.05 * span];
 }
 
-// Each draw or highlight starts a fresh scale. Without a fixed domain, D3 assigns
-// colours in the order the series keys are looked up.
-function makeSeriesColour({ colourMap = d3.schemeTableau10, cSet }, filter) {
-  const colour = d3.scaleOrdinal(colourMap);
-  if (cSet !== undefined && filter) {
-    const domain = Array.isArray(cSet) ? cSet : filter.categoricalUniqueValues[cSet];
-    colour.domain(domain);
-  }
-
-  return (series) => series.cKey !== undefined ? colour(series.cKey) : 0x6495ed;
+function createLine(positions, width, height, colour, lineWidth) {
+  const geometry = new LineGeometry();
+  geometry.setPositions(positions);
+  const material = new LineMaterial({
+    color: colour,
+    linewidth: lineWidth,
+    resolution: new THREE.Vector2(width, height),
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: THREE.NotEqualStencilFunc,
+  });
+  return new Line2(geometry, material);
 }
 
-class LineSeriesGL extends WebGLPlotBase {
-  static componentType = "LineSeriesGL";
-
-  constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 53 };
-    options.layout.highlightItems ??= true;
-    options.layout.lineWidth ??= 2.5;
-    super(options);
-    this.lineUuids = [];
-    this.cuts = [];
-    this.cutLineMeshes = new Map();
+export class Renderer {
+  constructor({ scene, camera, controls, element, onViewChange }) {
+    this.scene = scene;
+    this.camera = camera;
+    this.controls = controls;
+    this.onViewChange = onViewChange;
+    this.overlay = element ? d3.select(element).append("g").attr("class", "line-series-gl") : null;
     this.xScale = d3.scaleLinear();
     this.yScale = d3.scaleLinear();
+    this.lines = [];
+    this.cuts = [];
+    this.cutLineMeshes = new Map();
+    this.highlighted = new Set();
+    this.axisZoom = new Map();
   }
 
-  initBindings() {
-    super.initBindings();
-    // The label at the top of the y axis extends into the plot's top margin.
-    this.overlay.style("overflow", "visible");
-    initLineSelection(this);
-  }
-
-  getCameraSpec() {
-    return super.getCameraSpec("ortho");
-  }
-
-  resizeCamera() {
-    // The frustum is in data units. Resizing changes only the mapping to CSS pixels.
-    this.xScale.range([0, this.plotAreaWidth]);
-    this.yScale.range([this.plotAreaHeight, 0]);
-  }
-
-  configureControls(controls) {
-    controls.enableRotate = false;
-    controls.enableDamping = false;
-    controls.zoomSpeed = 3;
-  }
-
-  onControlsChange() {
-    if (this.xRange) {
-      this.updateView();
+  /** Width and height are the inner plot dimensions in CSS pixels. */
+  update({ series = [], width, height, layout = {}, colourDomain, cuts = layout.cuts }) {
+    if (!this.scene) {
+      return;
     }
-  }
-
-  updateView() {
-    // Rotation is disabled and the frustum is symmetric about the controls target.
-    const camera = this.camera;
-    const halfWidth = camera.right / camera.zoom;
-    const halfHeight = camera.top / camera.zoom;
-    const { x, y } = camera.position;
-    this.xScale.domain([x - halfWidth, x + halfWidth]);
-    this.yScale.domain([y - halfHeight, y + halfHeight]);
-    this.addAxes();
-    for (const cut of this.cuts) {
-      if (!cut.line) {
-        this.addCutLine(cut);
-      }
-      this.positionCutLine(cut);
-    }
-  }
-
-  updateContent() {
-    const hasPoints = this.data?.series?.some((series) => series.data?.length);
-    if (!hasPoints || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
-      this.clearLines();
-      this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    this.clearLines();
+    if (width <= 0 || height <= 0 || !series.some(profile => profile.data?.length)) {
       this.xRange = null;
       this.yRange = null;
+      this.setCuts([]);
       this.releaseAxisZoom();
       this.overlay?.selectAll("*").remove();
       return;
     }
 
-    this.setRanges();
-    // Cuts default to the middle of the first usable range. Their dimension
-    // subscriptions survive subsequent resizes and empty selections.
-    if (!this.cuts.length) {
-      bindLineCuts(this, this.xRange, this.yRange);
-    }
+    this.layout = layout;
+    this.width = width;
+    this.height = height;
+    this.xScale.range([0, width]);
+    this.yScale.range([height, 0]);
+    this.setRanges(series);
 
-    this.clearLines();
-    this.buildLines();
+    // The domain may include profiles outside the current selection.
+    const domain = colourDomain ?? (Array.isArray(layout.cSet) ? layout.cSet : []);
+    const colour = d3.scaleOrdinal(domain, layout.colourMap ?? d3.schemeTableau10);
+    for (const profile of series) {
+      if (!profile.data || profile.data.length < 2) {
+        continue;
+      }
+      const positions = [];
+      for (const point of profile.data) {
+        positions.push(point.x, point.y, 0);
+      }
+      const baseColour = profile.cKey === undefined ? layout.colour ?? 0x6495ed : colour(profile.cKey);
+      const line = createLine(positions, width, height, baseColour, layout.lineWidth ?? 2.5);
+      line.computeLineDistances();
+      line.renderOrder = 10;
+      line.userData = { seriesData: profile, colour: baseColour };
+      this.scene.add(line);
+      this.lines.push(line);
+    }
+    this.applyHighlights();
+    this.cuts = cuts ?? [];
     this.updateView();
   }
 
-  setRanges() {
+  clearLines() {
+    for (const line of this.lines) {
+      disposeMesh(this.scene, line);
+    }
+    this.lines = [];
+  }
+
+  highlightItems(ids) {
+    this.highlighted = new Set(ids);
+    this.applyHighlights();
+  }
+
+  applyHighlights() {
+    for (const line of this.lines) {
+      const { seriesData, colour } = line.userData;
+      const active = this.highlighted.has(seriesData.itemId);
+      line.material.color.set(this.highlighted.size && !active ? 0xd3d3d3 : colour);
+      line.material.linewidth = (this.layout.lineWidth ?? 2.5) * (active ? 1.5 : 1);
+    }
+  }
+
+  setRanges(series) {
     let xMin = Infinity;
     let xMax = -Infinity;
     let yMin = Infinity;
     let yMax = -Infinity;
-    for (const series of this.data.series) {
-      for (const point of series.data ?? []) {
+    for (const profile of series) {
+      for (const point of profile.data ?? []) {
         xMin = Math.min(xMin, point.x);
         xMax = Math.max(xMax, point.x);
         yMin = Math.min(yMin, point.y);
@@ -149,8 +178,12 @@ class LineSeriesGL extends WebGLPlotBase {
       return;
     }
 
+    this.releaseAxisZoom();
     this.xRange = xRange;
     this.yRange = yRange;
+    if (!this.camera) {
+      return;
+    }
     const camera = this.camera;
     camera.zoom = 1;
     this.setCameraAxis("x", xRange);
@@ -163,7 +196,9 @@ class LineSeriesGL extends WebGLPlotBase {
     const camera = this.camera;
     const centre = (start + end) / 2;
     camera.position[axis] = centre;
-    this.controls.target[axis] = centre;
+    if (this.controls) {
+      this.controls.target[axis] = centre;
+    }
 
     // updateView() divides the frustum by zoom. Undo that division here so an
     // axis gesture sets the requested visible span without changing the other axis.
@@ -177,136 +212,69 @@ class LineSeriesGL extends WebGLPlotBase {
     }
   }
 
-  buildLines() {
-    const seriesColour = makeSeriesColour(this.layout, this.highlightFilter);
+  /** Keep axes and guides aligned after the host pans or zooms the camera. */
+  updateView() {
+    if (!this.xRange) {
+      return;
+    }
+    // Rotation is disabled and the frustum is symmetric about the controls target.
+    if (this.camera) {
+      const { right, top, zoom, position } = this.camera;
+      const { x, y } = position;
+      this.xScale.domain([x - right / zoom, x + right / zoom]);
+      this.yScale.domain([y - top / zoom, y + top / zoom]);
+    } else {
+      this.xScale.domain(this.xRange);
+      this.yScale.domain(this.yRange);
+    }
 
-    // Vertices use data units. LineMaterial measures resolution and width in CSS pixels.
-    const widthCss = this.plotAreaWidth;
-    const heightCss = this.plotAreaHeight;
-
-    this.data.series.forEach((series) => {
-      if (!series.data || series.data.length < 2) {
-        return;
-      }
-
-      const positions = [];
-      series.data.forEach((point) => {
-        positions.push(point.x, point.y, 0);
-      });
-      const geometry = new LineGeometry();
-      geometry.setPositions(positions);
-
-      const material = new LineMaterial({
-        color: seriesColour(series),
-        linewidth: this.layout.lineWidth || 2.5,
-        resolution: new THREE.Vector2(widthCss, heightCss),
-      });
-      material.stencilWrite = true;
-      material.stencilRef = 1;
-      material.stencilFunc = THREE.NotEqualStencilFunc;
-
-      const line = new Line2(geometry, material);
-      line.computeLineDistances();
-      line.renderOrder = 10;
-      line.userData = { seriesData: series };
-      this.scene.add(line);
-      this.lineUuids.push(line.uuid);
-    });
+    if (this.overlay) {
+      this.drawAxes();
+    }
+    this.setCuts(this.cuts);
   }
 
-  clearLines() {
-    this.lineUuids.forEach((uuid) => {
-      const line = this.scene.getObjectByProperty("uuid", uuid);
-      if (!line) {
-        return;
-      }
-
-      disposeMesh(this.scene, line);
+  drawAxes() {
+    const { xAxisLabel, yAxisLabel } = this.layout;
+    const margin = lineMargins(this.layout);
+    this.overlay.attr("transform", "translate(" + margin.left + ",0)");
+    const { xAxis, yAxis } = drawAxes(this.overlay, {
+      x: this.xScale,
+      y: this.yScale,
+      xLabel: xAxisLabel,
+      yLabel: yAxisLabel,
+      layout: { grid: false, ...this.layout, margin },
     });
-    this.lineUuids = [];
-  }
 
-  addAxes() {
-    const overlay = this.overlay;
-    const layout = this.layout;
-    const gapCss = 2;
-
-    const xAxis = d3.axisBottom(this.xScale);
-    if (layout.xTickNumber !== undefined) {
-      xAxis.ticks(layout.xTickNumber);
-    }
-    if (layout.xTickFormat !== undefined) {
-      xAxis.tickFormat(d3.format(layout.xTickFormat));
-    }
-    const yAxis = d3.axisLeft(this.yScale);
-    if (layout.yTickNumber !== undefined) {
-      yAxis.ticks(layout.yTickNumber);
-    }
-    if (layout.yTickFormat !== undefined) {
-      yAxis.tickFormat(d3.format(layout.yTickFormat));
-    }
-
-    let xAxisGroup = overlay.select(".axis-x");
-    if (xAxisGroup.empty()) {
-      xAxisGroup = overlay.append("g")
-        .attr("transform", `translate(${this.marginTotal.left},${this.plotAreaHeight + gapCss})`)
-        .attr("class", "axis-x")
-        .style("pointer-events", "bounding-box")
-        .call(xAxis);
-      this.bindAxisZoom(xAxisGroup, "x", this.xScale);
-      xAxisGroup.append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", this.plotAreaWidth)
-        .attr("y", this.marginTotal.bottom - 5)
-        .attr("text-anchor", "end")
-        .style("pointer-events", "none")
-        .style("user-select", "none")
-        .text(layout.xAxisLabel);
+    if (this.camera && this.layout.panZoom !== false) {
+      this.bindAxisZoom(xAxis, "x", this.xScale);
+      this.bindAxisZoom(yAxis, "y", this.yScale);
     } else {
-      xAxisGroup
-        .attr("transform", `translate(${this.marginTotal.left},${this.plotAreaHeight + gapCss})`)
-        .call(xAxis);
-      xAxisGroup.select(".x-axis-text").attr("x", this.plotAreaWidth);
-    }
-
-    let yAxisGroup = overlay.select(".axis-y");
-    if (yAxisGroup.empty()) {
-      yAxisGroup = overlay.append("g")
-        .attr("transform", `translate(${this.marginTotal.left - gapCss},0)`)
-        .attr("class", "axis-y")
-        .style("pointer-events", "bounding-box")
-        .call(yAxis);
-      this.bindAxisZoom(yAxisGroup, "y", this.yScale);
-      yAxisGroup.append("text")
-        .attr("fill", "#000")
-        .attr("transform", "rotate(-90)")
-        .attr("x", 0)
-        .attr("y", -this.marginTotal.left + 15)
-        .attr("text-anchor", "end")
-        .style("pointer-events", "none")
-        .style("user-select", "none")
-        .text(layout.yAxisLabel);
-    } else {
-      yAxisGroup
-        .attr("transform", `translate(${this.marginTotal.left - gapCss},0)`)
-        .call(yAxis);
+      this.releaseAxisZoom();
     }
   }
 
   bindAxisZoom(group, axis, scale) {
+    if (this.axisZoom.has(axis)) {
+      return;
+    }
     // OrbitControls can move the view between axis gestures. Apply each change
     // to the visible scale so the value under the pointer stays in place.
     let previous;
     const zoom = d3.zoom()
-      .on("start", ({ transform }) => {
+      .extent(() => [[0, 0], [this.width, this.height]])
+      .on("start", ({ transform, sourceEvent }) => {
         previous = transform;
+        if (sourceEvent?.type === "mousedown") {
+          this.cancelDrag = captureMouseDrag(sourceEvent, "zoom");
+        }
+      })
+      .on("end", ({ sourceEvent }) => {
+        if (sourceEvent?.type === "mouseup") {
+          this.cancelDrag = null;
+        }
       })
       .on("zoom", ({ transform }) => {
-        if (this.removed || !this.xRange) {
-          return;
-        }
-
         // D3 supplies cumulative transforms. Recover the scale factor and
         // translation in CSS pixels since the previous event.
         const k = transform.k / previous.k;
@@ -320,113 +288,171 @@ class LineSeriesGL extends WebGLPlotBase {
         this.camera.updateProjectionMatrix();
         this.camera.updateMatrixWorld();
         this.updateView();
-        this.requestRender();
+        this.onViewChange?.();
       });
-    group.style("cursor", "grab").style("user-select", "none").call(zoom);
+    this.axisZoom.set(axis, zoom);
+    group.style("cursor", "grab")
+      .style("user-select", "none")
+      .style("pointer-events", "bounding-box")
+      .call(zoom);
   }
 
   releaseAxisZoom() {
-    this.overlay?.selectAll(".axis-x, .axis-y").on(".zoom", null);
+    this.cancelDrag?.();
+    this.cancelDrag = null;
+    for (const zoom of this.axisZoom.values()) {
+      zoom.on("start zoom end", null);
+    }
+    this.axisZoom.clear();
+    this.overlay?.selectAll(".axis-x, .axis-y")
+      .interrupt()
+      .on(".zoom", null)
+      .style("cursor", null)
+      .style("pointer-events", null);
   }
 
-  highlightItems(highlightItemIds = this.highlightedItemIds) {
-    if (!this.highlightFilter || !this.scene) {
+  setCuts(cuts = []) {
+    if (!this.scene || (!this.xRange && cuts.length)) {
       return;
     }
-
-    const seriesColour = makeSeriesColour(this.layout, this.highlightFilter);
-
-    this.scene.children.forEach((line) => {
-      const series = line.userData.seriesData;
-      if (!series) {
-        return;
+    this.cuts = cuts;
+    const names = new Set(cuts.map(cut => cut.dimensionName));
+    for (const [name, line] of this.cutLineMeshes) {
+      if (!names.has(name)) {
+        disposeMesh(this.scene, line);
+        this.cutLineMeshes.delete(name);
       }
-
-      if (!highlightItemIds || highlightItemIds.length === 0) {
-        line.material.color.set(seriesColour(series));
-        line.material.linewidth = this.layout.lineWidth || 2.5;
+    }
+    for (const cut of cuts) {
+      let line = this.cutLineMeshes.get(cut.dimensionName);
+      if (!line) {
+        // Pan and zoom update both endpoints in this same buffer.
+        line = createLine([0, 0, 0, 0, 0, 0], this.width, this.height, 0xd0d5db, 3);
+        line.material.depthTest = false;
+        line.renderOrder = 15;
+        this.cutLineMeshes.set(cut.dimensionName, line);
+        this.scene.add(line);
+      }
+      const { instanceStart, instanceEnd } = line.geometry.attributes;
+      if (cut.type === "x") {
+        const x = cut.value ?? d3.mean(this.xRange);
+        const [bottom, top] = this.yScale.domain();
+        instanceStart.setXYZ(0, x, bottom, 0);
+        instanceEnd.setXYZ(0, x, top, 0);
       } else {
-        line.material.color.set(0xd3d3d3);
-        line.material.linewidth = this.layout.lineWidth || 2.5;
-        highlightItemIds.forEach((itemId) => {
-          if (series.itemId == itemId) {
-            line.material.color.set(seriesColour(series));
-            line.material.linewidth = (this.layout.lineWidth || 2.5) * 1.5;
-          }
-        });
+        const y = cut.value ?? d3.mean(this.yRange);
+        const [left, right] = this.xScale.domain();
+        instanceStart.setXYZ(0, left, y, 0);
+        instanceEnd.setXYZ(0, right, y, 0);
       }
-      line.material.needsUpdate = true;
-    });
-    this.requestRender();
+      // Three.js interleaves both endpoints in a single attribute buffer.
+      instanceStart.data.needsUpdate = true;
+      line.geometry.computeBoundingBox();
+      line.geometry.computeBoundingSphere();
+      line.material.resolution.set(this.width, this.height);
+      line.material.color.set(cut.brushing ? 0x42d4f5 : 0xd0d5db);
+    }
   }
 
-  addCutLine(cut) {
-    // Allocate one segment. Pan and zoom update its endpoints in the same buffer.
-    const geometry = new LineGeometry();
-    geometry.setPositions([0, 0, 0, 0, 0, 0]);
-    const material = new LineMaterial({
-      linewidth: 3,
-      resolution: new THREE.Vector2(this.plotAreaWidth, this.plotAreaHeight),
-    });
-    material.stencilWrite = true;
-    material.stencilRef = 1;
-    material.stencilFunc = THREE.NotEqualStencilFunc;
-    material.depthTest = false;
+  destroy() {
+    this.update({ series: [] });
+    this.highlighted.clear();
+    this.overlay?.remove();
+    this.overlay = null;
+    this.scene = null;
+    this.camera = null;
+    this.controls = null;
+    this.onViewChange = null;
+  }
+}
 
-    const line = new Line2(geometry, material);
-    line.renderOrder = 15;
-    cut.line = line;
-    this.cutLineMeshes.set(cut.dimensionName, line);
-    this.scene.add(line);
+export class Component extends WebGLPlotBase {
+  static componentType = type;
+
+  constructor(options = {}) {
+    options.layout ??= {};
+    options.layout.margin = lineMargins(options.layout);
+    options.layout.highlightItems ??= true;
+    options.layout.lineWidth ??= 2.5;
+    super(options);
+    this.lineRenderer = null;
+    this.cuts = [];
+  }
+
+  initBindings() {
+    super.initBindings();
+    // The y title extends into the margin above the SVG overlay.
+    this.overlay.style("overflow", "visible");
+    initLineSelection(this);
+  }
+
+  getCameraSpec() {
+    return super.getCameraSpec("ortho");
+  }
+
+  resizeCamera() {
+    // The frustum stays in data units. Renderer.update() resizes the pixel mapping.
+  }
+
+  configureControls(controls) {
+    controls.enableRotate = false;
+    controls.enableDamping = false;
+    controls.zoomSpeed = 3;
+  }
+
+  onControlsChange() {
+    this.lineRenderer?.updateView();
+  }
+
+  updateContent() {
+    if (!this.lineRenderer) {
+      this.lineRenderer = new Renderer({
+        scene: this.scene,
+        camera: this.camera,
+        controls: this.controls,
+        element: this.overlay.node(),
+        onViewChange: () => this.requestRender(),
+      });
+    }
+    const renderer = this.lineRenderer;
+    const layout = this.layout;
+    this.controls.enabled = layout.panZoom !== false;
+    renderer.update({
+      series: selectedLineSeries(this),
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout: { ...layout, margin: this.marginTotal },
+      colourDomain: lineColourDomain(this),
+      cuts: this.boundCuts === layout.cuts ? this.cuts : [],
+    });
+
+    // Cut defaults use the first visible range. Keep the same dimensions when
+    // the selection is empty and restore their current values when it returns.
+    if (renderer.xRange && this.boundCuts !== layout.cuts) {
+      this.releaseBindings("dimensions:cuts");
+      this.cuts = [];
+      bindLineCuts(this, renderer.xRange, renderer.yRange);
+      this.boundCuts = layout.cuts;
+      renderer.setCuts(this.cuts);
+    }
   }
 
   setCutLinePosition(dimensionName) {
-    const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
-    if (cut?.line) {
-      this.positionCutLine(cut);
+    if (this.lineRenderer?.cutLineMeshes.has(dimensionName)) {
+      this.lineRenderer.setCuts(this.cuts);
       this.requestRender();
     }
   }
 
-  positionCutLine(cut) {
-    const { geometry, material } = cut.line;
-    const { instanceStart, instanceEnd } = geometry.attributes;
-    if (cut.type === "x") {
-      const [bottom, top] = this.yScale.domain();
-      instanceStart.setXYZ(0, cut.value, bottom, 0);
-      instanceEnd.setXYZ(0, cut.value, top, 0);
-    } else {
-      const [left, right] = this.xScale.domain();
-      instanceStart.setXYZ(0, left, cut.value, 0);
-      instanceEnd.setXYZ(0, right, cut.value, 0);
-    }
-    // Three.js interleaves both endpoints in a single attribute buffer.
-    instanceStart.data.needsUpdate = true;
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    material.color.set(cut.brushing ? 0x42d4f5 : 0xd0d5db);
-  }
-
-  removeCutLineMesh(name) {
-    const existing = this.cutLineMeshes.get(name);
-    if (!existing) {
-      return;
-    }
-
-    disposeMesh(this.scene, existing);
-    this.cutLineMeshes.delete(name);
-    const cut = this.cuts.find((entry) => entry.dimensionName === name);
-    if (cut) {
-      cut.line = null;
-    }
+  highlightItems(ids = this.highlightedItemIds) {
+    this.lineRenderer?.highlightItems(ids);
+    this.requestRender();
   }
 
   remove() {
-    this.releaseAxisZoom();
-    this.clearLines();
-    this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    this.lineRenderer?.destroy();
+    this.lineRenderer = null;
+    this.cuts = [];
     super.remove();
   }
 }
-
-export { LineSeriesGL };

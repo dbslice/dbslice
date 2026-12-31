@@ -111,7 +111,7 @@ function pickCut(plot, pointer) {
   let nearestCut;
   let nearestDistancePx = Infinity;
   for (const cut of plot.cuts) {
-    const line = plot.cutLineMeshes.get(cut.dimensionName);
+    const line = plot.meshRenderer.cutLineMeshes.get(cut.dimensionName);
     if (!line?.visible) {
       continue;
     }

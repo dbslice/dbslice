@@ -6,48 +6,20 @@
 import * as d3 from "d3v7";
 import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
 import { axisMargins, drawAxes } from "../renderers/svgAxes.js";
-import { commonLayout, itemId, margin, nonblank } from "./plotSchema.js";
+import {
+  axisLayout, colour, metadataData, opacity, property, validateFormats, validateRows,
+} from "./plotSchema.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "MetaDataHistogram";
 export const surface = "svg";
 
-const ticks = { type: "integer", minimum: 1, maximum: 50 };
 export const schema = {
-  data: {
-    type: "object",
-    additionalProperties: false,
-    required: ["property"],
-    description: "Supply exactly one of items or filterId alongside property.",
-    oneOf: [{ required: ["items"] }, { required: ["filterId"] }],
-    properties: {
-      property: { ...nonblank, not: { const: "itemId" } },
-      filterId: nonblank,
-      items: {
-        type: "array",
-        minItems: 1,
-        items: { type: "object", required: ["itemId"], properties: { itemId } },
-      },
-    },
-  },
+  data: metadataData({ property }),
   layout: {
     type: "object",
     additionalProperties: false,
-    properties: {
-      ...commonLayout,
-      margin,
-      xLabel: { type: "string" },
-      yLabel: { type: "string" },
-      xTickNumber: ticks,
-      yTickNumber: ticks,
-      xTickFormat: { type: "string" },
-      yTickFormat: { type: "string" },
-      grid: { type: "boolean" },
-      colour: { type: "string", pattern: "^#[a-fA-F0-9]{6}$" },
-      fillOpacity: { type: "number", minimum: 0, maximum: 1 },
-      reBin: { type: "boolean" },
-      enableTips: { type: "boolean" },
-    },
+    properties: { ...axisLayout, colour, fillOpacity: opacity, reBin: { type: "boolean" } },
   },
   state: {
     type: "object",
@@ -64,42 +36,11 @@ export const schema = {
 };
 
 export function validate({ data, layout, state }) {
-  for (const option of ["xTickFormat", "yTickFormat"]) {
-    if (layout[option] === undefined) {
-      continue;
-    }
-    let format;
-    try {
-      format = d3.formatSpecifier(layout[option]);
-    } catch {
-      throw new TypeError(`Invalid number format at layout.${option}.`);
-    }
-    // D3 allocates the requested padding for each tick label.
-    if (format.width > 100) {
-      throw new TypeError(`Expected at most 100 characters of padding at layout.${option}.`);
-    }
-  }
-
+  validateFormats(layout);
+  validateRows(data.items, [data.property]);
   const { range } = state;
   if (range?.length && range[0] > range[1]) {
     throw new TypeError("Expected ordered endpoints at state.range.");
-  }
-
-  // A named filter is resolved by the context. Check the population once,
-  // outside the drawing loop, since a brush can legitimately select no rows.
-  const { items, property } = data;
-  if (!items) {
-    return;
-  }
-  const ids = new Set();
-  for (const [index, row] of items.entries()) {
-    if (ids.has(row.itemId)) {
-      throw new TypeError(`Duplicate itemId at data.items[${index}].itemId.`);
-    }
-    ids.add(row.itemId);
-    if (!Object.hasOwn(row, property) || !Number.isFinite(row[property])) {
-      throw new TypeError(`Expected a finite number at data.items[${index}].${property}.`);
-    }
   }
 }
 

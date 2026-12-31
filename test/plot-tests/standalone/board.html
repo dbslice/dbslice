@@ -80,24 +80,18 @@
           },
           component: {
             type: "LineSeries",
-            data: { series: profiles(rows) },
-            layout: { ...profileLayout, filterId: filter.id, title: "Loss at the stator exit" },
+            data: { series: profiles(rows), filterId: filter.id },
+            layout: { ...profileLayout, title: "Loss at the stator exit" },
           },
         },
       ],
     });
     board.make();
 
-    // The study has already loaded the profiles. Supply the selected rows
-    // directly, keeping the same filter for highlighting and the other views.
-    const lines = board.boxes[4].component;
     const selection = document.querySelector("#selection");
     selection.textContent = `${rows.length} of ${rows.length} cases`;
     filter.itemIdsInFilter.subscribe(({ itemIds }) => {
-      const selected = new Set(itemIds);
-      lines.data = { series: profiles(rows.filter((row) => selected.has(row.itemId))) };
-      lines.requestUpdate();
-      selection.textContent = `${selected.size} of ${rows.length} cases`;
+      selection.textContent = `${itemIds.length} of ${rows.length} cases`;
     });
     window.testBoard = board;
     window.testContext = context;

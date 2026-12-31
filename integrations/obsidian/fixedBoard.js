@@ -32,18 +32,16 @@ function components(spec, filter, series, modelUrl) {
     }
     const filterId = filter.id;
     if (type === "LineSeries") {
-      const cSet = [...new Set(series.map(profile => profile.cKey))];
-      return { type, data: {}, layout: { ...layout, filterId, cSet, panZoom: false } };
+      return { type, data: { series, filterId }, layout: { ...layout, panZoom: false } };
     }
-    return { type, data: { ...data, filterId }, layout: { ...layout, noAxesAutoScale: true } };
+    const options = type === "MetaDataScatter" ? { ...layout, noAxesAutoScale: true } : layout;
+    return { type, data: { ...data, filterId }, layout: options };
   });
 }
 
 // Initialise from the current selection, even if this section appeared late.
-function linkSelection(board, controls, spec, filter, table) {
+function linkSelection(controls, spec, filter, total) {
   const histogram = spec.plots.find(plot => plot.type === "MetaDataHistogram");
-  const lines = board.boxes.map(box => box.component)
-    .filter(plot => plot.componentType === "LineSeries");
   const presets = new Map();
   let dimId;
   if (histogram) {
@@ -61,12 +59,7 @@ function linkSelection(board, controls, spec, filter, table) {
   }
   const count = append(controls, "output");
   function update({ itemIds }) {
-    const selected = new Set(itemIds);
-    for (const plot of lines) {
-      plot.data = { series: table.series.filter(profile => selected.has(profile.itemId)) };
-      plot.requestUpdate();
-    }
-    count.textContent = selected.size + " of " + table.items.length + " cases";
+    count.textContent = itemIds.length + " of " + total + " cases";
     const active = filter.continuousFilterSelectedRanges[dimId] ?? [];
     for (const [control, range] of presets) {
       control.setAttribute("aria-pressed", active[0] === range[0] && active[1] === range[1]);
@@ -163,7 +156,7 @@ export class FixedBoard {
         button(controls, "Reset view", () => viewer.resetView());
       }
     } else {
-      this.unlink = linkSelection(board, controls, spec, filter, table);
+      this.unlink = linkSelection(controls, spec, filter, table.items.length);
     }
   }
 

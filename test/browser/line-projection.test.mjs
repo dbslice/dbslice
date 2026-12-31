@@ -89,11 +89,11 @@ function measure({ plot, area }) {
       return projected.map((value) => Math.floor(value + 0.5));
     });
   }
-  const line = plot.scene.getObjectByProperty("uuid", plot.lineUuids[0]);
+  const { lines, cutLineMeshes } = plot.lineRenderer;
   return {
     maxError: Math.max(...errors),
-    line: endpoints(line),
-    cut: endpoints(plot.cuts[0].line),
+    line: endpoints(lines[0]),
+    cut: endpoints(cutLineMeshes.get("Section")),
     size: [rect.width, rect.height],
     position: [rect.x, rect.y],
     centre: [camera.position.x, camera.position.y],

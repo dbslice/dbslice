@@ -11,7 +11,7 @@ function readFigure(text) {
 }
 
 function validateFigure(figure) {
-  fields(figure, "figure", ["version", "id", "type", "data", "layout", "state"]);
+  fields$1(figure, "figure", ["version", "id", "type", "data", "layout", "state"]);
   const { version, id, type, data, layout = {}, state = {} } = figure;
   if (version !== 1) {
     throw new TypeError("Expected figure version 1.");
@@ -27,7 +27,7 @@ function validateFigure(figure) {
       break;
     case "MetaDataScatter":
       checkLayout(layout, curves);
-      fields(state, "state", []);
+      fields$1(state, "state", []);
       checkScatter(data, layout);
       break;
     case "MetaDataBarChart":
@@ -36,16 +36,16 @@ function validateFigure(figure) {
       break;
     case "MetaDataRankCorrBarChart":
       checkLayout(layout, bars);
-      fields(state, "state", []);
+      fields$1(state, "state", []);
       checkRanks(data);
       break;
     case "LineSeries":
       checkLayout(layout, lines);
-      fields(state, "state", []);
+      fields$1(state, "state", []);
       checkSeries(data, layout);
       break;
     case "GLTFViewer":
-      fields(state, "state", []);
+      fields$1(state, "state", []);
       checkModel(data, layout);
       break;
     default:
@@ -64,7 +64,7 @@ function hasText(value) {
 // Keep file access in the host. A note can request a named GLB attachment
 // under its own assets directory, never a network URL or an arbitrary path.
 function checkModel(data, layout) {
-  fields(data, "data", ["url", "itemId"]);
+  fields$1(data, "data", ["url", "itemId"]);
   const attachment = /^\.\/assets\/[a-zA-Z0-9][a-zA-Z0-9._ -]*\.[gG][lL][bB]$/;
   if (typeof data.url !== "string" || !attachment.test(data.url)) {
     throw new TypeError("Expected a local GLB path such as ./assets/model.glb at data.url.");
@@ -72,7 +72,7 @@ function checkModel(data, layout) {
   if (data.itemId !== undefined && !Number.isSafeInteger(data.itemId) && !hasText(data.itemId)) {
     throw new TypeError("Expected a nonblank string or safe integer at data.itemId.");
   }
-  checkLayout(layout, { title: text, cameraDirection: vector, cameraUp: vector });
+  checkLayout(layout, { title: text$1, cameraDirection: vector, cameraUp: vector });
   const [x, y, z] = layout.cameraDirection ?? [0, 0, 1];
   const [u, v, w] = layout.cameraUp ?? [0, 1, 0];
   if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
@@ -88,7 +88,7 @@ function vector(value) {
   return Number.isFinite(lengthSquared) && lengthSquared > 0;
 }
 
-function fields(value, path, allowed) {
+function fields$1(value, path, allowed) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(`Expected an object at ${path}.`);
   }
@@ -109,7 +109,7 @@ function fields(value, path, allowed) {
   }
 }
 
-function property(value, path) {
+function property$1(value, path) {
   if (!hasText(value) || value === "itemId") {
     throw new TypeError(`Expected a property name other than itemId at ${path}.`);
   }
@@ -126,7 +126,7 @@ function cases(rows, path, columns) {
   const ids = new Set();
   const names = ["itemId", ...columns];
   for (const [i, row] of rows.entries()) {
-    fields(row, `${path}[${i}]`, names);
+    fields$1(row, `${path}[${i}]`, names);
     const id = row.itemId;
     if (!Number.isSafeInteger(id) && !hasText(id)) {
       throw new TypeError(`Expected a nonblank string or safe integer at ${path}[${i}].itemId.`);
@@ -159,15 +159,15 @@ function category(value, path, layout) {
 }
 
 function checkHistogram(data, state) {
-  fields(data, "data", ["property", "items"]);
-  property(data.property, "data.property");
+  fields$1(data, "data", ["property", "items"]);
+  property$1(data.property, "data.property");
   const columns = [data.property];
   cases(data.items, "data.items", columns);
   for (const [i, row] of data.items.entries()) {
     measurements(row, `data.items[${i}]`, columns);
   }
 
-  fields(state, "state", ["range"]);
+  fields$1(state, "state", ["range"]);
   const { range = [] } = state;
   if (!Array.isArray(range) || (range.length !== 0 && (!pair(range) || range[0] > range[1]))) {
     throw new TypeError("Expected [] or two ordered finite endpoints at state.range.");
@@ -175,14 +175,14 @@ function checkHistogram(data, state) {
 }
 
 function checkScatter(data, layout) {
-  fields(data, "data", ["xProperty", "yProperty", "cProperty", "items"]);
+  fields$1(data, "data", ["xProperty", "yProperty", "cProperty", "items"]);
   const { xProperty, yProperty, cProperty, items } = data;
-  property(xProperty, "data.xProperty");
-  property(yProperty, "data.yProperty");
+  property$1(xProperty, "data.xProperty");
+  property$1(yProperty, "data.yProperty");
   const coordinates = [xProperty, yProperty];
   const columns = [...coordinates, "label"];
   if (cProperty !== undefined) {
-    property(cProperty, "data.cProperty");
+    property$1(cProperty, "data.cProperty");
     columns.push(cProperty);
   }
 
@@ -200,8 +200,8 @@ function checkScatter(data, layout) {
 }
 
 function checkCategories(data, state) {
-  fields(data, "data", ["property", "items"]);
-  property(data.property, "data.property");
+  fields$1(data, "data", ["property", "items"]);
+  property$1(data.property, "data.property");
   cases(data.items, "data.items", [data.property]);
   const categories = new Set();
   for (const [i, row] of data.items.entries()) {
@@ -210,7 +210,7 @@ function checkCategories(data, state) {
     categories.add(key);
   }
 
-  fields(state, "state", ["selectedKeys"]);
+  fields$1(state, "state", ["selectedKeys"]);
   const { selectedKeys = [] } = state;
   if (!Array.isArray(selectedKeys)) {
     throw new TypeError("Expected an array at state.selectedKeys.");
@@ -225,12 +225,12 @@ function checkCategories(data, state) {
 }
 
 function checkRanks(data) {
-  fields(data, "data", ["inputProperties", "outputProperty", "items"]);
+  fields$1(data, "data", ["inputProperties", "outputProperty", "items"]);
   const { inputProperties, outputProperty, items } = data;
   nonemptyArray(inputProperties, "data.inputProperties");
-  property(outputProperty, "data.outputProperty");
+  property$1(outputProperty, "data.outputProperty");
   for (const [i, name] of inputProperties.entries()) {
-    property(name, `data.inputProperties[${i}]`);
+    property$1(name, `data.inputProperties[${i}]`);
   }
   const columns = [...inputProperties, outputProperty];
   if (new Set(columns).size !== columns.length) {
@@ -251,7 +251,7 @@ function checkRanks(data) {
 }
 
 function checkSeries(data, layout) {
-  fields(data, "data", ["series"]);
+  fields$1(data, "data", ["series"]);
   cases(data.series, "data.series", ["label", "cKey", "data"]);
   for (const [i, profile] of data.series.entries()) {
     const path = `data.series[${i}]`;
@@ -264,7 +264,7 @@ function checkSeries(data, layout) {
     nonemptyArray(profile.data, path + ".data");
     for (const [j, point] of profile.data.entries()) {
       const sample = `${path}.data[${j}]`;
-      fields(point, sample, ["x", "y"]);
+      fields$1(point, sample, ["x", "y"]);
       measurements(point, sample, ["x", "y"]);
     }
   }
@@ -275,33 +275,33 @@ function pair(value) {
     Number.isFinite(value[0]) && Number.isFinite(value[1]);
 }
 
-const text = (value) => typeof value === "string";
-const colour = (value) => text(value) && /^#[0-9a-f]{6}$/i.test(value);
-const flag = (value) => typeof value === "boolean";
-const ticks$1 = (value) => Number.isInteger(value) && value > 0 && value <= 50;
+const text$1 = (value) => typeof value === "string";
+const colour$1 = (value) => text$1(value) && /^#[0-9a-f]{6}$/i.test(value);
+const flag$1 = (value) => typeof value === "boolean";
+const ticks$2 = (value) => Number.isInteger(value) && value > 0 && value <= 50;
 const limits = (value) => pair(value) && value[0] !== value[1];
 
 const bars = {
-  title: text,
-  colour,
-  grid: flag,
-  xLabel: text,
-  xTickNumber: ticks$1,
+  title: text$1,
+  colour: colour$1,
+  grid: flag$1,
+  xLabel: text$1,
+  xTickNumber: ticks$2,
 };
-const axes = { ...bars, yLabel: text, yTickNumber: ticks$1 };
+const axes = { ...bars, yLabel: text$1, yTickNumber: ticks$2 };
 const curves = {
   ...axes,
   xRange: limits,
   yRange: limits,
-  legend: flag,
-  legendTitle: text,
-  legendFormat: (value) => text(value) && /^\.[0-9]f$/.test(value),
-  colourMap: (value) => Array.isArray(value) && value.length > 0 && [...value].every(colour),
+  legend: flag$1,
+  legendTitle: text$1,
+  legendFormat: (value) => text$1(value) && /^\.[0-9]f$/.test(value),
+  colourMap: (value) => Array.isArray(value) && value.length > 0 && [...value].every(colour$1),
 };
 const lines = { ...curves, lineWidth: (value) => Number.isFinite(value) && value > 0 };
 
 function checkLayout(layout, allowed) {
-  fields(layout, "layout", Object.keys(allowed));
+  fields$1(layout, "layout", Object.keys(allowed));
   for (const [name, value] of Object.entries(layout)) {
     if (!allowed[name](value)) {
       throw new TypeError(`Invalid value at layout.${name}.`);
@@ -632,7 +632,7 @@ function tickSpec(start, stop, count) {
   return [i1, i2, inc];
 }
 
-function ticks(start, stop, count) {
+function ticks$1(start, stop, count) {
   stop = +stop, start = +start, count = +count;
   if (!(count > 0)) return [];
   if (start === stop) return [start];
@@ -709,7 +709,7 @@ function bin() {
     if (!Array.isArray(tz)) {
       const max = x1, tn = +tz;
       if (domain === extent) [x0, x1] = nice$1(x0, x1, tn);
-      tz = ticks(x0, x1, tn);
+      tz = ticks$1(x0, x1, tn);
 
       // If the domain is aligned with the first tick (which it will by
       // default), then we can use quantization rather than bisection to bin
@@ -6352,7 +6352,7 @@ function linearish(scale) {
 
   scale.ticks = function(count) {
     var d = domain();
-    return ticks(d[0], d[d.length - 1], count == null ? 10 : count);
+    return ticks$1(d[0], d[d.length - 1], count == null ? 10 : count);
   };
 
   scale.tickFormat = function(count, specifier) {
@@ -8872,9 +8872,97 @@ function captureMouseDrag(event, namespace) {
   };
 }
 
+// Share JSON Schema fragments for fields with the same meaning across plots.
+
+const nonblank = { type: "string", pattern: "\\S" };
+const itemId = {
+  description: "Supply a nonblank string or a safe integer.",
+  oneOf: [
+    nonblank,
+    { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
+  ],
+};
+
+const spacing = { type: "number", minimum: 0 };
+const margin = {
+  type: "object",
+  additionalProperties: false,
+  properties: { top: spacing, right: spacing, bottom: spacing, left: spacing },
+};
+
+const commonLayout = {
+  title: { type: "string" },
+  icons: { type: "array", items: { enum: ["remove", "filter", "add"] } },
+  highlightItems: { type: "boolean" },
+};
+
+const emptyState = { type: "object", additionalProperties: false, properties: {} };
+const property = { ...nonblank, not: { const: "itemId" } };
+const colour = { type: "string", pattern: "^#[a-fA-F0-9]{6}$" };
+const colourMap = { type: "array", minItems: 1, items: colour };
+const opacity = { type: "number", minimum: 0, maximum: 1 };
+const axisRange = {
+  type: "array", minItems: 2, maxItems: 2, uniqueItems: true, items: { type: "number" },
+};
+
+const text = { type: "string" };
+const flag = { type: "boolean" };
+const ticks = { type: "integer", minimum: 1, maximum: 50 };
+const horizontalAxis = {
+  ...commonLayout, margin, xLabel: text, xTickNumber: ticks, xTickFormat: text, grid: flag,
+};
+const axisLayout = {
+  ...horizontalAxis, yLabel: text, yTickNumber: ticks, yTickFormat: text, enableTips: flag,
+};
+const curveLayout = {
+  ...axisLayout, colour, colourMap, xRange: axisRange, yRange: axisRange,
+};
+const legendLayout = { legend: flag, legendTitle: text, legendFormat: text };
+
+// A named filter refers to a population supplied later by the context.
+function metadataData(properties, required = Object.keys(properties)) {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required,
+    description: "Supply exactly one of items or filterId.",
+    oneOf: [{ required: ["items"] }, { required: ["filterId"] }],
+    properties: {
+      ...properties,
+      filterId: nonblank,
+      items: {
+        type: "array",
+        minItems: 1,
+        items: { type: "object", required: ["itemId"], properties: { itemId } },
+      },
+    },
+  };
+}
+
 // Draw a histogram and link its brush to a board filter when mounted in a box.
 
-class Renderer {
+({
+  data: metadataData({ property }),
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: { ...axisLayout, colour, fillOpacity: opacity, reBin: { type: "boolean" } },
+  },
+  state: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      range: {
+        type: "array",
+        description: "Supply [] or a pair of endpoints.",
+        items: { type: "number" },
+        oneOf: [{ maxItems: 0 }, { minItems: 2, maxItems: 2 }],
+      },
+    },
+  },
+});
+
+class Renderer$2 {
   constructor({ element, onBrush }) {
     this.root = select(element).append("g").attr("class", "histogram");
     this.axes = this.root.append("g").attr("class", "axes");
@@ -9146,11 +9234,11 @@ function drawColourLegend(group, { colour, title, yLabel, layout, width, height 
   return shared ? 0 : Math.min(maxHeight, boxes.at(-1).bottom + 5);
 }
 
-// Draw profiles, grouped sample statistics and movable cuts in an SVG or group.
+// Draw profiles, sample statistics and movable cuts.
 
 let nextClipId$1 = 0;
 
-class LineSeriesRenderer {
+class Renderer$1 {
   constructor({ element, tooltip, onHighlight, onCut }) {
     this.element = element;
     this.tooltip = select(tooltip);
@@ -9671,11 +9759,36 @@ function meanBands(series, axis) {
   return bands;
 }
 
-// Draw a scatter plot and optional joining lines within a supplied SVG or group.
+// Draw an SVG scatter plot with optional joining lines and linked highlights.
+
+const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
+({
+  data: metadataData(
+    { xProperty: property, yProperty: property, cProperty: property },
+    ["xProperty", "yProperty"]
+  ),
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...curveLayout,
+      ...legendLayout,
+      opacity,
+      fillOpacity: opacity,
+      noAxesAutoScale: { type: "boolean" },
+      groupBy: fields,
+      orderBy: nonblank,
+      toolTipProperties: fields,
+      toolTipXFormat: { type: "string" },
+      toolTipYFormat: { type: "string" },
+    },
+  },
+  state: emptyState,
+});
 
 let nextClipId = 0;
 
-class ScatterRenderer {
+class Renderer {
   constructor({ element, onHighlight, tooltip }) {
     this.element = element;
     this.onHighlight = onHighlight;
@@ -10113,7 +10226,7 @@ function mountFigure(element, definition, { readAsset } = {}) {
 
   function createRenderer() {
     if (histogram) {
-      return new Renderer({
+      return new Renderer$2({
         element: group,
         onBrush(event) {
           range = event.range;
@@ -10138,9 +10251,9 @@ function mountFigure(element, definition, { readAsset } = {}) {
       return new BarChartRenderer({ element: group });
     }
     if (type === "MetaDataScatter") {
-      return new ScatterRenderer({ element: group });
+      return new Renderer({ element: group });
     }
-    return new LineSeriesRenderer({ element: group });
+    return new Renderer$1({ element: group });
   }
 
   function showSelection(selected) {

@@ -1,15 +1,50 @@
 // Compare each input property with one output across the current selection.
 //
-// MetaDataRankCorrBarChart computes sample rank correlations on the board.
+// Component computes sample rank correlations on the board.
 // The renderer receives signed values ordered by increasing magnitude.
 
 import { rankCorrelations } from "../filters/rankCorrelations.js";
-import { BarChartRenderer } from "../renderers/BarChartRenderer.js";
+import { BarChartRenderer as Renderer } from "../renderers/BarChartRenderer.js";
 import { axisMargins } from "../renderers/svgAxes.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
+import {
+  barLayout, emptyState, metadataData, property, validateFormats, validateRows,
+} from "./plotSchema.js";
 
-export class MetaDataRankCorrBarChart extends SvgPlotBase {
-  static componentType = "MetaDataRankCorrBarChart";
+export const type = "MetaDataRankCorrBarChart";
+export const surface = "svg";
+
+export const schema = {
+  data: metadataData({
+    inputProperties: { type: "array", minItems: 1, items: property, uniqueItems: true },
+    outputProperty: property,
+  }),
+  layout: barLayout,
+  state: emptyState,
+};
+
+export function validate({ data, layout }) {
+  validateFormats(layout);
+  const { inputProperties, outputProperty, items } = data;
+  if (inputProperties.includes(outputProperty)) {
+    throw new TypeError("Rank correlation requires distinct input and output properties.");
+  }
+  if (!items) {
+    return;
+  }
+  const names = [...inputProperties, outputProperty];
+  validateRows(items, names);
+  for (const name of names) {
+    if (items.every(row => row[name] === items[0][name])) {
+      throw new TypeError(`Rank correlation requires variation in ${name}.`);
+    }
+  }
+}
+
+export { Renderer };
+
+export class Component extends SvgPlotBase {
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -39,7 +74,7 @@ export class MetaDataRankCorrBarChart extends SvgPlotBase {
 
     const bars = rankCorrelations(rows, inputProperties, outputProperty);
 
-    this.barRenderer ??= new BarChartRenderer({ element: this.plotAreaSel.node() });
+    this.barRenderer ??= new Renderer({ element: this.plotAreaSel.node() });
     this.barRenderer.update({
       mode: "correlation",
       bars,

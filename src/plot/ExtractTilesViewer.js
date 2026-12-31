@@ -1,15 +1,181 @@
-// Display a tiled glTF dataset in the shared WebGL canvas.
+// Display the visible tiles of a glTF dataset.
 //
-// ExtractTilesViewer owns camera and manifest changes. TileManager selects
-// visible tiles and discards outstanding loads when their manifest changes.
+// Renderer holds parsed tiles in a supplied scene. Component owns the camera
+// bindings and TileManager selects and loads the tiles for each manifest.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { Renderer as GLTFRenderer, disposeGLTF } from "./GLTFViewer.js";
+import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
-import { shadeGltfMesh } from "../renderers/shadeGltfMesh.js";
 
-class ExtractTilesViewer extends WebGLPlotBase {
-  static componentType = "ExtractTilesViewer";
+export const type = "ExtractTilesViewer";
+export const surface = "webgl";
+
+const vector = {
+  type: "array",
+  minItems: 3,
+  maxItems: 3,
+  items: { type: "number" },
+};
+
+const tiles = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["tileId", "url"],
+    properties: {
+      tileId: itemId,
+      url: nonblank,
+      parent: { anyOf: [itemId, { type: "null" }] },
+      children: { type: "array", items: itemId, uniqueItems: true },
+      z: { type: "integer", minimum: 0 },
+      geometricError: { type: "number", minimum: 0 },
+      aabbWorld: { type: "array", minItems: 2, maxItems: 2, items: vector },
+    },
+  },
+};
+
+const cartesian = {
+  type: "object",
+  minProperties: 1,
+  additionalProperties: false,
+  properties: { x: nonblank, y: nonblank, z: nonblank },
+};
+const coordinates = {
+  oneOf: [
+    cartesian,
+    {
+      type: "object",
+      required: ["thetaX"],
+      additionalProperties: false,
+      properties: { thetaX: nonblank, r: nonblank, x: nonblank },
+    },
+    {
+      type: "object",
+      required: ["thetaZ"],
+      additionalProperties: false,
+      properties: { thetaZ: nonblank, r: nonblank, z: nonblank },
+    },
+  ],
+};
+
+export const schema = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    description: "Supply either tiles or a manifest containing tiles.",
+    oneOf: [{ required: ["tiles"] }, { required: ["manifest"] }],
+    properties: {
+      tiles,
+      manifest: {
+        type: "object",
+        additionalProperties: false,
+        required: ["tiles"],
+        properties: { tiles },
+      },
+    },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...commonLayout,
+      margin: { ...margin, required: ["top", "right", "bottom", "left"] },
+      filterId: nonblank,
+      cameraSync: { type: "boolean" },
+      tileOptions: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          sseRefine: { type: "number", minimum: 0 },
+          maxConcurrent: { type: "integer", minimum: 1 },
+          maxActiveTiles: { type: "integer", minimum: 1 },
+        },
+      },
+      setCameraFromDimensions: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          position: coordinates,
+          target: coordinates,
+          up: cartesian,
+          zoom: nonblank,
+          fov: nonblank,
+        },
+      },
+    },
+  },
+  state: emptyState,
+};
+
+export function validate({ data }) {
+  const manifest = data.manifest ?? data;
+  const path = data.manifest ? "data.manifest.tiles" : "data.tiles";
+  const ids = new Set();
+  for (const [index, tile] of manifest.tiles.entries()) {
+    if (ids.has(tile.tileId)) {
+      throw new TypeError(`Duplicate tileId at ${path}[${index}].tileId.`);
+    }
+    ids.add(tile.tileId);
+    if (tile.aabbWorld) {
+      const [min, max] = tile.aabbWorld;
+      if (min.some((value, axis) => value > max[axis])) {
+        throw new TypeError(`Expected ordered bounds at ${path}[${index}].aabbWorld.`);
+      }
+    }
+  }
+
+  // References can point to later entries. Keep numeric and string IDs distinct.
+  for (const [index, tile] of manifest.tiles.entries()) {
+    if (tile.parent != null && (tile.parent === tile.tileId || !ids.has(tile.parent))) {
+      throw new TypeError(`Invalid parent at ${path}[${index}].parent.`);
+    }
+    for (const child of tile.children ?? []) {
+      if (child === tile.tileId || !ids.has(child)) {
+        throw new TypeError(`Invalid child at ${path}[${index}].children.`);
+      }
+    }
+  }
+}
+
+export class Renderer {
+  constructor({ scene }) {
+    this.scene = scene;
+    this.tiles = new Map();
+  }
+
+  /** Supply one parsed glTF per tile. A null glTF removes just that tile. */
+  update({ tileId, gltf }) {
+    if (!this.scene) {
+      return;
+    }
+
+    const tile = this.tiles.get(tileId);
+    if (gltf == null) {
+      tile?.destroy();
+      this.tiles.delete(tileId);
+      return;
+    }
+
+    const model = tile ?? new GLTFRenderer({ scene: this.scene });
+    model.update({ gltf });
+    model.modelRoot.userData.tileId = tileId;
+    this.tiles.set(tileId, model);
+  }
+
+  destroy() {
+    for (const tile of this.tiles.values()) {
+      tile.destroy();
+    }
+    this.tiles.clear();
+    this.scene = null;
+  }
+}
+
+export class Component extends WebGLPlotBase {
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout = options.layout || {};
@@ -48,29 +214,24 @@ class ExtractTilesViewer extends WebGLPlotBase {
       return;
     }
 
-    if (!this.tileManager) {
+    if (!this.tileManager || this.tileManager.tileRenderer.scene !== this.scene) {
+      this.tileManager?.dispose();
       this.tileManager = new TileManager({
-        scene: this.scene,
-        camera: this.camera,
-        renderer: this.renderer || this.contextServices.renderer,
+        tileRenderer: new Renderer({ scene: this.scene }),
         onSceneChanged: () => this.requestRender(),
-        options: this.layout.tileOptions || {},
-      });
-    } else {
-      this.tileManager.updateSceneRefs({
-        scene: this.scene,
-        camera: this.camera,
-        renderer: this.renderer || this.contextServices.renderer,
       });
     }
 
-    this.tileManager.setOptions(this.layout.tileOptions || {});
+    this.tileManager.camera = this.camera;
+    this.tileManager.renderer = this.renderer ?? this.contextServices.renderer;
+    this.tileManager.setOptions(this.layout.tileOptions);
 
     const manifest = this.data.manifest ?? this.data;
     if (this.newData || this.tileManager.manifest !== manifest) {
       const version = ++this.manifestVersion;
       const manifestUrl = this.fetchData?.url || this.requestState?.lastUrl || null;
-      this.tileManager.loadManifest(manifest, version, manifestUrl);
+      const documentUrl = this.ownerDocument?.baseURI ?? globalThis.window?.location.href;
+      this.tileManager.loadManifest(manifest, version, manifestUrl, documentUrl);
 
       // A new timestep can have different bounds. Keep the user's view once
       // the first manifest with usable bounds has established the camera.
@@ -289,19 +450,19 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   remove() {
-    super.remove();
     this.tileManager?.dispose();
     this.tileManager = null;
+    super.remove();
   }
 }
 
-function deduceTileBaseUrl(manifestUrl, manifest) {
+function deduceTileBaseUrl(manifestUrl, manifest, documentUrl) {
   if (!manifestUrl) {
     return null;
   }
 
   try {
-    const absoluteManifestUrl = new URL(manifestUrl, window.location.href);
+    const absoluteManifestUrl = new URL(manifestUrl, documentUrl);
     if (manifest && typeof manifest.tilesBasePath === "string" && manifest.tilesBasePath.length) {
       return new URL(manifest.tilesBasePath, absoluteManifestUrl).href;
     }
@@ -322,15 +483,15 @@ function deduceTileBaseUrl(manifestUrl, manifest) {
   }
 }
 
-function resolveTileUrl(rawUrl, tileBaseUrl) {
+function resolveTileUrl(rawUrl, tileBaseUrl, documentUrl) {
   if (!rawUrl) {
     return null;
   }
   if (/^https?:\/\//i.test(rawUrl)) {
     return rawUrl;
   }
-  if (rawUrl.startsWith("//")) {
-    return `${window.location.protocol}${rawUrl}`;
+  if (rawUrl.startsWith("//") && documentUrl) {
+    return new URL(rawUrl, documentUrl).href;
   }
   if (rawUrl.startsWith("/")) {
     return rawUrl;
@@ -347,31 +508,16 @@ function resolveTileUrl(rawUrl, tileBaseUrl) {
   }
 }
 
-function disposeTileMesh(node) {
-  if (!node.isMesh) {
-    return;
-  }
-
-  node.geometry?.dispose();
-  if (Array.isArray(node.material)) {
-    node.material.forEach((material) => material?.dispose?.());
-  } else {
-    node.material?.dispose?.();
-  }
-}
-
 class TileManager {
-  constructor({ scene, camera, renderer, onSceneChanged, options = {} }) {
-    this.scene = scene;
-    this.camera = camera;
-    this.renderer = renderer;
+  constructor({ tileRenderer, onSceneChanged }) {
+    this.tileRenderer = tileRenderer;
     this.onSceneChanged = onSceneChanged;
     this.loader = new GLTFLoader();
 
     // byId holds every manifest entry. tiles holds only objects added to the scene.
     this.manifest = null;
     this.version = 0;
-    this.tiles = new Map();
+    this.tiles = tileRenderer.tiles;
     this.byId = new Map();
     this.rootTileIds = new Set();
 
@@ -390,16 +536,9 @@ class TileManager {
       maxActiveTiles: 400,
       wireframe: false,
       showBoundingBoxes: false,
-      ...options,
     };
     this._tickLock = false;
     this._tickPending = false;
-  }
-
-  updateSceneRefs({ scene, camera, renderer }) {
-    this.scene = scene || this.scene;
-    this.camera = camera || this.camera;
-    this.renderer = renderer || this.renderer;
   }
 
   setOptions(options = {}) {
@@ -415,13 +554,14 @@ class TileManager {
   dispose() {
     this.version++;
     this._resetTiles();
+    this.tileRenderer.destroy();
     this.manifest = null;
     this.camera = null;
     this.renderer = null;
     this.onSceneChanged = null;
   }
 
-  loadManifest(manifest, version, manifestUrl) {
+  loadManifest(manifest, version, manifestUrl, documentUrl) {
     if (!Array.isArray(manifest?.tiles)) {
       throw new Error("TileManager: manifest missing tiles array");
     }
@@ -430,8 +570,8 @@ class TileManager {
     this.version = version;
     this._resetTiles();
     this.manifest = manifest;
-    this.manifestUrl = manifestUrl;
-    this.tileBaseUrl = deduceTileBaseUrl(manifestUrl, manifest);
+    this.documentUrl = documentUrl;
+    this.tileBaseUrl = deduceTileBaseUrl(manifestUrl, manifest, documentUrl);
 
     manifest.tiles.forEach((tile) => {
       this.byId.set(tile.tileId, tile);
@@ -478,7 +618,7 @@ class TileManager {
   }
 
   async _tickOnce() {
-    if (!this.scene || !this.camera || !this.renderer) {
+    if (!this.tileRenderer.scene || !this.camera || !this.renderer) {
       return;
     }
 
@@ -619,33 +759,15 @@ class TileManager {
     const versionAtStart = this.version;
     this.inflight++;
     try {
-      const tileUrl = resolveTileUrl(meta.url, this.tileBaseUrl);
+      const tileUrl = resolveTileUrl(meta.url, this.tileBaseUrl, this.documentUrl);
       const gltf = await this.loader.loadAsync(tileUrl);
       if (versionAtStart !== this.version) {
-        this._disposeGltf(gltf);
+        disposeGLTF(gltf);
         return;
       }
 
-      const tileRoot = gltf.scene || new THREE.Group();
-      tileRoot.traverse((node) => {
-        if (node.isMesh && node.material) {
-          const materials = Array.isArray(node.material) ? node.material : [node.material];
-          materials.forEach((material) => {
-            if (material) {
-              material.side = THREE.DoubleSide;
-              material.needsUpdate = true;
-            }
-          });
-        }
-      });
-      tileRoot.userData.tileId = tileId;
-      this._applySimpleShading(tileRoot);
-      this.scene.add(tileRoot);
-      this.tiles.set(tileId, { object3d: tileRoot, meta });
-
-      if (this.onSceneChanged) {
-        this.onSceneChanged();
-      }
+      this.tileRenderer.update({ tileId, gltf });
+      this.onSceneChanged?.();
     } catch (err) {
       if (versionAtStart === this.version) {
         console.error(`Failed to load tile ${tileId}`, err);
@@ -657,44 +779,14 @@ class TileManager {
     }
   }
 
-  _disposeGltf(gltf) {
-    if (!gltf) {
+  _unloadTile(tileId) {
+    if (!this.tiles.has(tileId)) {
       return;
     }
 
-    const nodes = [];
-    if (gltf.scene) {
-      nodes.push(gltf.scene);
-    }
-    while (nodes.length) {
-      const node = nodes.pop();
-      disposeTileMesh(node);
-      node.children?.forEach((child) => nodes.push(child));
-    }
-  }
-
-  _applySimpleShading(root) {
-    if (!root) {
-      return;
-    }
-
-    root.traverse(shadeGltfMesh);
-  }
-
-  _unloadTile(tileId, notify = true) {
-    const tile = this.tiles.get(tileId);
-    if (!tile) {
-      return;
-    }
-
-    this.scene.remove(tile.object3d);
-    tile.object3d.traverse(disposeTileMesh);
-
-    this.tiles.delete(tileId);
+    this.tileRenderer.update({ tileId, gltf: null });
     this.requestPriority.delete(tileId);
-    if (notify && this.onSceneChanged) {
-      this.onSceneChanged();
-    }
+    this.onSceneChanged?.();
   }
 
   _visible(meta) {
@@ -772,9 +864,9 @@ class TileManager {
   _resetTiles() {
     this._tickLock = false;
     this._tickPending = false;
-    const toUnload = Array.from(this.tiles.keys());
-    toUnload.forEach((tileId) => this._unloadTile(tileId, false));
-    this.tiles.clear();
+    for (const tileId of this.tiles.keys()) {
+      this.tileRenderer.update({ tileId, gltf: null });
+    }
     this.byId.clear();
     this.rootTileIds.clear();
     this.queue = [];
@@ -783,5 +875,3 @@ class TileManager {
     this._queueSeq = 0;
   }
 }
-
-export { ExtractTilesViewer };

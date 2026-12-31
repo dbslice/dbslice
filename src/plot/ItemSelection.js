@@ -1,7 +1,7 @@
 // Keep the live membership of a line plot or viewer group separate from its specification.
 //
 // ItemSelection tracks filtered or explicit IDs and looks up metadata in request order.
-// initLineSelection connects per-item line requests to the current selection.
+// In-memory profiles retain the complete series while membership changes.
 
 class ItemSelection {
   constructor(plot, source, onChange) {
@@ -109,7 +109,36 @@ function initLineSelection(plot) {
     plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => plot.requestDataUpdate());
     return;
   }
+  if (!plot.fetchData) {
+    plot.bindFilterFromData();
+    return;
+  }
   plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
 }
 
-export { ItemSelection, initLineSelection };
+function selectedLineSeries(plot) {
+  const series = plot.data?.series ?? [];
+  if (plot.fetchData || !plot.filter) {
+    return series;
+  }
+  // Preserve sample coordinates, typed IDs and the original series order.
+  const selected = new Set(plot.filter.itemIdsInFilter.state.itemIds);
+  return series.filter(profile => selected.has(profile.itemId));
+}
+
+function lineColourDomain(plot) {
+  const property = plot.layout.cSet ?? plot.fetchData?.dataFilterConfig?.cProperty;
+  if (Array.isArray(property)) {
+    return property;
+  }
+  const filter = plot.filter ?? plot.highlightFilter;
+  const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
+  if (domain || plot.fetchData || !plot.filter) {
+    return domain;
+  }
+  // A plot can first mount while the filter excludes some colour keys.
+  const keys = (plot.data?.series ?? []).map(row => row.cKey).filter(key => key !== undefined);
+  return [...new Set(keys)];
+}
+
+export { ItemSelection, initLineSelection, selectedLineSeries, lineColourDomain };

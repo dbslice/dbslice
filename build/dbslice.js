@@ -386,7 +386,7 @@ function tickSpec(start, stop, count) {
   return [i1, i2, inc];
 }
 
-function ticks$1(start, stop, count) {
+function ticks$2(start, stop, count) {
   stop = +stop, start = +start, count = +count;
   if (!(count > 0)) return [];
   if (start === stop) return [start];
@@ -463,7 +463,7 @@ function bin() {
     if (!Array.isArray(tz)) {
       const max = x1, tn = +tz;
       if (domain === extent) [x0, x1] = nice$1(x0, x1, tn);
-      tz = ticks$1(x0, x1, tn);
+      tz = ticks$2(x0, x1, tn);
 
       // If the domain is aligned with the first tick (which it will by
       // default), then we can use quantization rather than bisection to bin
@@ -2659,7 +2659,7 @@ function genericArray(a, b) {
   };
 }
 
-function date$1(a, b) {
+function date$2(a, b) {
   var d = new Date;
   return a = +a, b = +b, function(t) {
     return d.setTime(a * (1 - t) + b * t), d;
@@ -2763,7 +2763,7 @@ function interpolate$2(a, b) {
       : (t === "number" ? interpolateNumber$2
       : t === "string" ? ((c = color$2(b)) ? (b = c, rgb$2) : string)
       : b instanceof color$2 ? rgb$2
-      : b instanceof Date ? date$1
+      : b instanceof Date ? date$2
       : isNumberArray(b) ? numberArray
       : Array.isArray(b) ? genericArray
       : typeof b.valueOf !== "function" && typeof b.toString !== "function" || isNaN(b) ? object
@@ -4813,14 +4813,14 @@ function number2(e) {
 
 var X = {
   name: "x",
-  handles: ["w", "e"].map(type$2),
+  handles: ["w", "e"].map(type$9),
   input: function(x, e) { return x == null ? null : [[+x[0], e[0][1]], [+x[1], e[1][1]]]; },
   output: function(xy) { return xy && [xy[0][0], xy[1][0]]; }
 };
 
 var Y = {
   name: "y",
-  handles: ["n", "s"].map(type$2),
+  handles: ["n", "s"].map(type$9),
   input: function(y, e) { return y == null ? null : [[e[0][0], +y[0]], [e[1][0], +y[1]]]; },
   output: function(xy) { return xy && [xy[0][1], xy[1][1]]; }
 };
@@ -4882,7 +4882,7 @@ var signsY = {
   sw: +1
 };
 
-function type$2(t) {
+function type$9(t) {
   return {type: t};
 }
 
@@ -4932,7 +4932,7 @@ function brush(dim) {
     var overlay = group
         .property("__brush", initialize)
       .selectAll(".overlay")
-      .data([type$2("overlay")]);
+      .data([type$9("overlay")]);
 
     overlay.enter().append("rect")
         .attr("class", "overlay")
@@ -4949,7 +4949,7 @@ function brush(dim) {
         });
 
     group.selectAll(".selection")
-      .data([type$2("selection")])
+      .data([type$9("selection")])
       .enter().append("rect")
         .attr("class", "selection")
         .attr("cursor", cursors.selection)
@@ -5864,14 +5864,14 @@ function responseText(response) {
   return response.text();
 }
 
-function text(input, init) {
+function text$1(input, init) {
   return fetch(input, init).then(responseText);
 }
 
 function dsvParse(parse) {
   return function(input, init, row) {
     if (arguments.length === 2 && typeof init === "function") row = init, init = undefined;
-    return text(input, init).then(function(response) {
+    return text$1(input, init).then(function(response) {
       return parse(response, row);
     });
   };
@@ -6584,7 +6584,7 @@ function formatLocale$1(locale) {
 }
 
 var locale$1;
-var format;
+var format$1;
 var formatPrefix;
 
 defaultLocale$1({
@@ -6595,7 +6595,7 @@ defaultLocale$1({
 
 function defaultLocale$1(definition) {
   locale$1 = formatLocale$1(definition);
-  format = locale$1.format;
+  format$1 = locale$1.format;
   formatPrefix = locale$1.formatPrefix;
   return locale$1;
 }
@@ -6919,7 +6919,7 @@ function tickFormat(start, stop, count, specifier) {
       break;
     }
   }
-  return format(specifier);
+  return format$1(specifier);
 }
 
 function linearish(scale) {
@@ -6927,7 +6927,7 @@ function linearish(scale) {
 
   scale.ticks = function(count) {
     var d = domain();
-    return ticks$1(d[0], d[d.length - 1], count == null ? 10 : count);
+    return ticks$2(d[0], d[d.length - 1], count == null ? 10 : count);
   };
 
   scale.tickFormat = function(count, specifier) {
@@ -8084,7 +8084,7 @@ function defaultLocale(definition) {
   return locale;
 }
 
-function date(t) {
+function date$1(t) {
   return new Date(t);
 }
 
@@ -8121,7 +8121,7 @@ function calendar(ticks, tickInterval, year, month, week, day, hour, minute, sec
   };
 
   scale.domain = function(_) {
-    return arguments.length ? domain(Array.from(_, number)) : domain().map(date);
+    return arguments.length ? domain(Array.from(_, number)) : domain().map(date$1);
   };
 
   scale.ticks = function(interval) {
@@ -8146,7 +8146,7 @@ function calendar(ticks, tickInterval, year, month, week, day, hour, minute, sec
   return scale;
 }
 
-function time() {
+function time$1() {
   return initRange.apply(calendar(timeTicks, timeTickInterval, timeYear, timeMonth, timeSunday, timeDay, timeHour, timeMinute, second, timeFormat).domain([new Date(2000, 0, 1), new Date(2000, 0, 2)]), arguments);
 }
 
@@ -9197,7 +9197,7 @@ function gridLines(group, axis, className, layout) {
 }
 
 function countTicks(axis, scale, ticks) {
-  axis.tickValues(scale.ticks(ticks).filter(Number.isInteger)).tickFormat(format("d"));
+  axis.tickValues(scale.ticks(ticks).filter(Number.isInteger)).tickFormat(format$1("d"));
 }
 
 function drawHorizontalAxis(group, { x, height, xLabel, layout, counts = false }) {
@@ -9209,8 +9209,8 @@ function drawHorizontalAxis(group, { x, height, xLabel, layout, counts = false }
     countTicks(bottom, x, ticks);
   }
   if (layout.xTickFormat != null) {
-    const format$1 = start instanceof Date ? timeFormat : format;
-    bottom.tickFormat(format$1(layout.xTickFormat));
+    const format = start instanceof Date ? timeFormat : format$1;
+    bottom.tickFormat(format(layout.xTickFormat));
   }
 
   const xAxis = group.selectAll(".axis-x").data([null]).join("g")
@@ -9244,7 +9244,7 @@ function drawAxes(group, { x, y, xLabel, yLabel, layout, counts = false }) {
     xAxis.select(".domain").attr("stroke", "currentColor");
   }
   if (layout.yTickFormat != null) {
-    left.tickFormat(format(layout.yTickFormat));
+    left.tickFormat(format$1(layout.yTickFormat));
   }
 
   const yAxis = group.selectAll(".axis-y").data([null]).join("g")
@@ -9324,7 +9324,7 @@ class BarChartRenderer {
     }
 
     const selected = new Set(selectedKeys);
-    const format$1 = format(layout.valueFormat ?? (counts ? "d" : ".2f"));
+    const format = format$1(layout.valueFormat ?? (counts ? "d" : ".2f"));
     const rows = this.rows.selectAll(".bar-row")
       // D3 stringifies join keys. Keep numeric and string categories distinct.
       .data(visible, (bar) => `${typeof bar.key}:${bar.key}`)
@@ -9360,7 +9360,7 @@ class BarChartRenderer {
     rows.select(".bar-value")
       .attr("x", width - 5)
       .attr("text-anchor", "end")
-      .text((bar) => format$1(bar.value));
+      .text((bar) => format(bar.value));
 
     if (this.onSelect) {
       rows.attr("aria-pressed", (bar) => selected.has(bar.key));
@@ -9428,8 +9428,6 @@ function captureMouseDrag(event, namespace) {
 }
 
 // Share JSON Schema fragments for fields with the same meaning across plots.
-//
-// Each plot chooses its own inputs and adds its own display options.
 
 const nonblank = { type: "string", pattern: "\\S" };
 const itemId = {
@@ -9452,6 +9450,183 @@ const commonLayout = {
   icons: { type: "array", items: { enum: ["remove", "filter", "add"] } },
   highlightItems: { type: "boolean" },
 };
+
+const emptyState = { type: "object", additionalProperties: false, properties: {} };
+const property = { ...nonblank, not: { const: "itemId" } };
+const category = { type: ["number", "string"] };
+const colour = { type: "string", pattern: "^#[a-fA-F0-9]{6}$" };
+const colourMap = { type: "array", minItems: 1, items: colour };
+const opacity = { type: "number", minimum: 0, maximum: 1 };
+const axisRange = {
+  type: "array", minItems: 2, maxItems: 2, uniqueItems: true, items: { type: "number" },
+};
+
+const text = { type: "string" };
+const flag$1 = { type: "boolean" };
+const ticks$1 = { type: "integer", minimum: 1, maximum: 50 };
+const horizontalAxis = {
+  ...commonLayout, margin, xLabel: text, xTickNumber: ticks$1, xTickFormat: text, grid: flag$1,
+};
+const axisLayout = {
+  ...horizontalAxis, yLabel: text, yTickNumber: ticks$1, yTickFormat: text, enableTips: flag$1,
+};
+const barLayout = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    ...horizontalAxis, colour, colourMap, fillOpacity: opacity, colourByProperty: flag$1,
+    removeZeroBar: flag$1, valueFormat: text,
+  },
+};
+const curveLayout = {
+  ...axisLayout, colour, colourMap, xRange: axisRange, yRange: axisRange,
+};
+const legendLayout = { legend: flag$1, legendTitle: text, legendFormat: text };
+
+function validateFormats(layout) {
+  const names = [
+    "xTickFormat", "yTickFormat", "valueFormat", "legendFormat", "toolTipXFormat", "toolTipYFormat",
+  ];
+  for (const name of names) {
+    if (layout[name] === undefined || (name === "xTickFormat" && layout.xscale === "time")) {
+      continue;
+    }
+    let format;
+    try {
+      format = formatSpecifier(layout[name]);
+    } catch {
+      throw new TypeError(`Invalid number format at layout.${name}.`);
+    }
+    // D3 allocates the requested padding for each tick label.
+    if (format.width > 100) {
+      throw new TypeError(`Expected at most 100 characters of padding at layout.${name}.`);
+    }
+  }
+}
+
+// A named filter refers to a population supplied later by the context.
+function metadataData(properties, required = Object.keys(properties)) {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required,
+    description: "Supply exactly one of items or filterId.",
+    oneOf: [{ required: ["items"] }, { required: ["filterId"] }],
+    properties: {
+      ...properties,
+      filterId: nonblank,
+      items: {
+        type: "array",
+        minItems: 1,
+        items: { type: "object", required: ["itemId"], properties: { itemId } },
+      },
+    },
+  };
+}
+
+function checkItemIds(rows, path) {
+  const ids = new Set();
+  for (const [i, row] of rows.entries()) {
+    if (ids.has(row.itemId)) {
+      throw new TypeError(`Duplicate itemId at ${path}[${i}].itemId.`);
+    }
+    ids.add(row.itemId);
+  }
+  return ids;
+}
+
+function validateRows(items, measurements, key, layout = {}) {
+  if (!items) {
+    return;
+  }
+  checkItemIds(items, "data.items");
+  for (const [i, row] of items.entries()) {
+    for (const name of measurements) {
+      if (!Object.hasOwn(row, name) || !Number.isFinite(row[name])) {
+        throw new TypeError(`Expected a finite number at data.items[${i}].${name}.`);
+      }
+    }
+    if (key !== undefined) {
+      const value = row[key];
+      if (!Object.hasOwn(row, key) || (!Number.isFinite(value) && typeof value !== "string")) {
+        throw new TypeError(`Expected a category at data.items[${i}].${key}.`);
+      }
+      if (layout.legendFormat && typeof value !== "number") {
+        throw new TypeError(`layout.legendFormat requires a numeric key at data.items[${i}].${key}.`);
+      }
+    }
+  }
+}
+
+const lineCuts = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["type", "dimensionName"],
+    properties: { type: { enum: ["x", "y"] }, dimensionName: nonblank, value: { type: "number" } },
+  },
+};
+
+const lineLayout = {
+  ...curveLayout,
+  filterId: nonblank,
+  xAxisLabel: text,
+  yAxisLabel: text,
+  lineWidth: { type: "number", exclusiveMinimum: 0 },
+  panZoom: flag$1,
+  cSet: { oneOf: [nonblank, { type: "array", items: category, uniqueItems: true }] },
+  cuts: lineCuts,
+};
+
+const points = {
+  type: "array",
+  minItems: 1,
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["x", "y"],
+    properties: { x: { type: "number" }, y: { type: "number" } },
+  },
+};
+
+const lineData = {
+  type: "object",
+  additionalProperties: false,
+  required: ["series"],
+  properties: {
+    filterId: nonblank,
+    series: {
+      type: "array",
+      minItems: 1,
+      items: {
+        type: "object",
+        required: ["itemId", "data"],
+        additionalProperties: false,
+        properties: { itemId, label: text, cKey: category, data: points },
+      },
+    },
+  },
+};
+
+function validateLineData(data, layout = {}) {
+  validateFormats(layout);
+  checkItemIds(data.series, "data.series");
+  if (layout.legendFormat) {
+    if (Array.isArray(layout.cSet) && layout.cSet.some(key => typeof key !== "number")) {
+      throw new TypeError("layout.legendFormat requires numeric keys in layout.cSet.");
+    }
+    for (const [i, row] of data.series.entries()) {
+      if (typeof row.cKey === "string") {
+        throw new TypeError(`layout.legendFormat requires a numeric key at data.series[${i}].cKey.`);
+      }
+    }
+  }
+  const cuts = layout.cuts ?? [];
+  if (new Set(cuts.map(cut => cut.dimensionName)).size !== cuts.length) {
+    throw new TypeError("Expected distinct dimension names in layout.cuts.");
+  }
+}
 
 var xhtml = "http://www.w3.org/1999/xhtml";
 
@@ -14913,7 +15088,7 @@ class Context$1 {
 //
 // Component exposes client dimensions and viewport-relative positions in CSS pixels.
 
-class Component$2 {
+class Component$9 {
   // Keep the options argument for subclasses. The base reads all geometry from the DOM.
   constructor(_options) {}
 
@@ -18144,7 +18319,7 @@ function loadPlotInputs(value) {
 
 // Coordinate the plot lifecycle, data requests and subscriptions within a box.
 
-class Plot extends Component$2 {
+class Plot extends Component$9 {
   constructor(options = {}) {
     super(options);
 
@@ -18454,7 +18629,8 @@ class Plot extends Component$2 {
     const defaultId = this.declaredData?.filterId ?? null;
     const { filterId = defaultId } = this.data ?? {};
     if (filterId !== this._dataFilterId) {
-      this.bindFilter({ filterId, scheduleUpdate: false });
+      const highlightFilterId = this.layout.filterId ?? filterId;
+      this.bindFilter({ filterId, highlightFilterId, scheduleUpdate: false });
       this._dataFilterId = filterId;
     }
   }
@@ -18944,45 +19120,15 @@ class SvgPlotBase extends Plot {
 
 // Draw a histogram and link its brush to a board filter when mounted in a box.
 
-const type$1 = "MetaDataHistogram";
-const surface$1 = "svg";
+const type$8 = "MetaDataHistogram";
+const surface$8 = "svg";
 
-const ticks = { type: "integer", minimum: 1, maximum: 50 };
-const schema$1 = {
-  data: {
-    type: "object",
-    additionalProperties: false,
-    required: ["property"],
-    description: "Supply exactly one of items or filterId alongside property.",
-    oneOf: [{ required: ["items"] }, { required: ["filterId"] }],
-    properties: {
-      property: { ...nonblank, not: { const: "itemId" } },
-      filterId: nonblank,
-      items: {
-        type: "array",
-        minItems: 1,
-        items: { type: "object", required: ["itemId"], properties: { itemId } },
-      },
-    },
-  },
+const schema$8 = {
+  data: metadataData({ property }),
   layout: {
     type: "object",
     additionalProperties: false,
-    properties: {
-      ...commonLayout,
-      margin,
-      xLabel: { type: "string" },
-      yLabel: { type: "string" },
-      xTickNumber: ticks,
-      yTickNumber: ticks,
-      xTickFormat: { type: "string" },
-      yTickFormat: { type: "string" },
-      grid: { type: "boolean" },
-      colour: { type: "string", pattern: "^#[a-fA-F0-9]{6}$" },
-      fillOpacity: { type: "number", minimum: 0, maximum: 1 },
-      reBin: { type: "boolean" },
-      enableTips: { type: "boolean" },
-    },
+    properties: { ...axisLayout, colour, fillOpacity: opacity, reBin: { type: "boolean" } },
   },
   state: {
     type: "object",
@@ -18998,47 +19144,16 @@ const schema$1 = {
   },
 };
 
-function validate$1({ data, layout, state }) {
-  for (const option of ["xTickFormat", "yTickFormat"]) {
-    if (layout[option] === undefined) {
-      continue;
-    }
-    let format;
-    try {
-      format = formatSpecifier(layout[option]);
-    } catch {
-      throw new TypeError(`Invalid number format at layout.${option}.`);
-    }
-    // D3 allocates the requested padding for each tick label.
-    if (format.width > 100) {
-      throw new TypeError(`Expected at most 100 characters of padding at layout.${option}.`);
-    }
-  }
-
+function validate$9({ data, layout, state }) {
+  validateFormats(layout);
+  validateRows(data.items, [data.property]);
   const { range } = state;
   if (range?.length && range[0] > range[1]) {
     throw new TypeError("Expected ordered endpoints at state.range.");
   }
-
-  // A named filter is resolved by the context. Check the population once,
-  // outside the drawing loop, since a brush can legitimately select no rows.
-  const { items, property } = data;
-  if (!items) {
-    return;
-  }
-  const ids = new Set();
-  for (const [index, row] of items.entries()) {
-    if (ids.has(row.itemId)) {
-      throw new TypeError(`Duplicate itemId at data.items[${index}].itemId.`);
-    }
-    ids.add(row.itemId);
-    if (!Object.hasOwn(row, property) || !Number.isFinite(row[property])) {
-      throw new TypeError(`Expected a finite number at data.items[${index}].${property}.`);
-    }
-  }
 }
 
-class Renderer$1 {
+class Renderer$6 {
   constructor({ element, onBrush }) {
     this.root = select$1(element).append("g").attr("class", "histogram");
     this.axes = this.root.append("g").attr("class", "axes");
@@ -19163,8 +19278,8 @@ class Renderer$1 {
   }
 }
 
-class Component$1 extends SvgPlotBase {
-  static componentType = type$1;
+class Component$8 extends SvgPlotBase {
+  static componentType = type$8;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -19208,7 +19323,7 @@ class Component$1 extends SvgPlotBase {
     if (!this.histogramRenderer) {
       this.dimension = dimension;
       this.dimId = dimId;
-      this.histogramRenderer = new Renderer$1({
+      this.histogramRenderer = new Renderer$6({
         element: this.plotAreaSel.node(),
         onBrush: (event) => this.handleBrush(event),
       });
@@ -19266,12 +19381,12 @@ class Component$1 extends SvgPlotBase {
 
 var MetaDataHistogram = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$1,
-  surface: surface$1,
-  schema: schema$1,
-  validate: validate$1,
-  Renderer: Renderer$1,
-  Component: Component$1
+  type: type$8,
+  surface: surface$8,
+  schema: schema$8,
+  validate: validate$9,
+  Renderer: Renderer$6,
+  Component: Component$8
 });
 
 // Lay out an SVG colour key in scale order, including in a headless document.
@@ -19322,7 +19437,7 @@ function drawColourLegend(group, { colour, title, yLabel, layout, width, height 
   if (!colour || layout.legend === false || width <= 0 || height <= 0) {
     return 0;
   }
-  const labels = layout.legendFormat ? format(layout.legendFormat) : String;
+  const labels = layout.legendFormat ? format$1(layout.legendFormat) : String;
   const entries = colour.domain().map((value) => ({
     label: labels(value),
     colour: colour(value),
@@ -19421,11 +19536,228 @@ function drawColourLegend(group, { colour, title, yLabel, layout, width, height 
   return shared ? 0 : Math.min(maxHeight, boxes.at(-1).bottom + 5);
 }
 
-// Draw profiles, grouped sample statistics and movable cuts in an SVG or group.
+// Initialise dimension-driven cuts for SVG and WebGL line plots.
+
+function bindLineCuts(plot, xRange, yRange) {
+  const cutsByDimension = new Map();
+  const initialValues = new Map();
+  for (const spec of plot.layout.cuts ?? []) {
+    const name = spec.dimensionName;
+    if (!name || cutsByDimension.has(name)) {
+      continue;
+    }
+    const axisRange = spec.type === "x" ? xRange : yRange;
+    initialValues.set(name, spec.value ?? mean$1(axisRange));
+    cutsByDimension.set(name, { ...spec, brushing: false });
+  }
+  if (!cutsByDimension.size) {
+    return;
+  }
+
+  // A value already set by another plot takes precedence over the cut's default.
+  const dimensionValues = plot.bindDimensions({
+    role: "cuts",
+    names: cutsByDimension.keys(),
+    initialValues,
+    onChange(name, state) {
+      cutsByDimension.get(name).value = state.value;
+      plot.setCutLinePosition(name);
+    },
+  });
+
+  for (const [name, cut] of cutsByDimension) {
+    cut.value = dimensionValues.get(name);
+  }
+  plot.cuts = [...cutsByDimension.values()];
+}
+
+// Keep the live membership of a line plot or viewer group separate from its specification.
+//
+// ItemSelection tracks filtered or explicit IDs and looks up metadata in request order.
+// In-memory profiles retain the complete series while membership changes.
+
+class ItemSelection {
+  constructor(plot, source, onChange) {
+    this.plot = plot;
+    this.source = source;
+    this.onChange = onChange;
+    this.selectionChanged = false;
+
+    const sourceFilterId = source.filterId ?? plot.layout.filterId;
+    const filter = plot.getFilterById(sourceFilterId);
+    this.datasetId = source.datasetId ?? filter?.datasetId;
+    this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? source.filterId;
+
+    if (source.getItemIdsFromFilter && filter) {
+      this.select({ filter }, true);
+    } else {
+      this.select({ itemIds: source.itemIds }, true);
+    }
+  }
+
+  select({ filter, itemIds: explicitIds }, initial = false) {
+    if (this.plot.removed) {
+      return;
+    }
+
+    let selectedIds = explicitIds;
+    if (filter) {
+      this.datasetId = filter.datasetId ?? this.source.datasetId;
+      if (!initial) {
+        this.highlightFilterId = filter.id;
+      }
+      selectedIds = filter.itemIdsInFilter.state.itemIds;
+    }
+
+    // By default, line plots follow the initial filter and groups take its IDs once.
+    // Selecting a filter later always follows it. Explicit IDs keep only the highlight.
+    const followMembership = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
+    this.plot.bindFilter({
+      filterId: filter?.id,
+      highlightFilterId: this.highlightFilterId,
+      onChange: followMembership ? (change) => this.membershipChanged(change) : null,
+    });
+
+    this.itemIds = selectedIds?.slice() ?? [];
+    if (!initial) {
+      this.selectionChanged = true;
+      this.onChange(this.itemIds);
+    }
+  }
+
+  membershipChanged({ itemIds, brushing }) {
+    if (!brushing) {
+      this.itemIds = itemIds.slice();
+      this.onChange(this.itemIds);
+    }
+  }
+
+  /** Save a deliberate change of source. Ordinary filter updates only affect requests. */
+  saveTo(description) {
+    if (!this.selectionChanged) {
+      return;
+    }
+
+    const source = { ...this.source, datasetId: this.datasetId };
+    const filter = this.plot.filter;
+    if (filter) {
+      source.filterId = filter.id;
+      source.getItemIdsFromFilter = true;
+      source.autoFetchOnFilterChange = true;
+      delete source.itemIds;
+    } else {
+      source.filterId = this.highlightFilterId;
+      source.getItemIdsFromFilter = false;
+      source.itemIds = this.itemIds.slice();
+      delete source.autoFetchOnFilterChange;
+    }
+
+    description.layout = { ...description.layout, filterId: this.highlightFilterId };
+    description.fetchData = source;
+  }
+
+  snapshot() {
+    const itemIds = this.itemIds.slice();
+    const request = { ...this.source, itemIds };
+    const dataset = this.plot.contextState?.datasets?.find((entry) => entry.id === this.datasetId);
+    if (!dataset) {
+      return request;
+    }
+
+    // Keep a slot for a missing row so later labels and colours still match their URLs.
+    const rowsById = new Map(dataset.data.map((row) => [row.itemId, row]));
+    const selectedRows = itemIds.map((itemId) => rowsById.get(itemId));
+    const config = { ...this.source.dataFilterConfig };
+    config.itemLabels = selectedRows.map((row) => row?.label);
+    if (config.cProperty) {
+      config.cPropertyValues = selectedRows.map((row) => row?.[config.cProperty]);
+    }
+    request.dataFilterConfig = config;
+    return request;
+  }
+}
+
+function initLineSelection(plot) {
+  if (plot.fetchData?.urlTemplate) {
+    plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => plot.requestDataUpdate());
+    return;
+  }
+  if (!plot.fetchData) {
+    plot.bindFilterFromData();
+    return;
+  }
+  plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
+}
+
+function selectedLineSeries(plot) {
+  const series = plot.data?.series ?? [];
+  if (plot.fetchData || !plot.filter) {
+    return series;
+  }
+  // Preserve sample coordinates, typed IDs and the original series order.
+  const selected = new Set(plot.filter.itemIdsInFilter.state.itemIds);
+  return series.filter(profile => selected.has(profile.itemId));
+}
+
+function lineColourDomain(plot) {
+  const property = plot.layout.cSet ?? plot.fetchData?.dataFilterConfig?.cProperty;
+  if (Array.isArray(property)) {
+    return property;
+  }
+  const filter = plot.filter ?? plot.highlightFilter;
+  const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
+  if (domain || plot.fetchData || !plot.filter) {
+    return domain;
+  }
+  // A plot can first mount while the filter excludes some colour keys.
+  const keys = (plot.data?.series ?? []).map(row => row.cKey).filter(key => key !== undefined);
+  return [...new Set(keys)];
+}
+
+// Draw profiles, sample statistics and movable cuts.
+
+const type$7 = "LineSeries";
+const surface$7 = "svg";
+
+const schema$7 = {
+  data: lineData,
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...lineLayout,
+      ...legendLayout,
+      cProperty: nonblank,
+      xscale: { enum: ["linear", "time"] },
+      xAxisMean: { type: "boolean" },
+      yAxisMean: { type: "boolean" },
+      cutLineColor: colour,
+    },
+  },
+  state: emptyState,
+};
+
+function validate$8({ data, layout }) {
+  validateLineData(data, layout);
+  if (layout.xAxisMean && layout.yAxisMean) {
+    throw new TypeError("Choose either layout.xAxisMean or layout.yAxisMean.");
+  }
+  if (layout.xAxisMean || layout.yAxisMean) {
+    // The mean and deviation compare samples at the same index within a group.
+    const counts = new Map();
+    for (const [i, profile] of data.series.entries()) {
+      const { cKey, data: samples } = profile;
+      if (counts.has(cKey) && counts.get(cKey) !== samples.length) {
+        throw new TypeError(`Mismatched sample count at data.series[${i}].data.`);
+      }
+      counts.set(cKey, samples.length);
+    }
+  }
+}
 
 let nextClipId$1 = 0;
 
-class LineSeriesRenderer {
+class Renderer$5 {
   constructor({ element, tooltip, onHighlight, onCut }) {
     this.element = element;
     this.tooltip = select$1(tooltip);
@@ -19555,12 +19887,12 @@ class LineSeriesRenderer {
 
     // Explicit ranges keep their current zoom through a resize. A changed
     // range or scale type establishes a new view, even with the same samples.
-    const time$1 = layout.xscale === "time";
-    if (time$1 !== this.time || !sameRange(layout.xRange, this.xRange)) {
+    const time = layout.xscale === "time";
+    if (time !== this.time || !sameRange(layout.xRange, this.xRange)) {
       this.xRange = layout.xRange?.slice() ?? paddedRange(this.xDataRange);
-      this.xScale = time$1 ? time() : linear$1();
+      this.xScale = time ? time$1() : linear$1();
       this.xScale.domain(this.xRange);
-      this.time = time$1;
+      this.time = time;
     }
     if (!sameRange(layout.yRange, this.yRange)) {
       this.yRange = layout.yRange?.slice() ?? paddedRange(this.yDataRange);
@@ -19946,11 +20278,147 @@ function meanBands(series, axis) {
   return bands;
 }
 
-// Draw a scatter plot and optional joining lines within a supplied SVG or group.
+class Component$7 extends SvgPlotBase {
+  static componentType = type$7;
+
+  constructor(options = {}) {
+    options.layout ??= {};
+    options.layout.margin = axisMargins(options.layout.margin);
+    options.layout.highlightItems ??= true;
+    super(options);
+    this.lineRenderer = null;
+    this.cuts = [];
+  }
+
+  initBindings() {
+    super.initBindings();
+    initLineSelection(this);
+  }
+
+  updateContent() {
+    if (!this.lineRenderer) {
+      const element = this.plotAreaSel.node();
+      this.lineRenderer = new Renderer$5({
+        element,
+        tooltip: element.parentElement.querySelector(".tool-tip"),
+        onHighlight: (ids) => this.publishHighlight(ids),
+        onCut: ({ dimensionName, value, brushing }) => {
+          const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
+          if (!cut) {
+            return;
+          }
+          cut.value = value;
+          cut.brushing = brushing;
+          const setDimension = this.contextEvents.dimensions?.set;
+          if (setDimension) {
+            setDimension.state = { name: dimensionName, dimensionState: { value, brushing } };
+          }
+        },
+      });
+    }
+
+    const layout = this.layout;
+    const renderer = this.lineRenderer;
+    renderer.update({
+      series: selectedLineSeries(this),
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout,
+      colourDomain: lineColourDomain(this),
+      cuts: this.boundCuts === layout.cuts ? this.cuts : [],
+    });
+
+    // Defaults use the unpadded sample bounds from the first non-empty render.
+    if (renderer.root && this.boundCuts !== layout.cuts) {
+      this.releaseBindings("dimensions:cuts");
+      this.cuts = [];
+      bindLineCuts(this, renderer.xDataRange, renderer.yDataRange);
+      this.boundCuts = layout.cuts;
+      renderer.setCuts(this.cuts);
+    }
+  }
+
+  setCutLinePosition(dimensionName) {
+    const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
+    if (cut) {
+      this.lineRenderer?.setCut(cut);
+    }
+  }
+
+  highlightItems(ids = this.highlightedItemIds) {
+    this.lineRenderer?.highlightItems(ids);
+  }
+
+  remove() {
+    this.lineRenderer?.destroy();
+    this.lineRenderer = null;
+    this.cuts = [];
+    super.remove();
+  }
+}
+
+var LineSeries = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$7,
+  surface: surface$7,
+  schema: schema$7,
+  validate: validate$8,
+  Renderer: Renderer$5,
+  Component: Component$7
+});
+
+// Draw an SVG scatter plot with optional joining lines and linked highlights.
+
+const type$6 = "MetaDataScatter";
+const surface$6 = "svg";
+
+const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
+const schema$6 = {
+  data: metadataData(
+    { xProperty: property, yProperty: property, cProperty: property },
+    ["xProperty", "yProperty"]
+  ),
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...curveLayout,
+      ...legendLayout,
+      opacity,
+      fillOpacity: opacity,
+      noAxesAutoScale: { type: "boolean" },
+      groupBy: fields,
+      orderBy: nonblank,
+      toolTipProperties: fields,
+      toolTipXFormat: { type: "string" },
+      toolTipYFormat: { type: "string" },
+    },
+  },
+  state: emptyState,
+};
+
+function validate$7({ data, layout }) {
+  validateFormats(layout);
+  validateRows(data.items, [data.xProperty, data.yProperty], data.cProperty, layout);
+  const columns = [...(layout.groupBy ?? []), ...(layout.toolTipProperties ?? [])];
+  if (layout.orderBy) {
+    columns.push(layout.orderBy);
+  }
+  for (const [i, row] of (data.items ?? []).entries()) {
+    for (const column of columns) {
+      if (!Object.hasOwn(row, column)) {
+        throw new TypeError(`Unknown field at data.items[${i}].${column}.`);
+      }
+    }
+    if (row.label !== undefined && typeof row.label !== "string") {
+      throw new TypeError(`Expected text at data.items[${i}].label.`);
+    }
+  }
+}
 
 let nextClipId = 0;
 
-class ScatterRenderer {
+class Renderer$4 {
   constructor({ element, onHighlight, tooltip }) {
     this.element = element;
     this.onHighlight = onHighlight;
@@ -20146,8 +20614,8 @@ class ScatterRenderer {
     const { toolTipXFormat, toolTipYFormat, toolTipProperties } = this.layout;
     const x = row[this.xProperty];
     const y = row[this.yProperty];
-    const xText = toolTipXFormat ? format(toolTipXFormat)(x) : x;
-    const yText = toolTipYFormat ? format(toolTipYFormat)(y) : y;
+    const xText = toolTipXFormat ? format$1(toolTipXFormat)(x) : x;
+    const yText = toolTipYFormat ? format$1(toolTipYFormat)(y) : y;
     const label = toolTipProperties
       ? toolTipProperties.map((property) => row[property]).join("; ")
       : row.label;
@@ -20226,6 +20694,101 @@ class ScatterRenderer {
   }
 }
 
+class Component$6 extends SvgPlotBase {
+  static componentType = type$6;
+
+  constructor(options = {}) {
+    options.layout ??= {};
+    options.layout.margin = axisMargins(options.layout.margin);
+    options.layout.highlightItems ??= true;
+    super(options);
+    this.dimId = null;
+    this.scatterRenderer = null;
+    this.boundFilter = null;
+  }
+
+  initBindings() {
+    super.initBindings();
+    this.bindFilterFromData();
+  }
+
+  updateContent() {
+    const { xProperty, yProperty, cProperty } = this.data ?? {};
+    const filter = this.filter;
+    this.dimId = filter?.continuousProperties.indexOf(xProperty);
+    const dimension = filter?.continuousDims?.[this.dimId];
+
+    if (this.boundFilter !== filter) {
+      this.scatterRenderer?.destroy();
+      this.scatterRenderer = null;
+      this.boundFilter = filter;
+      this.colourProperty = undefined;
+      this.colourDomain = undefined;
+    }
+    if (!filter) {
+      return;
+    }
+
+    if (!this.scatterRenderer) {
+      const element = this.plotAreaSel.node();
+      this.scatterRenderer = new Renderer$4({
+        element,
+        tooltip: element.parentElement.querySelector(".tool-tip"),
+        onHighlight: (ids) => {
+          if (filter === this.filter) {
+            this.publishHighlight(ids);
+          }
+        },
+      });
+    }
+
+    if (this.colourProperty !== cProperty) {
+      this.colourProperty = cProperty;
+      this.colourDomain = filter.categoricalUniqueValues?.[cProperty];
+      if (cProperty && !this.colourDomain) {
+        // A continuous coordinate can also be a colour key.
+        const dataset = this.contextState?.datasets?.find(entry => entry.id === filter.datasetId);
+        if (dataset) {
+          this.colourDomain = [...new Set(dataset.data.map(row => row[cProperty]))];
+        }
+      }
+    }
+
+    this.scatterRenderer.update({
+      items: dimension?.top(Infinity) ?? [],
+      xProperty,
+      yProperty,
+      cProperty,
+      fullExtents: filter.continuousExtents,
+      colourDomain: this.colourDomain,
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout: this.layout,
+    });
+  }
+
+  highlightItems(ids = this.highlightedItemIds) {
+    this.scatterRenderer?.highlightItems(ids);
+  }
+
+  remove() {
+    this.scatterRenderer?.destroy();
+    this.scatterRenderer = null;
+    this.boundFilter = null;
+    super.remove();
+  }
+}
+
+var MetaDataScatter = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$6,
+  surface: surface$6,
+  schema: schema$6,
+  validate: validate$7,
+  Renderer: Renderer$4,
+  Component: Component$6
+});
+
 // Export the complete SVG viewport, including axes and margins, as a PNG Blob.
 //
 // svgToPng uses the SVG's own attributes and inline styles. The host decides
@@ -20296,120 +20859,6 @@ async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = 
       }
     }, "image/png");
   });
-}
-
-// Keep the live membership of a line plot or viewer group separate from its specification.
-//
-// ItemSelection tracks filtered or explicit IDs and looks up metadata in request order.
-// initLineSelection connects per-item line requests to the current selection.
-
-class ItemSelection {
-  constructor(plot, source, onChange) {
-    this.plot = plot;
-    this.source = source;
-    this.onChange = onChange;
-    this.selectionChanged = false;
-
-    const sourceFilterId = source.filterId ?? plot.layout.filterId;
-    const filter = plot.getFilterById(sourceFilterId);
-    this.datasetId = source.datasetId ?? filter?.datasetId;
-    this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? source.filterId;
-
-    if (source.getItemIdsFromFilter && filter) {
-      this.select({ filter }, true);
-    } else {
-      this.select({ itemIds: source.itemIds }, true);
-    }
-  }
-
-  select({ filter, itemIds: explicitIds }, initial = false) {
-    if (this.plot.removed) {
-      return;
-    }
-
-    let selectedIds = explicitIds;
-    if (filter) {
-      this.datasetId = filter.datasetId ?? this.source.datasetId;
-      if (!initial) {
-        this.highlightFilterId = filter.id;
-      }
-      selectedIds = filter.itemIdsInFilter.state.itemIds;
-    }
-
-    // By default, line plots follow the initial filter and groups take its IDs once.
-    // Selecting a filter later always follows it. Explicit IDs keep only the highlight.
-    const followMembership = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
-    this.plot.bindFilter({
-      filterId: filter?.id,
-      highlightFilterId: this.highlightFilterId,
-      onChange: followMembership ? (change) => this.membershipChanged(change) : null,
-    });
-
-    this.itemIds = selectedIds?.slice() ?? [];
-    if (!initial) {
-      this.selectionChanged = true;
-      this.onChange(this.itemIds);
-    }
-  }
-
-  membershipChanged({ itemIds, brushing }) {
-    if (!brushing) {
-      this.itemIds = itemIds.slice();
-      this.onChange(this.itemIds);
-    }
-  }
-
-  /** Save a deliberate change of source. Ordinary filter updates only affect requests. */
-  saveTo(description) {
-    if (!this.selectionChanged) {
-      return;
-    }
-
-    const source = { ...this.source, datasetId: this.datasetId };
-    const filter = this.plot.filter;
-    if (filter) {
-      source.filterId = filter.id;
-      source.getItemIdsFromFilter = true;
-      source.autoFetchOnFilterChange = true;
-      delete source.itemIds;
-    } else {
-      source.filterId = this.highlightFilterId;
-      source.getItemIdsFromFilter = false;
-      source.itemIds = this.itemIds.slice();
-      delete source.autoFetchOnFilterChange;
-    }
-
-    description.layout = { ...description.layout, filterId: this.highlightFilterId };
-    description.fetchData = source;
-  }
-
-  snapshot() {
-    const itemIds = this.itemIds.slice();
-    const request = { ...this.source, itemIds };
-    const dataset = this.plot.contextState?.datasets?.find((entry) => entry.id === this.datasetId);
-    if (!dataset) {
-      return request;
-    }
-
-    // Keep a slot for a missing row so later labels and colours still match their URLs.
-    const rowsById = new Map(dataset.data.map((row) => [row.itemId, row]));
-    const selectedRows = itemIds.map((itemId) => rowsById.get(itemId));
-    const config = { ...this.source.dataFilterConfig };
-    config.itemLabels = selectedRows.map((row) => row?.label);
-    if (config.cProperty) {
-      config.cPropertyValues = selectedRows.map((row) => row?.[config.cProperty]);
-    }
-    request.dataFilterConfig = config;
-    return request;
-  }
-}
-
-function initLineSelection(plot) {
-  if (plot.fetchData?.urlTemplate) {
-    plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => plot.requestDataUpdate());
-    return;
-  }
-  plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
 }
 
 /**
@@ -61953,7 +62402,7 @@ function pickCut(plot, pointer) {
   let nearestCut;
   let nearestDistancePx = Infinity;
   for (const cut of plot.cuts) {
-    const line = plot.cutLineMeshes.get(cut.dimensionName);
+    const line = plot.meshRenderer.cutLineMeshes.get(cut.dimensionName);
     if (!line?.visible) {
       continue;
     }
@@ -62064,10 +62513,484 @@ function bindMeshCutDrag(plot) {
   };
 }
 
-// Display the first timestep of a TM3 mesh on the shared WebGL canvas.
+// Display the first timestep of a TM3 mesh in a supplied WebGL scene.
 
-class TriMesh3D extends WebGLPlotBase {
-  static componentType = "TriMesh3D";
+const type$5 = "TriMesh3D";
+const surface$5 = "webgl";
+
+const flag = { type: "boolean" };
+const ticks = { type: "integer", minimum: 1, maximum: 50 };
+const schema$5 = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    required: ["url"],
+    properties: { url: nonblank, itemId },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...commonLayout,
+      margin: { ...margin, required: ["top", "right", "bottom", "left"] },
+      filterId: nonblank,
+      cameraSync: flag,
+      twoDSameScale: flag,
+      showXAxis: flag,
+      showYAxis: flag,
+      showColorBar: flag,
+      xLabel: { type: "string" },
+      yLabel: { type: "string" },
+      xAxisLabel: { type: "string" },
+      yAxisLabel: { type: "string" },
+      xTickNumber: ticks,
+      yTickNumber: ticks,
+      vScale: { type: "array", minItems: 2, maxItems: 2, items: { type: "number" } },
+      cutWhileBrushing: flag,
+      cuts: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            type: { enum: ["x", "y", "r", "theta"] },
+            dimensionName: nonblank,
+            dataStoreName: nonblank,
+            value: { type: "number" },
+            cutWhileBrushing: flag,
+          },
+        },
+      },
+    },
+  },
+  state: emptyState,
+};
+
+function validate$6({ layout }) {
+  const cuts = layout.cuts ?? [];
+  const names = new Set(cuts.map(cut => cut.dimensionName ?? "dim1"));
+  if (names.size !== cuts.length) {
+    throw new TypeError("Expected distinct dimension names in layout.cuts.");
+  }
+}
+
+/**
+ * Check all TM3 steps before replacing a mesh. Byte offsets and typed views
+ * keep the samples in the original buffer, including reused geometry.
+ */
+function readTM3(buffer) {
+  if (Object.prototype.toString.call(buffer) !== "[object ArrayBuffer]") {
+    throw new TypeError("Expected an ArrayBuffer of TM3 data.");
+  }
+
+  const nameBytes = 96;
+  const countBytes = Int32Array.BYTES_PER_ELEMENT;
+  const floatBytes = Float32Array.BYTES_PER_ELEMENT;
+  const indexBytes = Uint32Array.BYTES_PER_ELEMENT;
+  let nextByte = 0;
+
+  function takeBytes(byteCount, block) {
+    const start = nextByte;
+    nextByte += byteCount;
+    if (nextByte > buffer.byteLength) {
+      throw new RangeError(`TM3 has incomplete ${block} at byte ${start}`);
+    }
+    return start;
+  }
+
+  function readName() {
+    const start = takeBytes(nameBytes, "name");
+    const bytes = new Uint8Array(buffer, start, nameBytes);
+    const paddedName = String.fromCharCode(...bytes);
+    return paddedName.split("\u0000")[0].trim();
+  }
+
+  function readFloats(count, block) {
+    const start = takeBytes(count * floatBytes, block);
+    const values = new Float32Array(buffer, start, count);
+    for (let i = 0; i < count; i++) {
+      if (!Number.isFinite(values[i])) {
+        throw new RangeError(`TM3 has non-finite ${block} at byte ${start + i * floatBytes}`);
+      }
+    }
+    return values;
+  }
+
+  const headerOffset = takeBytes(2 * countBytes, "file header");
+  const [nSteps, nSurfs] = new Int32Array(buffer, headerOffset, 2);
+  if (nSteps < 0 || nSurfs < 0) {
+    throw new RangeError("TM3 has a negative step or surface count");
+  }
+
+  const offsets = [];
+  for (let iStep = 0; iStep < nSteps && nSurfs > 0; iStep++) {
+    const surfaces = [];
+    for (let iSurf = 0; iSurf < nSurfs; iSurf++) {
+      const name = readName();
+      const countsOffset = takeBytes(3 * countBytes, "surface counts");
+      const [nVerts, storedTriangles, nValues] = new Int32Array(buffer, countsOffset, 3);
+      if (nVerts < 0 || storedTriangles < 0 || nValues < 0) {
+        throw new RangeError(`TM3 has a negative count on surface ${name} at step ${iStep}`);
+      }
+      if (nVerts > 0 && !nValues) {
+        throw new RangeError(`TM3 has no field on surface ${name} at step ${iStep}`);
+      }
+
+      // Maximum radius followed by the lower and upper bounds on each world axis.
+      const bounds = readFloats(7, "surface bounds");
+
+      // A zero triangle count on a later step reuses this surface's step-zero
+      // geometry. Its field headers and samples still belong to the current step.
+      let verticesOffset;
+      let indicesOffset;
+      let nTris = storedTriangles;
+      if (nVerts > 0 && storedTriangles === 0) {
+        const initialSurface = offsets[0]?.[iSurf];
+        if (!initialSurface?.nTris) {
+          throw new RangeError(`TM3 is missing geometry for surface ${name} at step 0`);
+        }
+        if (nVerts !== initialSurface.nVerts) {
+          throw new RangeError(
+            `TM3 vertex count changed for fixed surface ${name} at step ${iStep}`
+          );
+        }
+
+        verticesOffset = initialSurface.verticesOffset;
+        indicesOffset = initialSurface.indicesOffset;
+        nTris = initialSurface.nTris;
+      } else {
+        verticesOffset = readFloats(3 * nVerts, "vertices").byteOffset;
+        indicesOffset = takeBytes(nTris * 3 * indexBytes, "triangle indices");
+        const indices = new Uint32Array(buffer, indicesOffset, 3 * nTris);
+        for (let i = 0; i < indices.length; i++) {
+          if (indices[i] >= nVerts) {
+            throw new RangeError(`TM3 triangle index out of range on ${name} at step ${iStep}`);
+          }
+        }
+      }
+
+      const values = [];
+      for (let iValue = 0; iValue < nValues; iValue++) {
+        const fieldName = readName();
+        const range = readFloats(2, "field range");
+        const samples = readFloats(nVerts, `values for ${fieldName} at step ${iStep}`);
+        values.push({ name: fieldName, range, offset: samples.byteOffset });
+      }
+
+      surfaces.push({
+        name,
+        nVerts,
+        nTris,
+        nValues,
+        rMax: bounds[0],
+        xRange: bounds.slice(1, 3),
+        yRange: bounds.slice(3, 5),
+        zRange: bounds.slice(5, 7),
+        verticesOffset,
+        indicesOffset,
+        values,
+      });
+    }
+    offsets.push(surfaces);
+  }
+  if (nextByte !== buffer.byteLength) {
+    throw new RangeError(`TM3 has unexpected trailing bytes at byte ${nextByte}`);
+  }
+
+  function getSurface(iStep, iSurf, vScale = [0, 1]) {
+    const surface = offsets[iStep]?.[iSurf];
+    if (!surface?.nVerts) {
+      return null;
+    }
+
+    const { nVerts, nTris, verticesOffset, indicesOffset } = surface;
+    const vertices = new Float32Array(buffer, verticesOffset, nVerts * 3);
+    const indices = new Uint32Array(buffer, indicesOffset, nTris * 3);
+
+    // TM3 has no encoding flag. Cuts use the first field exactly as stored.
+    const field = surface.values[0];
+    const values = new Float32Array(buffer, field.offset, nVerts);
+
+    // Map the colour limits to U, using a unit span for coincident limits.
+    // V stays at the centre of the texture's single row.
+    const [min, max] = vScale;
+    const span = max - min || 1;
+    const uvs = new Float32Array(nVerts * 2);
+    for (let i = 0; i < nVerts; i++) {
+      uvs[2 * i] = (values[i] - min) / span;
+      uvs[2 * i + 1] = 0.5;
+    }
+    return { vertices, indices, values, uvs, nVerts, nTris };
+  }
+
+  return { data: buffer, nSteps, nSurfs, offsets, getSurface };
+}
+
+class Renderer$3 {
+  constructor({ scene, element }) {
+    this.scene = scene;
+    this.overlay = element ? select$1(element).append("g").attr("class", "tri-mesh") : null;
+    this.tm3 = null;
+    this.bounds = null;
+    this.meshes = [];
+    this.surfaces = [];
+    this.textureLUT = null;
+    this.cutLineMeshes = new Map();
+  }
+
+  /** Supply resolved TM3 bytes. Set newData when replacing samples in place. */
+  update({ data, layout = {}, newData = false }) {
+    if (!this.scene) {
+      return;
+    }
+    if (data == null || data.byteLength === 0) {
+      this.clear();
+      return;
+    }
+
+    const dataChanged = newData || data !== this.tm3?.data;
+    const [min, max] = layout.vScale ?? [0, 1];
+    // Validate before replacing a drawing. Recolouring retains its cut lines.
+    const tm3 = dataChanged ? readTM3(data) : this.tm3;
+    this.layout = layout;
+    const sameScale = min === this.vScale?.[0] && max === this.vScale?.[1];
+    if (!dataChanged && sameScale && this.colourMap === layout.colourMap) {
+      return;
+    }
+    this.clear({ keepCuts: !dataChanged });
+    if (!tm3.nSteps || !tm3.nSurfs) {
+      return;
+    }
+    this.tm3 = tm3;
+    this.prepareColorScale(layout);
+    this.buildMeshesForStep(0);
+  }
+
+  prepareColorScale(layout) {
+    const vScale = layout.vScale ?? [0, 1];
+    this.vScale = [...vScale];
+    this.colourMap = layout.colourMap;
+    const color = layout.colourMap
+      ? sequential(layout.colourMap)
+      : sequential((t) => interpolateSpectral(1 - t));
+    color.domain([0, 1]);
+    this.colorScale = color;
+
+    // The texture is one row of RGBA samples spanning both ends of the colour map.
+    const textureWidth = 512;
+    const textureHeight = 1;
+    const rgba = new Uint8Array(4 * textureWidth * textureHeight);
+    let offset = 0;
+    for (let i = 0; i < textureWidth; i++) {
+      const t = i / (textureWidth - 1);
+      const rgb = rgb$3(color(t));
+      rgba[offset++] = rgb.r;
+      rgba[offset++] = rgb.g;
+      rgba[offset++] = rgb.b;
+      rgba[offset++] = 255;
+    }
+
+    this.textureLUT = new DataTexture(
+      rgba,
+      textureWidth,
+      textureHeight,
+      RGBAFormat,
+      UnsignedByteType
+    );
+    this.textureLUT.colorSpace = SRGBColorSpace;
+    this.textureLUT.generateMipmaps = false;
+    this.textureLUT.minFilter = NearestFilter;
+    this.textureLUT.magFilter = NearestFilter;
+    this.textureLUT.wrapS = ClampToEdgeWrapping;
+    this.textureLUT.wrapT = ClampToEdgeWrapping;
+    this.textureLUT.anisotropy = 1;
+    this.textureLUT.needsUpdate = true;
+  }
+
+  buildMeshesForStep(iStep) {
+    // Use the combined bounds. Several flat sections can form a 3D stack.
+    const extent = new Box3();
+    for (let iSurf = 0; iSurf < this.tm3.nSurfs; iSurf++) {
+      const surface = this.tm3.getSurface(iStep, iSurf, this.vScale);
+      if (!surface) {
+        continue;
+      }
+
+      const geometry = new BufferGeometry();
+      geometry.setAttribute("position", new BufferAttribute(surface.vertices, 3));
+      geometry.setAttribute("uv", new BufferAttribute(surface.uvs, 2));
+      geometry.setIndex(new BufferAttribute(surface.indices, 1));
+      geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox;
+      extent.union(bounds);
+      this.surfaces.push(surface);
+
+      const materialOptions = {
+        side: DoubleSide,
+        map: this.textureLUT,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: NotEqualStencilFunc,
+      };
+      let material;
+      if (bounds.min.x === bounds.max.x) {
+        // A head-on specular highlight can hide the entire field on a flat section.
+        material = new MeshBasicMaterial({ ...materialOptions, toneMapped: false });
+      } else {
+        geometry.computeVertexNormals();
+        material = new MeshPhongMaterial({
+          ...materialOptions,
+          shininess: 60,
+          specular: new Color(0xffffff),
+        });
+      }
+
+      const mesh = new Mesh(geometry, material);
+      mesh.renderOrder = 1;
+      this.meshes.push(mesh);
+      this.scene.add(mesh);
+    }
+    this.bounds = extent.isEmpty() ? null : extent;
+  }
+
+  /** Project the optional SVG overlay after the host frames or moves its camera. */
+  updateView({ camera, width, height, margin = this.layout?.margin ?? svgMargin }) {
+    if (!this.overlay || !this.bounds) {
+      return;
+    }
+
+    const { layout, overlay } = this;
+    overlay.attr("transform", `translate(${margin.left},0)`);
+    const planar = this.bounds.min.x === this.bounds.max.x;
+    if (planar && camera?.isOrthographicCamera && (layout.showXAxis || layout.showYAxis)) {
+      // Looking along negative X puts Y across the screen and Z upwards.
+      const { position, right, top, zoom } = camera;
+      const visibleY = [position.y - right / zoom, position.y + right / zoom];
+      const visibleZ = [position.z - top / zoom, position.z + top / zoom];
+      const { xAxis, yAxis } = drawAxes(overlay, {
+        x: linear$1().domain(visibleY).range([0, width]),
+        y: linear$1().domain(visibleZ).range([height, 0]),
+        xLabel: layout.xAxisLabel,
+        yLabel: layout.yAxisLabel,
+        layout: { ...layout, margin, grid: false },
+      });
+      if (!layout.showXAxis) {
+        xAxis.remove();
+      }
+      if (!layout.showYAxis) {
+        yAxis.remove();
+      }
+    } else {
+      overlay.selectAll(".axis-x, .axis-y").remove();
+    }
+
+    if (layout.showColorBar) {
+      this.drawColorBar(width, height);
+    } else {
+      overlay.select(".color-bar").remove();
+    }
+  }
+
+  drawColorBar(width, height) {
+    const barWidth = 20;
+    const barHeight = height / 2;
+    const bar = this.overlay.selectAll(".color-bar").data([null]).join("g")
+      .attr("class", "color-bar")
+      .attr("transform", `translate(${width + 10},${height / 4})`);
+
+    // Sample the mesh palette and label it in the original field units.
+    const gradientId = `tm3-${this.textureLUT.uuid}`;
+    const gradient = bar.selectAll("defs").data([null]).join("defs")
+      .selectAll("linearGradient").data([null]).join("linearGradient")
+      .attr("id", gradientId)
+      .attr("x1", "0%")
+      .attr("y1", "100%")
+      .attr("x2", "0%")
+      .attr("y2", "0%");
+    gradient.selectAll("stop").data(ticks$2(0, 1, 10)).join("stop")
+      .attr("offset", t => t)
+      .attr("stop-color", t => this.colorScale(t));
+
+    bar.selectAll("rect").data([null]).join("rect")
+      .attr("class", "color-bar-rect")
+      .attr("width", barWidth)
+      .attr("height", barHeight)
+      .attr("fill", `url(#${gradientId})`)
+      .attr("stroke", "currentColor");
+
+    const fieldScale = linear$1().domain(this.vScale).range([barHeight, 0]);
+    bar.selectAll(".color-bar-axis").data([null]).join("g")
+      .attr("class", "color-bar-axis")
+      .attr("transform", `translate(${barWidth},0)`)
+      .call(axisRight(fieldScale).ticks(5));
+  }
+
+  updateCutLines(cut, positions, width, height) {
+    this.removeCutLineMesh(cut.dimensionName);
+    if (!this.scene || !positions.length) {
+      return;
+    }
+
+    // The spatial index visits triangles in arbitrary order. Connecting consecutive
+    // hits would draw spurious lines across holes and between separate surfaces.
+    const geometry = new LineSegmentsGeometry();
+    geometry.setPositions(positions);
+    const material = new LineMaterial({
+      color: cut.brushing ? 0x42d4f5 : 0xd0d5db,
+      linewidth: 3,
+      depthTest: false,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: NotEqualStencilFunc,
+    });
+    material.resolution.set(width, height);
+
+    const line = new LineSegments2(geometry, material);
+    line.renderOrder = 2;
+    this.cutLineMeshes.set(cut.dimensionName, line);
+    this.scene.add(line);
+  }
+
+  removeCutLineMesh(name) {
+    const line = this.cutLineMeshes.get(name);
+    if (!line) {
+      return;
+    }
+    disposeMesh(this.scene, line);
+    this.cutLineMeshes.delete(name);
+  }
+
+  clear({ keepCuts = false } = {}) {
+    for (const mesh of this.meshes) {
+      disposeMesh(this.scene, mesh);
+    }
+    if (!keepCuts) {
+      for (const name of this.cutLineMeshes.keys()) {
+        this.removeCutLineMesh(name);
+      }
+    }
+    this.overlay?.selectAll("*").remove();
+    this.textureLUT?.dispose();
+    this.textureLUT = null;
+    this.colorScale = null;
+    this.colourMap = null;
+    this.tm3 = null;
+    this.bounds = null;
+    this.meshes = [];
+    this.surfaces = [];
+  }
+
+  destroy() {
+    this.clear();
+    this.overlay?.remove();
+    this.overlay = null;
+    this.layout = null;
+    this.scene = null;
+  }
+}
+
+class Component$5 extends WebGLPlotBase {
+  static componentType = type$5;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -62085,29 +63008,27 @@ class TriMesh3D extends WebGLPlotBase {
     }
     if (this.layout.showYAxis) {
       this.marginAdd.left += 35;
-      this.marginAdd.top += 5;
+      this.marginAdd.top += this.layout.yLabel || this.layout.yAxisLabel ? 24 : 5;
     }
     if (this.layout.showColorBar) {
       this.marginAdd.right += 50;
     }
 
-    this.meshUuids = [];
-    this.surfaceData = null;
-    this.bounds = null;
-    this.twoD = false;
-    this.offsets = [];
-    this.nSteps = 0;
-    this.nSurfs = 0;
-
-    this.vScale = [0, 1];
-    this.colorScale = null;
-
+    this.meshRenderer = null;
     this.cuts = [];
-    this.cutLineMeshes = new Map();
+  }
+
+  get bounds() {
+    return this.meshRenderer?.bounds ?? null;
+  }
+
+  get twoD() {
+    return Boolean(this.bounds && this.bounds.min.x === this.bounds.max.x);
   }
 
   initBindings() {
     super.initBindings();
+    this.meshRenderer = new Renderer$3({ scene: this.scene, element: this.overlay?.node() });
 
     // The first and last axis labels can extend beyond the overlay by half a tick label.
     this.overlay?.style("overflow", "visible");
@@ -62157,10 +63078,18 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   configureControls(controls) {
+    // The initial target for a section is its centre, which may be off the origin.
+    controls.saveState();
     if (this.twoD) {
       controls.enableRotate = false;
+    }
+    if (this.twoD || this.boardState?.embedded) {
       controls.enableDamping = false;
     }
+  }
+
+  resetView() {
+    this.controls?.reset();
   }
 
   resizeCamera() {
@@ -62192,7 +63121,12 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   onControlsChange() {
-    this.addAxes();
+    this.meshRenderer?.updateView({
+      camera: this.camera,
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      margin: this.marginTotal,
+    });
     for (const cut of this.cuts) {
       if (cut.guide) {
         previewMeshCut(this, cut);
@@ -62201,484 +63135,57 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   updateContent() {
-    if (!this.data?.byteLength) {
-      this.clearSurface();
+    const { data, layout, newData, meshRenderer } = this;
+    if (!data?.byteLength) {
+      meshRenderer.update({ data: null });
+      this.clearCuts();
       return;
     }
     if (this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       return;
     }
 
-    const dataChanged = this.data !== this.surfaceData || this.newData;
-    const [min, max] = this.layout.vScale ?? [0, 1];
-    const scaleChanged = min !== this.vScale[0] || max !== this.vScale[1];
-    if (!dataChanged && !scaleChanged && this.colourMap === this.layout.colourMap) {
-      this.onControlsChange();
-      this.addColorBar();
+    const previous = meshRenderer.tm3;
+    const previousBounds = this.bounds;
+    meshRenderer.update({ data, layout, newData });
+    this.newData = false;
+    if (!this.bounds) {
+      this.clearCuts();
       return;
     }
 
-    this.getOffsets();
-    if (!this.nSteps || !this.nSurfs) {
-      this.clearSurface();
-      return;
-    }
-
-    this.prepareColorScale();
-    this.clearMeshes();
-
-    // Use the combined bounds. Several flat sections can form a 3D stack.
-    const surfaces = this.buildMeshesForStep(0);
-    const bounds = new Box3();
-    for (const surface of surfaces) {
-      bounds.union(surface.bounds);
-    }
-    if (bounds.isEmpty()) {
-      this.clearSurface();
-      return;
-    }
-
-    const constantX = bounds.min.x === bounds.max.x;
-    const projectionChanged = this.camera && Boolean(this.camera.isOrthographicCamera) !== constantX;
-    if (projectionChanged || (constantX && !this.bounds?.equals(bounds))) {
+    const wasPlanar = Boolean(this.camera?.isOrthographicCamera);
+    const projectionChanged = this.camera && wasPlanar !== this.twoD;
+    if (projectionChanged || (this.twoD && !previousBounds?.equals(this.bounds))) {
       this.releaseCamera();
     }
-    this.bounds = bounds;
-    this.twoD = constantX;
     this.ensureCamera();
     this.ensureControls();
 
-    this.surfaceData = this.data;
-    this.newData = false;
-
     // Recolouring a surface leaves the cut coordinates and field samples unchanged.
-    if (dataChanged) {
+    if (previous !== meshRenderer.tm3) {
       for (const cut of this.cuts) {
-        this.prepareCut(cut, surfaces);
+        this.prepareCut(cut, meshRenderer.surfaces);
       }
     }
     this.onControlsChange();
-    this.addColorBar();
   }
 
-  prepareColorScale() {
-    if (this.textureLUT) {
-      this.textureLUT.dispose();
-      this.textureLUT = null;
-    }
-
-    const layout = this.layout;
-    const vScale = layout.vScale ?? [0, 1];
-    this.vScale = [...vScale];
-    this.colourMap = layout.colourMap;
-    const color = layout.colourMap
-      ? sequential(layout.colourMap)
-      : sequential((t) => interpolateSpectral(1 - t));
-    color.domain([0, 1]);
-    this.colorScale = color;
-
-    // The texture is one row of RGBA samples spanning both ends of the colour map.
-    const textureWidth = 512;
-    const textureHeight = 1;
-    const rgba = new Uint8Array(4 * textureWidth * textureHeight);
-    let offset = 0;
-    for (let i = 0; i < textureWidth; i++) {
-      const t = i / (textureWidth - 1);
-      const rgb = rgb$3(color(t));
-      rgba[offset++] = rgb.r;
-      rgba[offset++] = rgb.g;
-      rgba[offset++] = rgb.b;
-      rgba[offset++] = 255;
-    }
-
-    this.textureLUT = new DataTexture(
-      rgba,
-      textureWidth,
-      textureHeight,
-      RGBAFormat,
-      UnsignedByteType
-    );
-    this.textureLUT.colorSpace = SRGBColorSpace;
-    this.textureLUT.generateMipmaps = false;
-    this.textureLUT.minFilter = NearestFilter;
-    this.textureLUT.magFilter = NearestFilter;
-    this.textureLUT.wrapS = ClampToEdgeWrapping;
-    this.textureLUT.wrapT = ClampToEdgeWrapping;
-    this.textureLUT.anisotropy = 1;
-    this.textureLUT.needsUpdate = true;
-  }
-
-  buildMeshesForStep(iStep) {
-    const surfaces = [];
-    for (let iSurf = 0; iSurf < (this.nSurfs || 0); iSurf++) {
-      const surface = this.getSurface(iStep, iSurf);
-      if (!surface) {
-        continue;
-      }
-
-      const geometry = new BufferGeometry();
-      geometry.setAttribute("position", new BufferAttribute(surface.vertices, 3));
-      geometry.setAttribute("uv", new BufferAttribute(surface.uvs, 2));
-      geometry.setIndex(new BufferAttribute(surface.indices, 1));
-      geometry.computeBoundingBox();
-      const bounds = geometry.boundingBox;
-      surfaces.push({ ...surface, bounds });
-
-      const materialOptions = {
-        side: DoubleSide,
-        map: this.textureLUT,
-        stencilWrite: true,
-        stencilRef: 1,
-        stencilFunc: NotEqualStencilFunc,
-      };
-      let material;
-      if (bounds.min.x === bounds.max.x) {
-        // A head-on specular highlight can hide the entire field on a flat section.
-        material = new MeshBasicMaterial({ ...materialOptions, toneMapped: false });
-      } else {
-        geometry.computeVertexNormals();
-        material = new MeshPhongMaterial({
-          ...materialOptions,
-          shininess: 60,
-          specular: new Color(0xffffff),
-        });
-      }
-
-      const mesh = new Mesh(geometry, material);
-      mesh.renderOrder = 1;
-      this.meshUuids.push(mesh.uuid);
-      this.scene.add(mesh);
-    }
-    return surfaces;
-  }
-
-  /**
-   * Index all TM3 steps before replacing the current mesh. Offsets are in bytes
-   * from the start of the file. The samples stay in the original buffer.
-   */
-  getOffsets() {
-    const buffer = this.data;
-    if (!buffer) {
-      return;
-    }
-
-    const nameBytes = 96;
-    const countBytes = Int32Array.BYTES_PER_ELEMENT;
-    const floatBytes = Float32Array.BYTES_PER_ELEMENT;
-    const indexBytes = Uint32Array.BYTES_PER_ELEMENT;
-    let nextByte = 0;
-
-    function takeBytes(byteCount, block) {
-      const start = nextByte;
-      nextByte += byteCount;
-      if (nextByte > buffer.byteLength) {
-        throw new RangeError(`TM3 has incomplete ${block} at byte ${start}`);
-      }
-      return start;
-    }
-
-    function readName() {
-      const start = takeBytes(nameBytes, "name");
-      const bytes = new Uint8Array(buffer, start, nameBytes);
-      const paddedName = String.fromCharCode(...bytes);
-      return paddedName.split("\u0000")[0].trim();
-    }
-
-    const headerOffset = takeBytes(2 * countBytes, "file header");
-    const [nSteps, nSurfs] = new Int32Array(buffer, headerOffset, 2);
-    if (nSteps < 0 || nSurfs < 0) {
-      throw new RangeError("TM3 has a negative step or surface count");
-    }
-
-    const offsets = [];
-    for (let iStep = 0; iStep < nSteps && nSurfs > 0; iStep++) {
-      const surfaces = [];
-      for (let iSurf = 0; iSurf < nSurfs; iSurf++) {
-        const name = readName();
-        const countsOffset = takeBytes(3 * countBytes, "surface counts");
-        const [nVerts, storedTriangles, nValues] = new Int32Array(buffer, countsOffset, 3);
-        if (nVerts < 0 || storedTriangles < 0 || nValues < 0) {
-          throw new RangeError(`TM3 has a negative count on surface ${name} at step ${iStep}`);
-        }
-        if (nVerts > 0 && !nValues) {
-          throw new RangeError(`TM3 has no field on surface ${name} at step ${iStep}`);
-        }
-
-        // Maximum radius followed by the lower and upper bounds on each world axis.
-        const boundsOffset = takeBytes(7 * floatBytes, "surface bounds");
-        const bounds = new Float32Array(buffer, boundsOffset, 7);
-
-        // A zero triangle count on a later step reuses this surface's step-zero
-        // geometry. Its field headers and samples still belong to the current step.
-        let verticesOffset;
-        let indicesOffset;
-        let nTris = storedTriangles;
-        if (nVerts > 0 && storedTriangles === 0) {
-          const initialSurface = offsets[0]?.[iSurf];
-          if (!initialSurface?.nTris) {
-            throw new RangeError(`TM3 is missing geometry for surface ${name} at step 0`);
-          }
-          if (nVerts !== initialSurface.nVerts) {
-            throw new RangeError(
-              `TM3 vertex count changed for fixed surface ${name} at step ${iStep}`
-            );
-          }
-
-          verticesOffset = initialSurface.verticesOffset;
-          indicesOffset = initialSurface.indicesOffset;
-          nTris = initialSurface.nTris;
-        } else {
-          verticesOffset = takeBytes(nVerts * 3 * floatBytes, "vertices");
-          indicesOffset = takeBytes(nTris * 3 * indexBytes, "triangle indices");
-        }
-
-        const values = [];
-        for (let iValue = 0; iValue < nValues; iValue++) {
-          const fieldName = readName();
-          const rangeOffset = takeBytes(2 * floatBytes, "field range");
-          const range = new Float32Array(buffer, rangeOffset, 2);
-          const offset = takeBytes(nVerts * floatBytes, `values for ${fieldName} at step ${iStep}`);
-          values.push({ name: fieldName, range, offset });
-        }
-
-        surfaces.push({
-          name,
-          nVerts,
-          nTris,
-          nValues,
-          rMax: bounds[0],
-          xRange: bounds.slice(1, 3),
-          yRange: bounds.slice(3, 5),
-          zRange: bounds.slice(5, 7),
-          verticesOffset,
-          indicesOffset,
-          values,
-        });
-      }
-      offsets.push(surfaces);
-    }
-
-    this.nSteps = nSteps;
-    this.nSurfs = nSurfs;
-    this.offsets = offsets;
-  }
-
-  getSurface(iStep, iSurf) {
-    const surface = this.offsets?.[iStep]?.[iSurf];
-    if (!surface?.nVerts) {
-      return null;
-    }
-
-    const { nVerts, nTris, verticesOffset, indicesOffset } = surface;
-    const vertices = new Float32Array(this.data, verticesOffset, nVerts * 3);
-    const indices = new Uint32Array(this.data, indicesOffset, nTris * 3);
-
-    // TM3 has no encoding flag. Cuts use the first field exactly as stored.
-    const field = surface.values[0];
-    const values = new Float32Array(this.data, field.offset, nVerts);
-
-    // Map the colour limits to U, using a unit span for coincident limits.
-    // V stays at the centre of the texture's single row.
-    const [min, max] = this.vScale;
-    const span = max - min || 1;
-    const uvs = new Float32Array(nVerts * 2);
-    for (let i = 0; i < nVerts; i++) {
-      uvs[2 * i] = (values[i] - min) / span;
-      uvs[2 * i + 1] = 0.5;
-    }
-    return { vertices, indices, values, uvs, nVerts, nTris };
-  }
-
-  clearSurface() {
+  clearCuts() {
     for (const cut of this.cuts) {
       this.boardServices.scheduler?.cancelJob(cut.jobKey);
       clearMeshCutGuide(this, cut);
       cut.surfaces = [];
       this.publishCut(cut, []);
     }
-
-    this.surfaceData = null;
-    this.bounds = null;
-    this.twoD = false;
-    this.nSteps = 0;
-    this.nSurfs = 0;
-    this.offsets = [];
-
-    this.clearMeshes();
-    this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
-    this.textureLUT?.dispose?.();
-    this.textureLUT = null;
-    this.overlay?.selectAll("*").remove();
   }
 
   remove() {
     this.releaseCutDrag?.();
-    this.clearSurface();
+    this.clearCuts();
+    this.meshRenderer?.destroy();
+    this.meshRenderer = null;
     super.remove();
-  }
-
-  addAxes() {
-    if (!this.layout.showXAxis && !this.layout.showYAxis) {
-      return;
-    }
-    if (!this.twoD || !this.camera) {
-      this.overlay?.selectAll(".x-axis, .y-axis").remove();
-      return;
-    }
-
-    // The orthographic camera looks along negative X. Only the vertical SVG
-    // pixel range runs in the opposite direction to its world coordinate.
-    const { position, right, top, zoom } = this.camera;
-    const visibleY = [position.y - right / zoom, position.y + right / zoom];
-    const visibleZ = [position.z - top / zoom, position.z + top / zoom];
-    this.xRangeVisible = visibleY;
-    this.yRangeVisible = visibleZ;
-
-    const xScale = linear$1().domain(visibleY).range([0, this.plotAreaWidth]);
-    const yScale = linear$1().domain(visibleZ).range([this.plotAreaHeight, 0]);
-    const overlay = this.overlay;
-    const axisGapPx = 2;
-
-    if (this.layout.showXAxis) {
-      const xAxis = axisBottom(xScale);
-      if (this.layout.xTickNumber) {
-        xAxis.ticks(this.layout.xTickNumber);
-      }
-
-      const bottomPx = this.plotAreaHeight + axisGapPx;
-      const transform = `translate(${this.marginTotal.left},${bottomPx})`;
-      let xAxisGroup = overlay.select(".x-axis");
-      if (xAxisGroup.empty()) {
-        xAxisGroup = overlay
-          .append("g")
-          .attr("class", "x-axis")
-          .attr("transform", transform)
-          .style("pointer-events", "bounding-box")
-          .call(xAxis);
-        styleAxisTicks(xAxisGroup);
-
-        xAxisGroup.append("text")
-          .attr("class", "x-axis-text")
-          .attr("fill", "#000")
-          .attr("x", this.plotAreaWidth)
-          .attr("y", this.marginTotal.bottom - 5)
-          .attr("text-anchor", "end")
-          .style("pointer-events", "none")
-          .style("user-select", "none")
-          .text(this.layout.xAxisLabel);
-      } else {
-        xAxisGroup.attr("transform", transform).call(xAxis);
-        xAxisGroup.select(".x-axis-text").attr("x", this.plotAreaWidth);
-      }
-    }
-
-    if (this.layout.showYAxis) {
-      const yAxis = axisLeft(yScale);
-      if (this.layout.yTickNumber) {
-        yAxis.ticks(this.layout.yTickNumber);
-      }
-
-      const leftPx = this.marginTotal.left - axisGapPx;
-      const transform = `translate(${leftPx},0)`;
-      let yAxisGroup = overlay.select(".y-axis");
-      if (yAxisGroup.empty()) {
-        yAxisGroup = overlay
-          .append("g")
-          .attr("class", "y-axis")
-          .attr("transform", transform)
-          .style("pointer-events", "bounding-box")
-          .call(yAxis);
-        styleAxisTicks(yAxisGroup);
-
-        yAxisGroup.append("text")
-          .attr("fill", "#000")
-          .attr("transform", "rotate(-90)")
-          .attr("x", 0)
-          .attr("y", -this.marginTotal.left + 15)
-          .attr("text-anchor", "end")
-          .style("pointer-events", "none")
-          .style("user-select", "none")
-          .text(this.layout.yAxisLabel);
-      } else {
-        yAxisGroup.attr("transform", transform).call(yAxis);
-      }
-    }
-  }
-
-  addColorBar() {
-    if (!this.layout.showColorBar || !this.colorScale) {
-      return;
-    }
-
-    const overlay = this.overlay;
-    const heightPx = this.plotAreaHeight / 2;
-    const colorScale = this.colorScale;
-    const vScale = this.vScale;
-
-    let defs = overlay.select("defs");
-    if (defs.empty()) {
-      defs = overlay.append("defs");
-    }
-
-    const gradientId = `${this.id}-colorbar-gradient`;
-    let gradient = defs.select(() => this.ownerDocument.getElementById(gradientId));
-    if (gradient.empty()) {
-      gradient = defs.append("linearGradient")
-        .attr("id", gradientId)
-        .attr("x1", "0%")
-        .attr("y1", "100%")
-        .attr("x2", "0%")
-        .attr("y2", "0%");
-    }
-
-    // Sample the same palette as the mesh. The tick labels use the stored field units.
-    gradient.selectAll("stop").remove();
-    const intervals = 10;
-    for (let i = 0; i <= intervals; i++) {
-      const t = i / intervals;
-      gradient.append("stop")
-        .attr("offset", `${t * 100}%`)
-        .attr("stop-color", colorScale(t));
-    }
-
-    let colorBar = overlay.select(".color-bar");
-    if (colorBar.empty()) {
-      colorBar = overlay.append("g").attr("class", "color-bar");
-    }
-
-    const leftPx = this.plotAreaWidth + this.marginTotal.left + 10;
-    const topPx = this.plotAreaHeight / 4;
-    const widthPx = 20;
-    colorBar.selectAll("rect.color-bar-rect")
-      .data([null])
-      .join("rect")
-      .attr("class", "color-bar-rect")
-      .attr("x", leftPx)
-      .attr("y", topPx)
-      .attr("width", widthPx)
-      .attr("height", heightPx)
-      .style("fill", `url(#${gradientId})`)
-      .style("stroke", "black")
-      .style("stroke-width", 1);
-
-    const fieldScale = linear$1().domain(vScale).range([heightPx + topPx, topPx]);
-    const fieldAxis = axisRight(fieldScale).ticks(5);
-    colorBar.selectAll("g.color-bar-axis")
-      .data([null])
-      .join("g")
-      .attr("class", "color-bar-axis")
-      .attr("transform", `translate(${leftPx + widthPx},0)`)
-      .call(fieldAxis);
-  }
-
-  clearMeshes() {
-    this.meshUuids.forEach((uuid) => {
-      const mesh = this.scene.getObjectByProperty("uuid", uuid);
-      if (mesh) {
-        disposeMesh(this.scene, mesh);
-      }
-    });
-    this.meshUuids = [];
   }
 
   initCuts() {
@@ -62704,7 +63211,6 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   prepareCut(cut, surfaces) {
-    this.removeCutLineMesh(cut.dimensionName);
     cut.surfaces = surfaces.map((surface) => indexCutSurface(surface, cut.type));
 
     // Each surface contributes one mean, regardless of its vertex count.
@@ -62743,7 +63249,7 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.previewOnly(cut)) {
       // A new drag can start while the previous release is still queued.
       this.boardServices.scheduler?.cancelJob(cut.jobKey);
-      this.removeCutLineMesh(name);
+      this.meshRenderer.removeCutLineMesh(name);
       previewMeshCut(this, cut);
       this.requestRender();
       return;
@@ -62781,7 +63287,8 @@ class TriMesh3D extends WebGLPlotBase {
     const scheduledSurfaces = cut.surfaces;
     scheduler.scheduleJob(cut.jobKey, () => {
       // A replacement mesh invalidates the queued intersection.
-      if (this.removed || scheduledSurfaces !== cut.surfaces || this.data !== this.surfaceData) {
+      const stale = scheduledSurfaces !== cut.surfaces || this.data !== this.meshRenderer?.tm3?.data;
+      if (this.removed || stale) {
         return;
       }
 
@@ -62794,7 +63301,7 @@ class TriMesh3D extends WebGLPlotBase {
       const profile = this.getCutLine(cut, positions);
 
       clearMeshCutGuide(this, cut);
-      this.updateCutLines(cut, positions);
+      this.meshRenderer.updateCutLines(cut, positions, this.plotAreaWidth, this.plotAreaHeight);
       this.publishCut(cut, profile);
       this.requestRender();
     });
@@ -62814,50 +63321,18 @@ class TriMesh3D extends WebGLPlotBase {
     cut.published = profile.length > 0;
     saveDerivedData.state = { name: cut.dataStoreName, itemId: this.itemId, data: profile };
   }
-
-  updateCutLines(cut, positions) {
-    this.removeCutLineMesh(cut.dimensionName);
-    if (!positions.length) {
-      return;
-    }
-
-    // The spatial index visits triangles in arbitrary order. Connecting consecutive
-    // hits would draw spurious lines across holes and between separate surfaces.
-    const geometry = new LineSegmentsGeometry();
-    geometry.setPositions(positions);
-    const material = new LineMaterial({
-      color: cut.brushing ? 0x42d4f5 : 0xd0d5db,
-      linewidth: 3,
-      depthTest: false,
-      stencilWrite: true,
-      stencilRef: 1,
-      stencilFunc: NotEqualStencilFunc,
-    });
-    material.resolution.set(this.plotAreaWidth, this.plotAreaHeight);
-
-    const line = new LineSegments2(geometry, material);
-    line.renderOrder = 2;
-    this.cutLineMeshes.set(cut.dimensionName, line);
-    this.scene.add(line);
-  }
-
-  removeCutLineMesh(name) {
-    const line = this.cutLineMeshes.get(name);
-    if (!line) {
-      return;
-    }
-    disposeMesh(this.scene, line);
-    this.cutLineMeshes.delete(name);
-  }
 }
 
-function styleAxisTicks(axisGroup) {
-  axisGroup.selectAll(".tick").style("pointer-events", "none");
-  axisGroup.selectAll(".tick text")
-    .style("cursor", "default")
-    .style("user-select", "none");
-  axisGroup.style("cursor", "grab");
-}
+var TriMesh3D = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$5,
+  surface: surface$5,
+  schema: schema$5,
+  validate: validate$6,
+  readTM3: readTM3,
+  Renderer: Renderer$3,
+  Component: Component$5
+});
 
 /**
  * @param {BufferGeometry} geometry
@@ -67660,16 +68135,16 @@ function shadeGltfMesh(node, onReplace) {
 
 // Display one glTF model on a standalone or shared WebGL canvas.
 
-const type = "GLTFViewer";
-const surface = "webgl";
+const type$4 = "GLTFViewer";
+const surface$4 = "webgl";
 
-const vector = {
+const vector$1 = {
   type: "array",
   minItems: 3,
   maxItems: 3,
   items: { type: "number" },
 };
-const schema = {
+const schema$4 = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -67682,16 +68157,16 @@ const schema = {
     properties: {
       ...commonLayout,
       margin: { ...margin, required: ["top", "right", "bottom", "left"] },
-      cameraDirection: vector,
-      cameraUp: vector,
+      cameraDirection: vector$1,
+      cameraUp: vector$1,
       cameraSync: { type: "boolean" },
       filterId: nonblank,
     },
   },
-  state: { type: "object", additionalProperties: false, properties: {} },
+  state: emptyState,
 };
 
-function validate({ layout }) {
+function validate$5({ layout }) {
   const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
   for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
     const lengthSquared = axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2;
@@ -67707,7 +68182,7 @@ function validate({ layout }) {
   }
 }
 
-class Renderer {
+class Renderer$2 {
   constructor({ scene }) {
     this.scene = scene;
     this.modelRoot = null;
@@ -67846,8 +68321,8 @@ function frameGLTF(camera, controls, modelRoot, direction = [0, 0, 1]) {
   camera.updateMatrixWorld();
 }
 
-class Component extends WebGLPlotBase {
-  static componentType = type;
+class Component$4 extends WebGLPlotBase {
+  static componentType = type$4;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -67944,7 +68419,7 @@ class Component extends WebGLPlotBase {
         return;
       }
 
-      this.modelRenderer ??= new Renderer({ scene: this.scene });
+      this.modelRenderer ??= new Renderer$2({ scene: this.scene });
       this.modelRenderer.update({ gltf });
       if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
         this.resetView();
@@ -67972,147 +68447,44 @@ class Component extends WebGLPlotBase {
 
 var GLTFViewer = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type,
-  surface: surface,
-  schema: schema,
-  validate: validate,
-  Renderer: Renderer,
+  type: type$4,
+  surface: surface$4,
+  schema: schema$4,
+  validate: validate$5,
+  Renderer: Renderer$2,
   disposeGLTF: disposeGLTF,
   frameGLTF: frameGLTF,
-  Component: Component
+  Component: Component$4
 });
 
-// Initialise dimension-driven cuts for SVG and WebGL line plots.
+// Draw profiles and dimension cuts in data coordinates on a supplied scene.
 
-function bindLineCuts(plot, xRange, yRange) {
-  const cutsByDimension = new Map();
-  const initialValues = new Map();
-  for (const spec of plot.layout.cuts ?? []) {
-    const name = spec.dimensionName;
-    if (!name || cutsByDimension.has(name)) {
-      continue;
-    }
-    const axisRange = spec.type === "x" ? xRange : yRange;
-    initialValues.set(name, spec.value ?? mean$1(axisRange));
-    cutsByDimension.set(name, { ...spec, line: null, brushing: false });
-  }
-  if (!cutsByDimension.size) {
-    return;
-  }
+const type$3 = "LineSeriesGL";
+const surface$3 = "webgl";
 
-  // A value already set by another plot takes precedence over the cut's default.
-  const dimensionValues = plot.bindDimensions({
-    role: "cuts",
-    names: cutsByDimension.keys(),
-    initialValues,
-    onChange(name, state) {
-      cutsByDimension.get(name).value = state.value;
-      plot.setCutLinePosition(name);
+const schema$3 = {
+  data: lineData,
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...lineLayout,
+      cameraSync: { type: "boolean" },
     },
-  });
+  },
+  state: emptyState,
+};
 
-  for (const [name, cut] of cutsByDimension) {
-    cut.value = dimensionValues.get(name);
-  }
-  plot.cuts = [...cutsByDimension.values()];
+function validate$4({ data, layout }) {
+  validateLineData(data, layout);
 }
 
-// Connect board profiles, shared dimensions and linked highlights to SVG lines.
-
-class LineSeries extends SvgPlotBase {
-  static componentType = "LineSeries";
-
-  constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = axisMargins(options.layout.margin);
-    options.layout.highlightItems ??= true;
-    super(options);
-    this.lineRenderer = null;
-    this.cuts = [];
-    this.xScale = null;
-    this.yScale = null;
+function lineMargins(layout) {
+  if (layout.xLabel || layout.yLabel || layout.xAxisLabel || layout.yAxisLabel) {
+    return axisMargins(layout.margin);
   }
-
-  initBindings() {
-    super.initBindings();
-    initLineSelection(this);
-  }
-
-  updateContent() {
-    if (!this.lineRenderer) {
-      const element = this.plotAreaSel.node();
-      this.lineRenderer = new LineSeriesRenderer({
-        element,
-        tooltip: element.parentElement.querySelector(".tool-tip"),
-        onHighlight: (ids) => this.publishHighlight(ids),
-        onCut: ({ dimensionName, value, brushing }) => {
-          const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
-          if (!cut) {
-            return;
-          }
-          cut.value = value;
-          cut.brushing = brushing;
-          const setDimension = this.contextEvents.dimensions?.set;
-          if (setDimension) {
-            setDimension.state = { name: dimensionName, dimensionState: { value, brushing } };
-          }
-        },
-      });
-    }
-
-    const layout = this.layout;
-    const property = layout.cSet ?? this.fetchData?.dataFilterConfig?.cProperty;
-    const colourDomain = Array.isArray(property)
-      ? property
-      : this.highlightFilter?.categoricalUniqueValues[property];
-    const renderer = this.lineRenderer;
-    renderer.update({
-      series: this.data?.series ?? [],
-      width: this.plotAreaWidth,
-      height: this.plotAreaHeight,
-      layout,
-      colourDomain,
-      cuts: this.boundCuts === layout.cuts ? this.cuts : [],
-    });
-
-    // Keep the board's scale references live when a gesture changes either domain.
-    this.xScale = renderer.xScale;
-    this.yScale = renderer.yScale;
-    this.xDataRange = renderer.xDataRange;
-    this.yDataRange = renderer.yDataRange;
-    this.xRange = renderer.xRange;
-    this.yRange = renderer.yRange;
-
-    // Defaults use the unpadded sample bounds from the first non-empty render.
-    if (renderer.root && this.boundCuts !== layout.cuts) {
-      this.releaseBindings("dimensions:cuts");
-      this.cuts = [];
-      bindLineCuts(this, this.xDataRange, this.yDataRange);
-      this.boundCuts = layout.cuts;
-      renderer.setCuts(this.cuts);
-    }
-  }
-
-  setCutLinePosition(dimensionName) {
-    const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
-    if (cut) {
-      this.lineRenderer?.setCut(cut);
-    }
-  }
-
-  highlightItems(ids = this.highlightedItemIds) {
-    this.lineRenderer?.highlightItems(ids);
-  }
-
-  remove() {
-    this.lineRenderer?.destroy();
-    this.lineRenderer = null;
-    this.cuts = [];
-    super.remove();
-  }
+  return { top: 5, right: 20, bottom: 30, left: 53, ...layout.margin };
 }
-
-// Draw a set of line series on the shared WebGL canvas.
 
 function lineRange(configured, min, max) {
   if (configured) {
@@ -68128,111 +68500,110 @@ function lineRange(configured, min, max) {
   return [min - 0.05 * span, max + 0.05 * span];
 }
 
-// Each draw or highlight starts a fresh scale. Without a fixed domain, D3 assigns
-// colours in the order the series keys are looked up.
-function makeSeriesColour({ colourMap = Tableau10, cSet }, filter) {
-  const colour = ordinal(colourMap);
-  if (cSet !== undefined && filter) {
-    const domain = Array.isArray(cSet) ? cSet : filter.categoricalUniqueValues[cSet];
-    colour.domain(domain);
-  }
-
-  return (series) => series.cKey !== undefined ? colour(series.cKey) : 0x6495ed;
+function createLine(positions, width, height, colour, lineWidth) {
+  const geometry = new LineGeometry();
+  geometry.setPositions(positions);
+  const material = new LineMaterial({
+    color: colour,
+    linewidth: lineWidth,
+    resolution: new Vector2(width, height),
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: NotEqualStencilFunc,
+  });
+  return new Line2(geometry, material);
 }
 
-class LineSeriesGL extends WebGLPlotBase {
-  static componentType = "LineSeriesGL";
-
-  constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin ??= { top: 5, right: 20, bottom: 30, left: 53 };
-    options.layout.highlightItems ??= true;
-    options.layout.lineWidth ??= 2.5;
-    super(options);
-    this.lineUuids = [];
-    this.cuts = [];
-    this.cutLineMeshes = new Map();
+class Renderer$1 {
+  constructor({ scene, camera, controls, element, onViewChange }) {
+    this.scene = scene;
+    this.camera = camera;
+    this.controls = controls;
+    this.onViewChange = onViewChange;
+    this.overlay = element ? select$1(element).append("g").attr("class", "line-series-gl") : null;
     this.xScale = linear$1();
     this.yScale = linear$1();
+    this.lines = [];
+    this.cuts = [];
+    this.cutLineMeshes = new Map();
+    this.highlighted = new Set();
+    this.axisZoom = new Map();
   }
 
-  initBindings() {
-    super.initBindings();
-    // The label at the top of the y axis extends into the plot's top margin.
-    this.overlay.style("overflow", "visible");
-    initLineSelection(this);
-  }
-
-  getCameraSpec() {
-    return super.getCameraSpec("ortho");
-  }
-
-  resizeCamera() {
-    // The frustum is in data units. Resizing changes only the mapping to CSS pixels.
-    this.xScale.range([0, this.plotAreaWidth]);
-    this.yScale.range([this.plotAreaHeight, 0]);
-  }
-
-  configureControls(controls) {
-    controls.enableRotate = false;
-    controls.enableDamping = false;
-    controls.zoomSpeed = 3;
-  }
-
-  onControlsChange() {
-    if (this.xRange) {
-      this.updateView();
+  /** Width and height are the inner plot dimensions in CSS pixels. */
+  update({ series = [], width, height, layout = {}, colourDomain, cuts = layout.cuts }) {
+    if (!this.scene) {
+      return;
     }
-  }
-
-  updateView() {
-    // Rotation is disabled and the frustum is symmetric about the controls target.
-    const camera = this.camera;
-    const halfWidth = camera.right / camera.zoom;
-    const halfHeight = camera.top / camera.zoom;
-    const { x, y } = camera.position;
-    this.xScale.domain([x - halfWidth, x + halfWidth]);
-    this.yScale.domain([y - halfHeight, y + halfHeight]);
-    this.addAxes();
-    for (const cut of this.cuts) {
-      if (!cut.line) {
-        this.addCutLine(cut);
-      }
-      this.positionCutLine(cut);
-    }
-  }
-
-  updateContent() {
-    const hasPoints = this.data?.series?.some((series) => series.data?.length);
-    if (!hasPoints || this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
-      this.clearLines();
-      this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    this.clearLines();
+    if (width <= 0 || height <= 0 || !series.some(profile => profile.data?.length)) {
       this.xRange = null;
       this.yRange = null;
+      this.setCuts([]);
       this.releaseAxisZoom();
       this.overlay?.selectAll("*").remove();
       return;
     }
 
-    this.setRanges();
-    // Cuts default to the middle of the first usable range. Their dimension
-    // subscriptions survive subsequent resizes and empty selections.
-    if (!this.cuts.length) {
-      bindLineCuts(this, this.xRange, this.yRange);
-    }
+    this.layout = layout;
+    this.width = width;
+    this.height = height;
+    this.xScale.range([0, width]);
+    this.yScale.range([height, 0]);
+    this.setRanges(series);
 
-    this.clearLines();
-    this.buildLines();
+    // The domain may include profiles outside the current selection.
+    const domain = colourDomain ?? (Array.isArray(layout.cSet) ? layout.cSet : []);
+    const colour = ordinal(domain, layout.colourMap ?? Tableau10);
+    for (const profile of series) {
+      if (!profile.data || profile.data.length < 2) {
+        continue;
+      }
+      const positions = [];
+      for (const point of profile.data) {
+        positions.push(point.x, point.y, 0);
+      }
+      const baseColour = profile.cKey === undefined ? layout.colour ?? 0x6495ed : colour(profile.cKey);
+      const line = createLine(positions, width, height, baseColour, layout.lineWidth ?? 2.5);
+      line.computeLineDistances();
+      line.renderOrder = 10;
+      line.userData = { seriesData: profile, colour: baseColour };
+      this.scene.add(line);
+      this.lines.push(line);
+    }
+    this.applyHighlights();
+    this.cuts = cuts ?? [];
     this.updateView();
   }
 
-  setRanges() {
+  clearLines() {
+    for (const line of this.lines) {
+      disposeMesh(this.scene, line);
+    }
+    this.lines = [];
+  }
+
+  highlightItems(ids) {
+    this.highlighted = new Set(ids);
+    this.applyHighlights();
+  }
+
+  applyHighlights() {
+    for (const line of this.lines) {
+      const { seriesData, colour } = line.userData;
+      const active = this.highlighted.has(seriesData.itemId);
+      line.material.color.set(this.highlighted.size && !active ? 0xd3d3d3 : colour);
+      line.material.linewidth = (this.layout.lineWidth ?? 2.5) * (active ? 1.5 : 1);
+    }
+  }
+
+  setRanges(series) {
     let xMin = Infinity;
     let xMax = -Infinity;
     let yMin = Infinity;
     let yMax = -Infinity;
-    for (const series of this.data.series) {
-      for (const point of series.data ?? []) {
+    for (const profile of series) {
+      for (const point of profile.data ?? []) {
         xMin = Math.min(xMin, point.x);
         xMax = Math.max(xMax, point.x);
         yMin = Math.min(yMin, point.y);
@@ -68250,8 +68621,12 @@ class LineSeriesGL extends WebGLPlotBase {
       return;
     }
 
+    this.releaseAxisZoom();
     this.xRange = xRange;
     this.yRange = yRange;
+    if (!this.camera) {
+      return;
+    }
     const camera = this.camera;
     camera.zoom = 1;
     this.setCameraAxis("x", xRange);
@@ -68264,7 +68639,9 @@ class LineSeriesGL extends WebGLPlotBase {
     const camera = this.camera;
     const centre = (start + end) / 2;
     camera.position[axis] = centre;
-    this.controls.target[axis] = centre;
+    if (this.controls) {
+      this.controls.target[axis] = centre;
+    }
 
     // updateView() divides the frustum by zoom. Undo that division here so an
     // axis gesture sets the requested visible span without changing the other axis.
@@ -68278,136 +68655,69 @@ class LineSeriesGL extends WebGLPlotBase {
     }
   }
 
-  buildLines() {
-    const seriesColour = makeSeriesColour(this.layout, this.highlightFilter);
+  /** Keep axes and guides aligned after the host pans or zooms the camera. */
+  updateView() {
+    if (!this.xRange) {
+      return;
+    }
+    // Rotation is disabled and the frustum is symmetric about the controls target.
+    if (this.camera) {
+      const { right, top, zoom, position } = this.camera;
+      const { x, y } = position;
+      this.xScale.domain([x - right / zoom, x + right / zoom]);
+      this.yScale.domain([y - top / zoom, y + top / zoom]);
+    } else {
+      this.xScale.domain(this.xRange);
+      this.yScale.domain(this.yRange);
+    }
 
-    // Vertices use data units. LineMaterial measures resolution and width in CSS pixels.
-    const widthCss = this.plotAreaWidth;
-    const heightCss = this.plotAreaHeight;
-
-    this.data.series.forEach((series) => {
-      if (!series.data || series.data.length < 2) {
-        return;
-      }
-
-      const positions = [];
-      series.data.forEach((point) => {
-        positions.push(point.x, point.y, 0);
-      });
-      const geometry = new LineGeometry();
-      geometry.setPositions(positions);
-
-      const material = new LineMaterial({
-        color: seriesColour(series),
-        linewidth: this.layout.lineWidth || 2.5,
-        resolution: new Vector2(widthCss, heightCss),
-      });
-      material.stencilWrite = true;
-      material.stencilRef = 1;
-      material.stencilFunc = NotEqualStencilFunc;
-
-      const line = new Line2(geometry, material);
-      line.computeLineDistances();
-      line.renderOrder = 10;
-      line.userData = { seriesData: series };
-      this.scene.add(line);
-      this.lineUuids.push(line.uuid);
-    });
+    if (this.overlay) {
+      this.drawAxes();
+    }
+    this.setCuts(this.cuts);
   }
 
-  clearLines() {
-    this.lineUuids.forEach((uuid) => {
-      const line = this.scene.getObjectByProperty("uuid", uuid);
-      if (!line) {
-        return;
-      }
-
-      disposeMesh(this.scene, line);
+  drawAxes() {
+    const { xAxisLabel, yAxisLabel } = this.layout;
+    const margin = lineMargins(this.layout);
+    this.overlay.attr("transform", "translate(" + margin.left + ",0)");
+    const { xAxis, yAxis } = drawAxes(this.overlay, {
+      x: this.xScale,
+      y: this.yScale,
+      xLabel: xAxisLabel,
+      yLabel: yAxisLabel,
+      layout: { grid: false, ...this.layout, margin },
     });
-    this.lineUuids = [];
-  }
 
-  addAxes() {
-    const overlay = this.overlay;
-    const layout = this.layout;
-    const gapCss = 2;
-
-    const xAxis = axisBottom(this.xScale);
-    if (layout.xTickNumber !== undefined) {
-      xAxis.ticks(layout.xTickNumber);
-    }
-    if (layout.xTickFormat !== undefined) {
-      xAxis.tickFormat(format(layout.xTickFormat));
-    }
-    const yAxis = axisLeft(this.yScale);
-    if (layout.yTickNumber !== undefined) {
-      yAxis.ticks(layout.yTickNumber);
-    }
-    if (layout.yTickFormat !== undefined) {
-      yAxis.tickFormat(format(layout.yTickFormat));
-    }
-
-    let xAxisGroup = overlay.select(".axis-x");
-    if (xAxisGroup.empty()) {
-      xAxisGroup = overlay.append("g")
-        .attr("transform", `translate(${this.marginTotal.left},${this.plotAreaHeight + gapCss})`)
-        .attr("class", "axis-x")
-        .style("pointer-events", "bounding-box")
-        .call(xAxis);
-      this.bindAxisZoom(xAxisGroup, "x", this.xScale);
-      xAxisGroup.append("text")
-        .attr("class", "x-axis-text")
-        .attr("fill", "#000")
-        .attr("x", this.plotAreaWidth)
-        .attr("y", this.marginTotal.bottom - 5)
-        .attr("text-anchor", "end")
-        .style("pointer-events", "none")
-        .style("user-select", "none")
-        .text(layout.xAxisLabel);
+    if (this.camera && this.layout.panZoom !== false) {
+      this.bindAxisZoom(xAxis, "x", this.xScale);
+      this.bindAxisZoom(yAxis, "y", this.yScale);
     } else {
-      xAxisGroup
-        .attr("transform", `translate(${this.marginTotal.left},${this.plotAreaHeight + gapCss})`)
-        .call(xAxis);
-      xAxisGroup.select(".x-axis-text").attr("x", this.plotAreaWidth);
-    }
-
-    let yAxisGroup = overlay.select(".axis-y");
-    if (yAxisGroup.empty()) {
-      yAxisGroup = overlay.append("g")
-        .attr("transform", `translate(${this.marginTotal.left - gapCss},0)`)
-        .attr("class", "axis-y")
-        .style("pointer-events", "bounding-box")
-        .call(yAxis);
-      this.bindAxisZoom(yAxisGroup, "y", this.yScale);
-      yAxisGroup.append("text")
-        .attr("fill", "#000")
-        .attr("transform", "rotate(-90)")
-        .attr("x", 0)
-        .attr("y", -this.marginTotal.left + 15)
-        .attr("text-anchor", "end")
-        .style("pointer-events", "none")
-        .style("user-select", "none")
-        .text(layout.yAxisLabel);
-    } else {
-      yAxisGroup
-        .attr("transform", `translate(${this.marginTotal.left - gapCss},0)`)
-        .call(yAxis);
+      this.releaseAxisZoom();
     }
   }
 
   bindAxisZoom(group, axis, scale) {
+    if (this.axisZoom.has(axis)) {
+      return;
+    }
     // OrbitControls can move the view between axis gestures. Apply each change
     // to the visible scale so the value under the pointer stays in place.
     let previous;
     const zoom = zoom$1()
-      .on("start", ({ transform }) => {
+      .extent(() => [[0, 0], [this.width, this.height]])
+      .on("start", ({ transform, sourceEvent }) => {
         previous = transform;
+        if (sourceEvent?.type === "mousedown") {
+          this.cancelDrag = captureMouseDrag(sourceEvent, "zoom");
+        }
+      })
+      .on("end", ({ sourceEvent }) => {
+        if (sourceEvent?.type === "mouseup") {
+          this.cancelDrag = null;
+        }
       })
       .on("zoom", ({ transform }) => {
-        if (this.removed || !this.xRange) {
-          return;
-        }
-
         // D3 supplies cumulative transforms. Recover the scale factor and
         // translation in CSS pixels since the previous event.
         const k = transform.k / previous.k;
@@ -68421,114 +68731,184 @@ class LineSeriesGL extends WebGLPlotBase {
         this.camera.updateProjectionMatrix();
         this.camera.updateMatrixWorld();
         this.updateView();
-        this.requestRender();
+        this.onViewChange?.();
       });
-    group.style("cursor", "grab").style("user-select", "none").call(zoom);
+    this.axisZoom.set(axis, zoom);
+    group.style("cursor", "grab")
+      .style("user-select", "none")
+      .style("pointer-events", "bounding-box")
+      .call(zoom);
   }
 
   releaseAxisZoom() {
-    this.overlay?.selectAll(".axis-x, .axis-y").on(".zoom", null);
+    this.cancelDrag?.();
+    this.cancelDrag = null;
+    for (const zoom of this.axisZoom.values()) {
+      zoom.on("start zoom end", null);
+    }
+    this.axisZoom.clear();
+    this.overlay?.selectAll(".axis-x, .axis-y")
+      .interrupt()
+      .on(".zoom", null)
+      .style("cursor", null)
+      .style("pointer-events", null);
   }
 
-  highlightItems(highlightItemIds = this.highlightedItemIds) {
-    if (!this.highlightFilter || !this.scene) {
+  setCuts(cuts = []) {
+    if (!this.scene || (!this.xRange && cuts.length)) {
       return;
     }
-
-    const seriesColour = makeSeriesColour(this.layout, this.highlightFilter);
-
-    this.scene.children.forEach((line) => {
-      const series = line.userData.seriesData;
-      if (!series) {
-        return;
+    this.cuts = cuts;
+    const names = new Set(cuts.map(cut => cut.dimensionName));
+    for (const [name, line] of this.cutLineMeshes) {
+      if (!names.has(name)) {
+        disposeMesh(this.scene, line);
+        this.cutLineMeshes.delete(name);
       }
-
-      if (!highlightItemIds || highlightItemIds.length === 0) {
-        line.material.color.set(seriesColour(series));
-        line.material.linewidth = this.layout.lineWidth || 2.5;
+    }
+    for (const cut of cuts) {
+      let line = this.cutLineMeshes.get(cut.dimensionName);
+      if (!line) {
+        // Pan and zoom update both endpoints in this same buffer.
+        line = createLine([0, 0, 0, 0, 0, 0], this.width, this.height, 0xd0d5db, 3);
+        line.material.depthTest = false;
+        line.renderOrder = 15;
+        this.cutLineMeshes.set(cut.dimensionName, line);
+        this.scene.add(line);
+      }
+      const { instanceStart, instanceEnd } = line.geometry.attributes;
+      if (cut.type === "x") {
+        const x = cut.value ?? mean$1(this.xRange);
+        const [bottom, top] = this.yScale.domain();
+        instanceStart.setXYZ(0, x, bottom, 0);
+        instanceEnd.setXYZ(0, x, top, 0);
       } else {
-        line.material.color.set(0xd3d3d3);
-        line.material.linewidth = this.layout.lineWidth || 2.5;
-        highlightItemIds.forEach((itemId) => {
-          if (series.itemId == itemId) {
-            line.material.color.set(seriesColour(series));
-            line.material.linewidth = (this.layout.lineWidth || 2.5) * 1.5;
-          }
-        });
+        const y = cut.value ?? mean$1(this.yRange);
+        const [left, right] = this.xScale.domain();
+        instanceStart.setXYZ(0, left, y, 0);
+        instanceEnd.setXYZ(0, right, y, 0);
       }
-      line.material.needsUpdate = true;
-    });
-    this.requestRender();
+      // Three.js interleaves both endpoints in a single attribute buffer.
+      instanceStart.data.needsUpdate = true;
+      line.geometry.computeBoundingBox();
+      line.geometry.computeBoundingSphere();
+      line.material.resolution.set(this.width, this.height);
+      line.material.color.set(cut.brushing ? 0x42d4f5 : 0xd0d5db);
+    }
   }
 
-  addCutLine(cut) {
-    // Allocate one segment. Pan and zoom update its endpoints in the same buffer.
-    const geometry = new LineGeometry();
-    geometry.setPositions([0, 0, 0, 0, 0, 0]);
-    const material = new LineMaterial({
-      linewidth: 3,
-      resolution: new Vector2(this.plotAreaWidth, this.plotAreaHeight),
-    });
-    material.stencilWrite = true;
-    material.stencilRef = 1;
-    material.stencilFunc = NotEqualStencilFunc;
-    material.depthTest = false;
+  destroy() {
+    this.update({ series: [] });
+    this.highlighted.clear();
+    this.overlay?.remove();
+    this.overlay = null;
+    this.scene = null;
+    this.camera = null;
+    this.controls = null;
+    this.onViewChange = null;
+  }
+}
 
-    const line = new Line2(geometry, material);
-    line.renderOrder = 15;
-    cut.line = line;
-    this.cutLineMeshes.set(cut.dimensionName, line);
-    this.scene.add(line);
+class Component$3 extends WebGLPlotBase {
+  static componentType = type$3;
+
+  constructor(options = {}) {
+    options.layout ??= {};
+    options.layout.margin = lineMargins(options.layout);
+    options.layout.highlightItems ??= true;
+    options.layout.lineWidth ??= 2.5;
+    super(options);
+    this.lineRenderer = null;
+    this.cuts = [];
+  }
+
+  initBindings() {
+    super.initBindings();
+    // The y title extends into the margin above the SVG overlay.
+    this.overlay.style("overflow", "visible");
+    initLineSelection(this);
+  }
+
+  getCameraSpec() {
+    return super.getCameraSpec("ortho");
+  }
+
+  resizeCamera() {
+    // The frustum stays in data units. Renderer.update() resizes the pixel mapping.
+  }
+
+  configureControls(controls) {
+    controls.enableRotate = false;
+    controls.enableDamping = false;
+    controls.zoomSpeed = 3;
+  }
+
+  onControlsChange() {
+    this.lineRenderer?.updateView();
+  }
+
+  updateContent() {
+    if (!this.lineRenderer) {
+      this.lineRenderer = new Renderer$1({
+        scene: this.scene,
+        camera: this.camera,
+        controls: this.controls,
+        element: this.overlay.node(),
+        onViewChange: () => this.requestRender(),
+      });
+    }
+    const renderer = this.lineRenderer;
+    const layout = this.layout;
+    this.controls.enabled = layout.panZoom !== false;
+    renderer.update({
+      series: selectedLineSeries(this),
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      layout: { ...layout, margin: this.marginTotal },
+      colourDomain: lineColourDomain(this),
+      cuts: this.boundCuts === layout.cuts ? this.cuts : [],
+    });
+
+    // Cut defaults use the first visible range. Keep the same dimensions when
+    // the selection is empty and restore their current values when it returns.
+    if (renderer.xRange && this.boundCuts !== layout.cuts) {
+      this.releaseBindings("dimensions:cuts");
+      this.cuts = [];
+      bindLineCuts(this, renderer.xRange, renderer.yRange);
+      this.boundCuts = layout.cuts;
+      renderer.setCuts(this.cuts);
+    }
   }
 
   setCutLinePosition(dimensionName) {
-    const cut = this.cuts.find((entry) => entry.dimensionName === dimensionName);
-    if (cut?.line) {
-      this.positionCutLine(cut);
+    if (this.lineRenderer?.cutLineMeshes.has(dimensionName)) {
+      this.lineRenderer.setCuts(this.cuts);
       this.requestRender();
     }
   }
 
-  positionCutLine(cut) {
-    const { geometry, material } = cut.line;
-    const { instanceStart, instanceEnd } = geometry.attributes;
-    if (cut.type === "x") {
-      const [bottom, top] = this.yScale.domain();
-      instanceStart.setXYZ(0, cut.value, bottom, 0);
-      instanceEnd.setXYZ(0, cut.value, top, 0);
-    } else {
-      const [left, right] = this.xScale.domain();
-      instanceStart.setXYZ(0, left, cut.value, 0);
-      instanceEnd.setXYZ(0, right, cut.value, 0);
-    }
-    // Three.js interleaves both endpoints in a single attribute buffer.
-    instanceStart.data.needsUpdate = true;
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    material.color.set(cut.brushing ? 0x42d4f5 : 0xd0d5db);
-  }
-
-  removeCutLineMesh(name) {
-    const existing = this.cutLineMeshes.get(name);
-    if (!existing) {
-      return;
-    }
-
-    disposeMesh(this.scene, existing);
-    this.cutLineMeshes.delete(name);
-    const cut = this.cuts.find((entry) => entry.dimensionName === name);
-    if (cut) {
-      cut.line = null;
-    }
+  highlightItems(ids = this.highlightedItemIds) {
+    this.lineRenderer?.highlightItems(ids);
+    this.requestRender();
   }
 
   remove() {
-    this.releaseAxisZoom();
-    this.clearLines();
-    this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
+    this.lineRenderer?.destroy();
+    this.lineRenderer = null;
+    this.cuts = [];
     super.remove();
   }
 }
+
+var LineSeriesGL = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$3,
+  surface: surface$3,
+  schema: schema$3,
+  validate: validate$4,
+  Renderer: Renderer$1,
+  Component: Component$3
+});
 
 // Display one range input for each configured shared dimension.
 
@@ -68694,8 +69074,34 @@ class DimensionSliders extends Plot {
 
 // Connect the board's categorical filter to a horizontal bar chart.
 
-class MetaDataBarChart extends SvgPlotBase {
-  static componentType = "MetaDataBarChart";
+const type$2 = "MetaDataBarChart";
+const surface$2 = "svg";
+
+const schema$2 = {
+  data: metadataData({ property }),
+  layout: barLayout,
+  state: {
+    type: "object",
+    additionalProperties: false,
+    properties: { selectedKeys: { type: "array", items: category, uniqueItems: true } },
+  },
+};
+
+function validate$3({ data, layout, state }) {
+  validateFormats(layout);
+  validateRows(data.items, [], data.property);
+  if (data.items && state.selectedKeys?.length) {
+    const keys = new Set(data.items.map(row => row[data.property]));
+    for (const [i, key] of state.selectedKeys.entries()) {
+      if (!keys.has(key)) {
+        throw new TypeError(`Unknown category at state.selectedKeys[${i}].`);
+      }
+    }
+  }
+}
+
+class Component$2 extends SvgPlotBase {
+  static componentType = type$2;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -68786,6 +69192,16 @@ class MetaDataBarChart extends SvgPlotBase {
     super.remove();
   }
 }
+
+var MetaDataBarChart = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$2,
+  surface: surface$2,
+  schema: schema$2,
+  validate: validate$3,
+  Renderer: BarChartRenderer,
+  Component: Component$2
+});
 
 /**
  * [Simple linear regression](http://en.wikipedia.org/wiki/Simple_linear_regression)
@@ -69079,8 +69495,38 @@ function rankCorrelations(rows, inputProperties, outputProperty) {
 
 // Compare each input property with one output across the current selection.
 
-class MetaDataRankCorrBarChart extends SvgPlotBase {
-  static componentType = "MetaDataRankCorrBarChart";
+const type$1 = "MetaDataRankCorrBarChart";
+const surface$1 = "svg";
+
+const schema$1 = {
+  data: metadataData({
+    inputProperties: { type: "array", minItems: 1, items: property, uniqueItems: true },
+    outputProperty: property,
+  }),
+  layout: barLayout,
+  state: emptyState,
+};
+
+function validate$2({ data, layout }) {
+  validateFormats(layout);
+  const { inputProperties, outputProperty, items } = data;
+  if (inputProperties.includes(outputProperty)) {
+    throw new TypeError("Rank correlation requires distinct input and output properties.");
+  }
+  if (!items) {
+    return;
+  }
+  const names = [...inputProperties, outputProperty];
+  validateRows(items, names);
+  for (const name of names) {
+    if (items.every(row => row[name] === items[0][name])) {
+      throw new TypeError(`Rank correlation requires variation in ${name}.`);
+    }
+  }
+}
+
+class Component$1 extends SvgPlotBase {
+  static componentType = type$1;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -69128,83 +69574,185 @@ class MetaDataRankCorrBarChart extends SvgPlotBase {
   }
 }
 
-// Connect the current filter population to an SVG scatter plot.
+var MetaDataRankCorrBarChart = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type$1,
+  surface: surface$1,
+  schema: schema$1,
+  validate: validate$2,
+  Renderer: BarChartRenderer,
+  Component: Component$1
+});
 
-class MetaDataScatter extends SvgPlotBase {
-  static componentType = "MetaDataScatter";
+// Display the visible tiles of a glTF dataset.
 
-  constructor(options = {}) {
-    options.layout ??= {};
-    options.layout.margin = axisMargins(options.layout.margin);
-    options.layout.highlightItems ??= true;
-    super(options);
-    this.dimId = null;
-    this.scatterRenderer = null;
-    this.boundFilter = null;
-  }
+const type = "ExtractTilesViewer";
+const surface = "webgl";
 
-  initBindings() {
-    super.initBindings();
-    this.bindFilterFromData();
-  }
+const vector = {
+  type: "array",
+  minItems: 3,
+  maxItems: 3,
+  items: { type: "number" },
+};
 
-  updateContent() {
-    const { xProperty, yProperty, cProperty } = this.data ?? {};
-    const filter = this.filter;
-    this.dimId = filter?.continuousProperties.indexOf(xProperty);
-    const dimension = filter?.continuousDims?.[this.dimId];
+const tiles = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["tileId", "url"],
+    properties: {
+      tileId: itemId,
+      url: nonblank,
+      parent: { anyOf: [itemId, { type: "null" }] },
+      children: { type: "array", items: itemId, uniqueItems: true },
+      z: { type: "integer", minimum: 0 },
+      geometricError: { type: "number", minimum: 0 },
+      aabbWorld: { type: "array", minItems: 2, maxItems: 2, items: vector },
+    },
+  },
+};
 
-    if (this.boundFilter !== filter) {
-      this.scatterRenderer?.destroy();
-      this.scatterRenderer = null;
-      this.boundFilter = filter;
-    }
-    if (!filter) {
-      return;
-    }
+const cartesian = {
+  type: "object",
+  minProperties: 1,
+  additionalProperties: false,
+  properties: { x: nonblank, y: nonblank, z: nonblank },
+};
+const coordinates = {
+  oneOf: [
+    cartesian,
+    {
+      type: "object",
+      required: ["thetaX"],
+      additionalProperties: false,
+      properties: { thetaX: nonblank, r: nonblank, x: nonblank },
+    },
+    {
+      type: "object",
+      required: ["thetaZ"],
+      additionalProperties: false,
+      properties: { thetaZ: nonblank, r: nonblank, z: nonblank },
+    },
+  ],
+};
 
-    if (!this.scatterRenderer) {
-      const element = this.plotAreaSel.node();
-      this.scatterRenderer = new ScatterRenderer({
-        element,
-        tooltip: element.parentElement.querySelector(".tool-tip"),
-        onHighlight: (ids) => {
-          if (filter === this.filter) {
-            this.publishHighlight(ids);
-          }
+const schema = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    description: "Supply either tiles or a manifest containing tiles.",
+    oneOf: [{ required: ["tiles"] }, { required: ["manifest"] }],
+    properties: {
+      tiles,
+      manifest: {
+        type: "object",
+        additionalProperties: false,
+        required: ["tiles"],
+        properties: { tiles },
+      },
+    },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...commonLayout,
+      margin: { ...margin, required: ["top", "right", "bottom", "left"] },
+      filterId: nonblank,
+      cameraSync: { type: "boolean" },
+      tileOptions: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          sseRefine: { type: "number", minimum: 0 },
+          maxConcurrent: { type: "integer", minimum: 1 },
+          maxActiveTiles: { type: "integer", minimum: 1 },
         },
-      });
+      },
+      setCameraFromDimensions: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          position: coordinates,
+          target: coordinates,
+          up: cartesian,
+          zoom: nonblank,
+          fov: nonblank,
+        },
+      },
+    },
+  },
+  state: emptyState,
+};
+
+function validate$1({ data }) {
+  const manifest = data.manifest ?? data;
+  const path = data.manifest ? "data.manifest.tiles" : "data.tiles";
+  const ids = new Set();
+  for (const [index, tile] of manifest.tiles.entries()) {
+    if (ids.has(tile.tileId)) {
+      throw new TypeError(`Duplicate tileId at ${path}[${index}].tileId.`);
     }
-
-    this.scatterRenderer.update({
-      items: dimension?.top(Infinity) ?? [],
-      xProperty,
-      yProperty,
-      cProperty,
-      fullExtents: filter.continuousExtents,
-      colourDomain: filter.categoricalUniqueValues[cProperty],
-      width: this.plotAreaWidth,
-      height: this.plotAreaHeight,
-      layout: this.layout,
-    });
+    ids.add(tile.tileId);
+    if (tile.aabbWorld) {
+      const [min, max] = tile.aabbWorld;
+      if (min.some((value, axis) => value > max[axis])) {
+        throw new TypeError(`Expected ordered bounds at ${path}[${index}].aabbWorld.`);
+      }
+    }
   }
 
-  highlightItems(ids = this.highlightedItemIds) {
-    this.scatterRenderer?.highlightItems(ids);
-  }
-
-  remove() {
-    this.scatterRenderer?.destroy();
-    this.scatterRenderer = null;
-    this.boundFilter = null;
-    super.remove();
+  // References can point to later entries. Keep numeric and string IDs distinct.
+  for (const [index, tile] of manifest.tiles.entries()) {
+    if (tile.parent != null && (tile.parent === tile.tileId || !ids.has(tile.parent))) {
+      throw new TypeError(`Invalid parent at ${path}[${index}].parent.`);
+    }
+    for (const child of tile.children ?? []) {
+      if (child === tile.tileId || !ids.has(child)) {
+        throw new TypeError(`Invalid child at ${path}[${index}].children.`);
+      }
+    }
   }
 }
 
-// Display a tiled glTF dataset in the shared WebGL canvas.
+class Renderer {
+  constructor({ scene }) {
+    this.scene = scene;
+    this.tiles = new Map();
+  }
 
-class ExtractTilesViewer extends WebGLPlotBase {
-  static componentType = "ExtractTilesViewer";
+  /** Supply one parsed glTF per tile. A null glTF removes just that tile. */
+  update({ tileId, gltf }) {
+    if (!this.scene) {
+      return;
+    }
+
+    const tile = this.tiles.get(tileId);
+    if (gltf == null) {
+      tile?.destroy();
+      this.tiles.delete(tileId);
+      return;
+    }
+
+    const model = tile ?? new Renderer$2({ scene: this.scene });
+    model.update({ gltf });
+    model.modelRoot.userData.tileId = tileId;
+    this.tiles.set(tileId, model);
+  }
+
+  destroy() {
+    for (const tile of this.tiles.values()) {
+      tile.destroy();
+    }
+    this.tiles.clear();
+    this.scene = null;
+  }
+}
+
+class Component extends WebGLPlotBase {
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout = options.layout || {};
@@ -69243,29 +69791,24 @@ class ExtractTilesViewer extends WebGLPlotBase {
       return;
     }
 
-    if (!this.tileManager) {
+    if (!this.tileManager || this.tileManager.tileRenderer.scene !== this.scene) {
+      this.tileManager?.dispose();
       this.tileManager = new TileManager({
-        scene: this.scene,
-        camera: this.camera,
-        renderer: this.renderer || this.contextServices.renderer,
+        tileRenderer: new Renderer({ scene: this.scene }),
         onSceneChanged: () => this.requestRender(),
-        options: this.layout.tileOptions || {},
-      });
-    } else {
-      this.tileManager.updateSceneRefs({
-        scene: this.scene,
-        camera: this.camera,
-        renderer: this.renderer || this.contextServices.renderer,
       });
     }
 
-    this.tileManager.setOptions(this.layout.tileOptions || {});
+    this.tileManager.camera = this.camera;
+    this.tileManager.renderer = this.renderer ?? this.contextServices.renderer;
+    this.tileManager.setOptions(this.layout.tileOptions);
 
     const manifest = this.data.manifest ?? this.data;
     if (this.newData || this.tileManager.manifest !== manifest) {
       const version = ++this.manifestVersion;
       const manifestUrl = this.fetchData?.url || this.requestState?.lastUrl || null;
-      this.tileManager.loadManifest(manifest, version, manifestUrl);
+      const documentUrl = this.ownerDocument?.baseURI ?? globalThis.window?.location.href;
+      this.tileManager.loadManifest(manifest, version, manifestUrl, documentUrl);
 
       // A new timestep can have different bounds. Keep the user's view once
       // the first manifest with usable bounds has established the camera.
@@ -69484,19 +70027,19 @@ class ExtractTilesViewer extends WebGLPlotBase {
   }
 
   remove() {
-    super.remove();
     this.tileManager?.dispose();
     this.tileManager = null;
+    super.remove();
   }
 }
 
-function deduceTileBaseUrl(manifestUrl, manifest) {
+function deduceTileBaseUrl(manifestUrl, manifest, documentUrl) {
   if (!manifestUrl) {
     return null;
   }
 
   try {
-    const absoluteManifestUrl = new URL(manifestUrl, window.location.href);
+    const absoluteManifestUrl = new URL(manifestUrl, documentUrl);
     if (manifest && typeof manifest.tilesBasePath === "string" && manifest.tilesBasePath.length) {
       return new URL(manifest.tilesBasePath, absoluteManifestUrl).href;
     }
@@ -69517,15 +70060,15 @@ function deduceTileBaseUrl(manifestUrl, manifest) {
   }
 }
 
-function resolveTileUrl(rawUrl, tileBaseUrl) {
+function resolveTileUrl(rawUrl, tileBaseUrl, documentUrl) {
   if (!rawUrl) {
     return null;
   }
   if (/^https?:\/\//i.test(rawUrl)) {
     return rawUrl;
   }
-  if (rawUrl.startsWith("//")) {
-    return `${window.location.protocol}${rawUrl}`;
+  if (rawUrl.startsWith("//") && documentUrl) {
+    return new URL(rawUrl, documentUrl).href;
   }
   if (rawUrl.startsWith("/")) {
     return rawUrl;
@@ -69542,31 +70085,16 @@ function resolveTileUrl(rawUrl, tileBaseUrl) {
   }
 }
 
-function disposeTileMesh(node) {
-  if (!node.isMesh) {
-    return;
-  }
-
-  node.geometry?.dispose();
-  if (Array.isArray(node.material)) {
-    node.material.forEach((material) => material?.dispose?.());
-  } else {
-    node.material?.dispose?.();
-  }
-}
-
 class TileManager {
-  constructor({ scene, camera, renderer, onSceneChanged, options = {} }) {
-    this.scene = scene;
-    this.camera = camera;
-    this.renderer = renderer;
+  constructor({ tileRenderer, onSceneChanged }) {
+    this.tileRenderer = tileRenderer;
     this.onSceneChanged = onSceneChanged;
     this.loader = new GLTFLoader();
 
     // byId holds every manifest entry. tiles holds only objects added to the scene.
     this.manifest = null;
     this.version = 0;
-    this.tiles = new Map();
+    this.tiles = tileRenderer.tiles;
     this.byId = new Map();
     this.rootTileIds = new Set();
 
@@ -69585,16 +70113,9 @@ class TileManager {
       maxActiveTiles: 400,
       wireframe: false,
       showBoundingBoxes: false,
-      ...options,
     };
     this._tickLock = false;
     this._tickPending = false;
-  }
-
-  updateSceneRefs({ scene, camera, renderer }) {
-    this.scene = scene || this.scene;
-    this.camera = camera || this.camera;
-    this.renderer = renderer || this.renderer;
   }
 
   setOptions(options = {}) {
@@ -69610,13 +70131,14 @@ class TileManager {
   dispose() {
     this.version++;
     this._resetTiles();
+    this.tileRenderer.destroy();
     this.manifest = null;
     this.camera = null;
     this.renderer = null;
     this.onSceneChanged = null;
   }
 
-  loadManifest(manifest, version, manifestUrl) {
+  loadManifest(manifest, version, manifestUrl, documentUrl) {
     if (!Array.isArray(manifest?.tiles)) {
       throw new Error("TileManager: manifest missing tiles array");
     }
@@ -69625,8 +70147,8 @@ class TileManager {
     this.version = version;
     this._resetTiles();
     this.manifest = manifest;
-    this.manifestUrl = manifestUrl;
-    this.tileBaseUrl = deduceTileBaseUrl(manifestUrl, manifest);
+    this.documentUrl = documentUrl;
+    this.tileBaseUrl = deduceTileBaseUrl(manifestUrl, manifest, documentUrl);
 
     manifest.tiles.forEach((tile) => {
       this.byId.set(tile.tileId, tile);
@@ -69673,7 +70195,7 @@ class TileManager {
   }
 
   async _tickOnce() {
-    if (!this.scene || !this.camera || !this.renderer) {
+    if (!this.tileRenderer.scene || !this.camera || !this.renderer) {
       return;
     }
 
@@ -69814,33 +70336,15 @@ class TileManager {
     const versionAtStart = this.version;
     this.inflight++;
     try {
-      const tileUrl = resolveTileUrl(meta.url, this.tileBaseUrl);
+      const tileUrl = resolveTileUrl(meta.url, this.tileBaseUrl, this.documentUrl);
       const gltf = await this.loader.loadAsync(tileUrl);
       if (versionAtStart !== this.version) {
-        this._disposeGltf(gltf);
+        disposeGLTF(gltf);
         return;
       }
 
-      const tileRoot = gltf.scene || new Group();
-      tileRoot.traverse((node) => {
-        if (node.isMesh && node.material) {
-          const materials = Array.isArray(node.material) ? node.material : [node.material];
-          materials.forEach((material) => {
-            if (material) {
-              material.side = DoubleSide;
-              material.needsUpdate = true;
-            }
-          });
-        }
-      });
-      tileRoot.userData.tileId = tileId;
-      this._applySimpleShading(tileRoot);
-      this.scene.add(tileRoot);
-      this.tiles.set(tileId, { object3d: tileRoot, meta });
-
-      if (this.onSceneChanged) {
-        this.onSceneChanged();
-      }
+      this.tileRenderer.update({ tileId, gltf });
+      this.onSceneChanged?.();
     } catch (err) {
       if (versionAtStart === this.version) {
         console.error(`Failed to load tile ${tileId}`, err);
@@ -69852,44 +70356,14 @@ class TileManager {
     }
   }
 
-  _disposeGltf(gltf) {
-    if (!gltf) {
+  _unloadTile(tileId) {
+    if (!this.tiles.has(tileId)) {
       return;
     }
 
-    const nodes = [];
-    if (gltf.scene) {
-      nodes.push(gltf.scene);
-    }
-    while (nodes.length) {
-      const node = nodes.pop();
-      disposeTileMesh(node);
-      node.children?.forEach((child) => nodes.push(child));
-    }
-  }
-
-  _applySimpleShading(root) {
-    if (!root) {
-      return;
-    }
-
-    root.traverse(shadeGltfMesh);
-  }
-
-  _unloadTile(tileId, notify = true) {
-    const tile = this.tiles.get(tileId);
-    if (!tile) {
-      return;
-    }
-
-    this.scene.remove(tile.object3d);
-    tile.object3d.traverse(disposeTileMesh);
-
-    this.tiles.delete(tileId);
+    this.tileRenderer.update({ tileId, gltf: null });
     this.requestPriority.delete(tileId);
-    if (notify && this.onSceneChanged) {
-      this.onSceneChanged();
-    }
+    this.onSceneChanged?.();
   }
 
   _visible(meta) {
@@ -69967,9 +70441,9 @@ class TileManager {
   _resetTiles() {
     this._tickLock = false;
     this._tickPending = false;
-    const toUnload = Array.from(this.tiles.keys());
-    toUnload.forEach((tileId) => this._unloadTile(tileId, false));
-    this.tiles.clear();
+    for (const tileId of this.tiles.keys()) {
+      this.tileRenderer.update({ tileId, gltf: null });
+    }
     this.byId.clear();
     this.rootTileIds.clear();
     this.queue = [];
@@ -69979,21 +70453,31 @@ class TileManager {
   }
 }
 
+var ExtractTilesViewer = /*#__PURE__*/Object.freeze({
+  __proto__: null,
+  type: type,
+  surface: surface,
+  schema: schema,
+  validate: validate$1,
+  Renderer: Renderer,
+  Component: Component
+});
+
 // Look up plot classes by the stable type each class declares for saved boards.
 
 function getPlotClasses() {
   return [
     PlotGroup,
-    TriMesh3D,
-    Component,
-    LineSeries,
-    LineSeriesGL,
+    Component$5,
+    Component$4,
+    Component$7,
+    Component$3,
     DimensionSliders,
-    MetaDataBarChart,
-    MetaDataRankCorrBarChart,
-    MetaDataScatter,
+    Component$2,
     Component$1,
-    ExtractTilesViewer,
+    Component$6,
+    Component$8,
+    Component,
   ];
 }
 
@@ -70008,17 +70492,17 @@ function getComponentFromType(type) {
 
 const filterPlotDefinitions = {
   Histogram: {
-    componentType: type$1,
+    componentType: type$8,
     dataNeeded: [{ name: "property", type: "continuous" }],
     getTitle: ({ property }) => property,
   },
   "Bar chart": {
-    componentType: MetaDataBarChart.componentType,
+    componentType: type$2,
     dataNeeded: [{ name: "property", type: "categorical" }],
     getTitle: ({ property }) => property,
   },
   "Scatter plot": {
-    componentType: MetaDataScatter.componentType,
+    componentType: type$6,
     dataNeeded: [
       { name: "xProperty", type: "continuous" },
       { name: "yProperty", type: "continuous" },
@@ -70027,7 +70511,7 @@ const filterPlotDefinitions = {
     getTitle: ({ yProperty }) => yProperty,
   },
   "Rank correlation": {
-    componentType: MetaDataRankCorrBarChart.componentType,
+    componentType: type$1,
     dataNeeded: [
       { name: "outputProperty", type: "continuous" },
       { name: "inputProperties", type: "continuous", array: true },
@@ -73766,7 +74250,7 @@ class Dataset {
   }
 
   generateIds() {
-    const formatIndex = format(this.itemIdFormat);
+    const formatIndex = format$1(this.itemIdFormat);
     this.data.forEach((row, index) => {
       const itemId = this.itemIdRoot + formatIndex(index);
       this.data[index] = { ...row, itemId };
@@ -73828,4 +74312,1895 @@ class Dataset {
   }
 }
 
-export { BarChartRenderer, Board, Box, Context, Dataset, Filter, GLTFViewer, Renderer$1 as HistogramRenderer, LineSeries, LineSeriesGL, LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, ScatterRenderer, TriMesh3D, WebGLManager, getDataFilterFunc, svgToPng };
+function deepCompareStrict(a, b) {
+    const typeofa = typeof a;
+    if (typeofa !== typeof b) {
+        return false;
+    }
+    const aIsArray = Array.isArray(a);
+    const bIsArray = Array.isArray(b);
+    if (aIsArray !== bIsArray) {
+        return false;
+    }
+    if (aIsArray) {
+        const length = a.length;
+        if (length !== b.length) {
+            return false;
+        }
+        for (let i = 0; i < length; i++) {
+            if (!deepCompareStrict(a[i], b[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (typeofa === 'object') {
+        if (!a || !b) {
+            return a === b;
+        }
+        const aKeys = Object.keys(a);
+        const bKeys = Object.keys(b);
+        const length = aKeys.length;
+        if (length !== bKeys.length) {
+            return false;
+        }
+        for (const k of aKeys) {
+            if (!Object.prototype.hasOwnProperty.call(b, k)) {
+                return false;
+            }
+            if (!deepCompareStrict(a[k], b[k])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return a === b;
+}
+
+function encodePointer(p) {
+    return encodeURITotal(escapePointer(p)).replace(/#/g, '%23');
+}
+function escapePointer(p) {
+    return p.replace(/~/g, '~0').replace(/\//g, '~1');
+}
+const loneSurrogateOrOtherText = /([\ud800-\udfff])|[^\ud800-\udfff]+/gu;
+function encodeURITotal(text) {
+    try {
+        return encodeURI(text);
+    }
+    catch {
+        return text.replace(loneSurrogateOrOtherText, (part, surrogate) => surrogate ? encodeLoneSurrogate(surrogate) : encodeURI(part));
+    }
+}
+function encodeLoneSurrogate(surrogate) {
+    const code = surrogate.charCodeAt(0);
+    const second = 0x80 | ((code >> 6) & 0x3f);
+    const third = 0x80 | (code & 0x3f);
+    return `%ED%${second.toString(16)}%${third.toString(16)}`.toUpperCase();
+}
+
+const hasDynamicRef = Symbol('hasDynamicRef');
+const dialects = Symbol('dialects');
+const retrievalAliases = Symbol('retrievalAliases');
+
+const draft2019 = 'https://json-schema.org/draft/2019-09/vocab/';
+const draft2020 = 'https://json-schema.org/draft/2020-12/vocab/';
+var Vocabulary;
+(function (Vocabulary) {
+    Vocabulary[Vocabulary["Applicator2019"] = 1] = "Applicator2019";
+    Vocabulary[Vocabulary["Applicator2020"] = 2] = "Applicator2020";
+    Vocabulary[Vocabulary["Applicator"] = 3] = "Applicator";
+    Vocabulary[Vocabulary["Validation"] = 4] = "Validation";
+    Vocabulary[Vocabulary["Unevaluated"] = 8] = "Unevaluated";
+    Vocabulary[Vocabulary["Format"] = 16] = "Format";
+    Vocabulary[Vocabulary["FormatAssertion"] = 32] = "FormatAssertion";
+    Vocabulary[Vocabulary["Legacy"] = 64] = "Legacy";
+})(Vocabulary || (Vocabulary = {}));
+const supported = {
+    [draft2019 + 'core']: 0,
+    [draft2019 + 'applicator']: Vocabulary.Applicator2019 | Vocabulary.Unevaluated,
+    [draft2019 + 'validation']: Vocabulary.Validation,
+    [draft2019 + 'format']: Vocabulary.Format,
+    [draft2019 + 'meta-data']: 0,
+    [draft2019 + 'content']: 0,
+    [draft2020 + 'core']: 0,
+    [draft2020 + 'applicator']: Vocabulary.Applicator2020,
+    [draft2020 + 'validation']: Vocabulary.Validation,
+    [draft2020 + 'unevaluated']: Vocabulary.Unevaluated,
+    [draft2020 + 'format-annotation']: 0,
+    [draft2020 + 'format-assertion']: Vocabulary.Format | Vocabulary.FormatAssertion,
+    [draft2020 + 'meta-data']: 0,
+    [draft2020 + 'content']: 0
+};
+const defaultVocabularies = Vocabulary.Legacy |
+    Vocabulary.Applicator |
+    Vocabulary.Validation |
+    Vocabulary.Unevaluated |
+    Vocabulary.Format;
+const defaults = { vocabularies: defaultVocabularies };
+const legacyVocabularies = defaultVocabularies & ~(Vocabulary.Applicator2020 | Vocabulary.Unevaluated);
+const byDraft = {
+    '4': { draft: '4', vocabularies: legacyVocabularies },
+    '7': { draft: '7', vocabularies: legacyVocabularies },
+    '2019-09': {
+        draft: '2019-09',
+        vocabularies: defaultVocabularies & ~Vocabulary.Applicator2020
+    },
+    '2020-12': {
+        draft: '2020-12',
+        vocabularies: defaultVocabularies & ~Vocabulary.Applicator2019
+    }
+};
+const standardDialects = new Map([
+    ['http://json-schema.org/draft-04/schema', byDraft['4']],
+    ['https://json-schema.org/draft-04/schema', byDraft['4']],
+    ['http://json-schema.org/draft-07/schema', byDraft['7']],
+    ['https://json-schema.org/draft-07/schema', byDraft['7']],
+    ['https://json-schema.org/draft/2019-09/schema', byDraft['2019-09']],
+    ['https://json-schema.org/draft/2020-12/schema', byDraft['2020-12']]
+]);
+const cache = new WeakMap();
+function resolveDialect(schema, draft, lookup) {
+    const dialect = lookup[dialects]?.get(schema);
+    if (typeof dialect === 'object')
+        return dialect;
+    const fallback = draft === undefined ? defaults : byDraft[draft];
+    if (!dialect || draft === '4' || draft === '7')
+        return fallback;
+    const meta = lookup[dialect];
+    if (typeof meta !== 'object' || !meta.$vocabulary)
+        return fallback;
+    const declaration = meta.$vocabulary;
+    const cached = cache.get(declaration);
+    if (cached !== undefined)
+        return cached;
+    let active = 0;
+    for (const [id, required] of Object.entries(declaration)) {
+        if (Object.hasOwn(supported, id)) {
+            active |= supported[id];
+        }
+        else if (required) {
+            throw new Error(`Unsupported required vocabulary "${id}" in "${dialect}".`);
+        }
+    }
+    if (declaration[draft2019 + 'core'] !== true &&
+        declaration[draft2020 + 'core'] !== true) {
+        throw new Error(`The core vocabulary must be required in "${dialect}".`);
+    }
+    const custom = {
+        draft: declaration[draft2020 + 'core'] ? '2020-12' : '2019-09',
+        vocabularies: active
+    };
+    cache.set(declaration, custom);
+    return custom;
+}
+
+const uriFragmentCharacter = /^[A-Za-z0-9._~!$&'()*+,;=:@/?-]$/;
+const uriPercentEncoding = /^%[0-9A-Fa-f]{2}$/;
+const uriUnreservedCharacter = /^[A-Za-z0-9._~-]$/;
+function normalizeURIFragment(fragment) {
+    let normalized = '';
+    for (let index = 0; index < fragment.length;) {
+        const character = fragment[index];
+        const encoded = fragment.slice(index, index + 3);
+        if (character === '%' && uriPercentEncoding.test(encoded)) {
+            const decoded = String.fromCharCode(parseInt(encoded.slice(1), 16));
+            normalized += uriUnreservedCharacter.test(decoded)
+                ? decoded
+                : encoded.toUpperCase();
+            index += 3;
+            continue;
+        }
+        const codePoint = String.fromCodePoint(fragment.codePointAt(index));
+        normalized += uriFragmentCharacter.test(codePoint)
+            ? codePoint
+            : encodeURIComponent(codePoint);
+        index += codePoint.length;
+    }
+    return normalized;
+}
+const loneSurrogate = /[\ud800-\udfff]/gu;
+function resolveURI(reference, baseURI) {
+    const url = new URL(reference.replace(loneSurrogate, encodePointer), baseURI.href);
+    url.hash = url.hash ? normalizeURIFragment(url.hash.slice(1)) : '';
+    return url;
+}
+function indexDialect(uri, baseURI) {
+    const standard = standardDialects.get(uri.endsWith('#') ? uri.slice(0, -1) : uri);
+    if (standard)
+        return standard;
+    const resolved = resolveURI(uri, baseURI).href.replace(/#$/, '');
+    return standardDialects.get(resolved) ?? resolved;
+}
+const schemaKeyword = {
+    additionalItems: true,
+    unevaluatedItems: true,
+    items: true,
+    contains: true,
+    contentSchema: true,
+    additionalProperties: true,
+    unevaluatedProperties: true,
+    propertyNames: true,
+    not: true,
+    if: true,
+    then: true,
+    else: true
+};
+const schemaArrayKeyword = {
+    prefixItems: true,
+    items: true,
+    allOf: true,
+    anyOf: true,
+    oneOf: true
+};
+const schemaMapKeyword = {
+    $defs: true,
+    definitions: true,
+    properties: true,
+    patternProperties: true,
+    dependencies: true,
+    dependentSchemas: true
+};
+const ignoredKeyword = {
+    id: true,
+    $id: true,
+    $ref: true,
+    $schema: true,
+    $anchor: true,
+    $dynamicRef: true,
+    $dynamicAnchor: true,
+    $vocabulary: true,
+    $comment: true,
+    default: true,
+    enum: true,
+    const: true,
+    required: true,
+    dependentRequired: true,
+    type: true,
+    maximum: true,
+    minimum: true,
+    exclusiveMaximum: true,
+    exclusiveMinimum: true,
+    multipleOf: true,
+    maxLength: true,
+    minLength: true,
+    pattern: true,
+    format: true,
+    maxItems: true,
+    minItems: true,
+    uniqueItems: true,
+    maxProperties: true,
+    minProperties: true
+};
+let initialBaseURI = typeof self !== 'undefined' &&
+    self.location &&
+    self.location.origin !== 'null'
+    ?
+        new URL(self.location.origin + self.location.pathname + location.search)
+    : new URL('https://github.com/cfworker');
+function dereference(schema, lookup = Object.create(null), baseURI = initialBaseURI, basePointer = '', registerIdentifiers = true) {
+    const retrievalURI = basePointer === '' && baseURI !== initialBaseURI
+        ? baseURI.href.split('#')[0]
+        : undefined;
+    const keys = retrievalURI !== undefined && lookup[retrievalURI] === undefined
+        ? []
+        : undefined;
+    const canonicalURI = indexSchema(schema, lookup, baseURI, basePointer, registerIdentifiers, keys);
+    if (keys &&
+        retrievalURI !== undefined &&
+        canonicalURI !== undefined &&
+        canonicalURI !== retrievalURI &&
+        lookup[retrievalURI] === undefined) {
+        registerAliases(lookup, keys, canonicalURI, retrievalURI);
+    }
+    return lookup;
+}
+function registerAliases(lookup, keys, canonicalURI, retrievalURI) {
+    let aliases = lookup[retrievalAliases];
+    if (!aliases) {
+        aliases = new Map();
+        Object.defineProperty(lookup, retrievalAliases, { value: aliases });
+    }
+    const added = new Map();
+    const prefix = canonicalURI + '#';
+    for (const key of keys) {
+        if (key !== canonicalURI && !key.startsWith(prefix))
+            continue;
+        const alias = retrievalURI + key.slice(canonicalURI.length);
+        const target = lookup[key];
+        if (target !== undefined && lookup[alias] === undefined) {
+            lookup[alias] = target;
+            added.set(alias, target);
+        }
+    }
+    aliases.set(retrievalURI, added);
+}
+function indexSchema(schema, lookup, baseURI, basePointer, registerIdentifiers, keys, dialect) {
+    let canonicalURI;
+    if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
+        const id = schema.$id || schema['id'];
+        if (id && registerIdentifiers) {
+            const url = resolveURI(id, baseURI);
+            if (url.hash.length > 1) {
+                lookup[url.href] = schema;
+                keys?.push(url.href);
+            }
+            else {
+                url.hash = '';
+                if (basePointer === '') {
+                    baseURI = url;
+                    canonicalURI = url.href;
+                }
+                else {
+                    indexSchema(schema, lookup, baseURI, '', true, undefined, dialect);
+                    registerIdentifiers = false;
+                    dialect = undefined;
+                }
+            }
+        }
+    }
+    else if (schema !== true && schema !== false) {
+        return;
+    }
+    const schemaURI = baseURI.href + (basePointer ? '#' + basePointer : '');
+    const aliases = basePointer === '' && lookup[retrievalAliases];
+    if (aliases) {
+        const added = aliases.get(schemaURI);
+        if (added) {
+            for (const [key, target] of added) {
+                if (lookup[key] === target)
+                    delete lookup[key];
+            }
+            aliases.delete(schemaURI);
+        }
+    }
+    if (lookup[schemaURI] !== undefined && lookup[schemaURI] !== schema) {
+        throw new Error(`Duplicate schema URI "${schemaURI}".`);
+    }
+    lookup[schemaURI] = schema;
+    keys?.push(schemaURI);
+    if (schema === true || schema === false) {
+        return;
+    }
+    if (basePointer === '' && schema.$schema) {
+        dialect = indexDialect(schema.$schema, baseURI);
+    }
+    if (dialect) {
+        (lookup[dialects] ??= new WeakMap()).set(schema, dialect);
+    }
+    if (schema.__absolute_uri__ === undefined) {
+        Object.defineProperty(schema, '__absolute_uri__', {
+            enumerable: false,
+            value: schemaURI
+        });
+    }
+    if (schema.$ref && schema.__absolute_ref__ === undefined) {
+        const url = resolveURI(schema.$ref, baseURI);
+        Object.defineProperty(schema, '__absolute_ref__', {
+            enumerable: false,
+            value: url.href
+        });
+    }
+    if (schema.$recursiveRef && schema.__absolute_recursive_ref__ === undefined) {
+        const url = resolveURI(schema.$recursiveRef, baseURI);
+        Object.defineProperty(schema, '__absolute_recursive_ref__', {
+            enumerable: false,
+            value: url.href
+        });
+    }
+    if (typeof schema.$dynamicRef === 'string') {
+        lookup[hasDynamicRef] = true;
+        if (schema.__absolute_dynamic_ref__ === undefined) {
+            const url = resolveURI(schema.$dynamicRef, baseURI);
+            Object.defineProperty(schema, '__absolute_dynamic_ref__', {
+                enumerable: false,
+                value: url.href
+            });
+        }
+    }
+    if (schema.$anchor && registerIdentifiers) {
+        const url = resolveURI('#' + schema.$anchor, baseURI);
+        lookup[url.href] = schema;
+        keys?.push(url.href);
+    }
+    if (typeof schema.$dynamicAnchor === 'string' && registerIdentifiers) {
+        const url = resolveURI('#' + schema.$dynamicAnchor, baseURI);
+        lookup[url.href] = schema;
+        keys?.push(url.href);
+    }
+    for (let key in schema) {
+        if (ignoredKeyword[key]) {
+            continue;
+        }
+        const keyBase = `${basePointer}/${encodePointer(key)}`;
+        const subSchema = schema[key];
+        if (Array.isArray(subSchema)) {
+            if (schemaArrayKeyword[key]) {
+                const length = subSchema.length;
+                for (let i = 0; i < length; i++) {
+                    indexSchema(subSchema[i], lookup, baseURI, `${keyBase}/${i}`, registerIdentifiers, keys, dialect);
+                }
+            }
+        }
+        else if (schemaMapKeyword[key]) {
+            for (let subKey in subSchema) {
+                indexSchema(subSchema[subKey], lookup, baseURI, `${keyBase}/${encodePointer(subKey)}`, registerIdentifiers, keys, dialect);
+            }
+        }
+        else {
+            indexSchema(subSchema, lookup, baseURI, keyBase, registerIdentifiers && schemaKeyword[key] === true, keys, dialect);
+        }
+    }
+    return canonicalURI;
+}
+
+const separator = /[\u002e\u3002\uff0e\uff61]/u;
+const disallowed = /[\p{Cn}\u0080-\u009f\u0600-\u0605\u061c\u06dd\u070f\u0890-\u0891\u08e2\u1680\u200e-\u200f\u2024-\u2026\u2028-\u202e\u2066-\u2069\u2488-\u249b\u2ff0-\u2fff\u31ef\u33c2\u33c7\u33d8\ud800-\uf8ff\ufe12\ufe19\ufe30\ufe52\ufff9-\ufffd\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1f100}\u{e0001}\u{e0020}-\u{e007f}\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]/u;
+const ignored = /[\u00ad\u034f\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b\u2060-\u2064\u206a-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0100}-\u{e01ef}]/u;
+const keepCase = /[\u00df\u0131\u03c2\u13a0-\u13f5\u{1d6a4}]/u;
+const uppercase = /[\u13f8-\u13fd\uab70-\uabbf]/u;
+const invalidLabelCharacter = /[^\p{Ll}\p{Lo}\p{Lm}\p{Mn}\p{Mc}\p{Nd}\u002d\u00b7\u0375\u05f3-\u05f4\u06fd-\u06fe\u0f0b\u13a0-\u13f5\u200c-\u200d\u3007\u30fb]|[\u00aa\u00b5\u00ba\u0133\u0140\u0149\u017f\u01c6\u01c9\u01cc\u01f3\u02b0-\u02b8\u02e0-\u02e4\u0340-\u0341\u0343-\u0345\u034f\u0374\u037a\u03d0-\u03d1\u03d5-\u03d6\u03f0-\u03f2\u03f5\u0587\u0640\u0675-\u0678\u07fa\u0958-\u095f\u09dc-\u09dd\u09df\u0a33\u0a36\u0a59-\u0a5b\u0a5e\u0b5c-\u0b5d\u0e33\u0eb3\u0edc-\u0edd\u0f43\u0f4d\u0f52\u0f57\u0f5c\u0f69\u0f73\u0f75-\u0f79\u0f81\u0f93\u0f9d\u0fa2\u0fa7\u0fac\u0fb9\u10fc\u1100-\u11ff\u13f8-\u13fd\u17b4-\u17b5\u180b-\u180d\u180f\u1c80-\u1c88\u1d2c-\u1d2e\u1d30-\u1d3a\u1d3c-\u1d4d\u1d4f-\u1d6a\u1d78\u1d9b-\u1dbf\u1e9a-\u1e9b\u1f71\u1f73\u1f75\u1f77\u1f79\u1f7b\u1f7d\u1f80-\u1f87\u1f90-\u1f97\u1fa0-\u1fa7\u1fb2-\u1fb4\u1fb7\u1fbe\u1fc2-\u1fc4\u1fc7\u1fd3\u1fe3\u1ff2-\u1ff4\u1ff7\u2071\u207f\u2090-\u209c\u20d0-\u20dc\u20e1\u20e5-\u20f0\u210a\u210e-\u210f\u2113\u212f\u2134-\u2139\u213c-\u213d\u2146-\u2149\u2c7c-\u2c7d\u2d6f\u302e-\u302f\u3031-\u3035\u303b\u309f\u30ff\u3131-\u318e\ua69c-\ua69d\ua770\ua7f1-\ua7f4\ua7f8-\ua7f9\ua960-\ua97c\uab5c-\uab5f\uab69\uab70-\uabbf\ud7b0-\ud7c6\ud7cb-\ud7fb\uf900-\ufa0d\ufa10\ufa12\ufa15-\ufa1e\ufa20\ufa22\ufa25-\ufa26\ufa2a-\ufa6d\ufa70-\ufad9\ufb00-\ufb06\ufb13-\ufb17\ufb1d\ufb1f-\ufb28\ufb2a-\ufb36\ufb38-\ufb3c\ufb3e\ufb40-\ufb41\ufb43-\ufb44\ufb46-\ufbb1\ufbd3-\ufd3d\ufd50-\ufd8f\ufd92-\ufdc7\ufdf0-\ufdfb\ufe00-\ufe0f\ufe70-\ufe72\ufe74\ufe76-\ufefc\uff10-\uff19\uff41-\uff5a\uff66-\uffbe\uffc2-\uffc7\uffca-\uffcf\uffd2-\uffd7\uffda-\uffdc\u{10781}-\u{10785}\u{10787}-\u{107b0}\u{107b2}-\u{107ba}\u{1ccf0}-\u{1ccf9}\u{1d165}-\u{1d169}\u{1d16d}-\u{1d172}\u{1d17b}-\u{1d182}\u{1d185}-\u{1d18b}\u{1d1aa}-\u{1d1ad}\u{1d242}-\u{1d244}\u{1d41a}-\u{1d433}\u{1d44e}-\u{1d454}\u{1d456}-\u{1d467}\u{1d482}-\u{1d49b}\u{1d4b6}-\u{1d4b9}\u{1d4bb}\u{1d4bd}-\u{1d4c3}\u{1d4c5}-\u{1d4cf}\u{1d4ea}-\u{1d503}\u{1d51e}-\u{1d537}\u{1d552}-\u{1d56b}\u{1d586}-\u{1d59f}\u{1d5ba}-\u{1d5d3}\u{1d5ee}-\u{1d607}\u{1d622}-\u{1d63b}\u{1d656}-\u{1d66f}\u{1d68a}-\u{1d6a5}\u{1d6c2}-\u{1d6da}\u{1d6dc}-\u{1d6e1}\u{1d6fc}-\u{1d714}\u{1d716}-\u{1d71b}\u{1d736}-\u{1d74e}\u{1d750}-\u{1d755}\u{1d770}-\u{1d788}\u{1d78a}-\u{1d78f}\u{1d7aa}-\u{1d7c2}\u{1d7c4}-\u{1d7c9}\u{1d7cb}\u{1d7ce}-\u{1d7ff}\u{1e030}-\u{1e06d}\u{1ee00}-\u{1ee03}\u{1ee05}-\u{1ee1f}\u{1ee21}-\u{1ee22}\u{1ee24}\u{1ee27}\u{1ee29}-\u{1ee32}\u{1ee34}-\u{1ee37}\u{1ee39}\u{1ee3b}\u{1ee42}\u{1ee47}\u{1ee49}\u{1ee4b}\u{1ee4d}-\u{1ee4f}\u{1ee51}-\u{1ee52}\u{1ee54}\u{1ee57}\u{1ee59}\u{1ee5b}\u{1ee5d}\u{1ee5f}\u{1ee61}-\u{1ee62}\u{1ee64}\u{1ee67}-\u{1ee6a}\u{1ee6c}-\u{1ee72}\u{1ee74}-\u{1ee77}\u{1ee79}-\u{1ee7c}\u{1ee7e}\u{1ee80}-\u{1ee89}\u{1ee8b}-\u{1ee9b}\u{1eea1}-\u{1eea3}\u{1eea5}-\u{1eea9}\u{1eeab}-\u{1eebb}\u{1fbf0}-\u{1fbf9}\u{2f800}-\u{2fa1d}\u{e0100}-\u{e01ef}]/u;
+const virama = /[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d3b-\u0d3c\u0d4d\u0dca\u0e3a\u0eba\u0f84\u1039-\u103a\u1714-\u1715\u1734\u17d2\u1a60\u1b44\u1baa-\u1bab\u1bf2-\u1bf3\u2d7f\ua806\ua82c\ua8c4\ua953\ua9c0\uaaf6\uabed\u{10a3f}\u{11046}\u{11070}\u{1107f}\u{110b9}\u{11133}-\u{11134}\u{111c0}\u{11235}\u{112ea}\u{1134d}\u{113ce}-\u{113d0}\u{11442}\u{114c2}\u{115bf}\u{1163f}\u{116b6}\u{1172b}\u{11839}\u{1193d}-\u{1193e}\u{119e0}\u{11a34}\u{11a47}\u{11a99}\u{11c3f}\u{11d44}-\u{11d45}\u{11d97}\u{11f41}-\u{11f42}\u{1612f}]/u;
+const joinsLeft = /[\u0620\u0626\u0628\u062a-\u062e\u0633-\u063f\u0641-\u0647\u0649-\u064a\u066e-\u066f\u0679-\u0687\u069a-\u06bf\u06c1-\u06c2\u06cc\u06ce\u06d0-\u06d1\u06fa-\u06fc\u06ff\u0712-\u0714\u071a-\u071d\u071f-\u0727\u0729\u072b\u072d-\u072e\u074e-\u0758\u075c-\u076a\u076d-\u0770\u0772\u0775-\u0777\u077a-\u077f\u07ca-\u07ea\u0841-\u0845\u0848\u084a-\u0853\u0855\u0860\u0862-\u0865\u0868\u0886\u0889-\u088d\u088f\u08a0-\u08a9\u08af-\u08b0\u08b3-\u08b8\u08ba-\u08c8\u1820-\u1878\u1887-\u18a8\u18aa\ua840-\ua872\u{10ac0}-\u{10ac4}\u{10acd}\u{10ad3}-\u{10adc}\u{10ade}-\u{10ae0}\u{10b80}\u{10b82}\u{10b86}-\u{10b88}\u{10b8a}-\u{10b8b}\u{10b8d}\u{10b90}\u{10d00}-\u{10d21}\u{10d23}\u{10ec3}-\u{10ec4}\u{10ec6}-\u{10ec7}\u{10f30}-\u{10f32}\u{10f34}-\u{10f44}\u{10f70}-\u{10f73}\u{10f76}-\u{10f81}\u{10fb0}\u{10fb2}-\u{10fb3}\u{10fb8}\u{10fbb}-\u{10fbc}\u{10fbe}-\u{10fbf}\u{10fc1}\u{10fc4}\u{1e922}-\u{1e943}]/u;
+const joinsRight = /[\u0620\u0622-\u063f\u0641-\u064a\u066e-\u066f\u0671-\u0673\u0679-\u06d3\u06d5\u06ee-\u06ef\u06fa-\u06fc\u06ff\u0710\u0712-\u072f\u074d-\u077f\u07ca-\u07ea\u0840-\u0858\u0860\u0862-\u0865\u0867-\u086a\u0870-\u0882\u0886\u0889-\u088f\u08a0-\u08ac\u08ae-\u08c8\u1820-\u1878\u1887-\u18a8\u18aa\ua840-\ua871\u{10ac0}-\u{10ac5}\u{10ac7}\u{10ac9}-\u{10aca}\u{10ace}-\u{10ad6}\u{10ad8}-\u{10ae1}\u{10ae4}\u{10b80}-\u{10b91}\u{10d01}-\u{10d23}\u{10ec2}-\u{10ec4}\u{10ec6}-\u{10ec7}\u{10f30}-\u{10f44}\u{10f70}-\u{10f81}\u{10fb0}\u{10fb2}-\u{10fb6}\u{10fb8}-\u{10fbf}\u{10fc1}-\u{10fc4}\u{1e922}-\u{1e943}]/u;
+const transparent = /[\p{Mn}\u{1e94b}]/u;
+const rtl = /[\u05d0-\u05ea\u05ef-\u05f4\u0620-\u063f\u0641-\u064a\u066e-\u066f\u0671-\u0674\u0679-\u06d3\u06d5\u06e5-\u06e6\u06ee-\u06ef\u06fa-\u06ff\u0710\u0712-\u072f\u074d-\u07a5\u07b1\u07c0-\u07ea\u07f4-\u07f5\u0800-\u0815\u081a\u0824\u0828\u0840-\u0858\u0860-\u086a\u0870-\u0887\u0889-\u088f\u08a0-\u08c9\ufe73\u{10800}-\u{10805}\u{10808}\u{1080a}-\u{10835}\u{10837}-\u{10838}\u{1083c}\u{1083f}-\u{10855}\u{10860}-\u{10876}\u{10880}-\u{1089e}\u{108e0}-\u{108f2}\u{108f4}-\u{108f5}\u{10900}-\u{10915}\u{10920}-\u{10939}\u{10940}-\u{10959}\u{10980}-\u{109b7}\u{109be}-\u{109bf}\u{10a00}\u{10a10}-\u{10a13}\u{10a15}-\u{10a17}\u{10a19}-\u{10a35}\u{10a60}-\u{10a7c}\u{10a80}-\u{10a9c}\u{10ac0}-\u{10ac7}\u{10ac9}-\u{10ae4}\u{10b00}-\u{10b35}\u{10b40}-\u{10b55}\u{10b60}-\u{10b72}\u{10b80}-\u{10b91}\u{10c00}-\u{10c48}\u{10cc0}-\u{10cf2}\u{10d00}-\u{10d23}\u{10d4a}-\u{10d4f}\u{10d6f}-\u{10d85}\u{10e80}-\u{10ea9}\u{10eb0}-\u{10eb1}\u{10ec2}-\u{10ec7}\u{10f00}-\u{10f1c}\u{10f27}\u{10f30}-\u{10f45}\u{10f70}-\u{10f81}\u{10fb0}-\u{10fc4}\u{10fe0}-\u{10ff6}\u{1e800}-\u{1e8c4}\u{1e922}-\u{1e943}\u{1e94b}\u{1e950}-\u{1e959}]/u;
+const arabicNumber = /[\u0660-\u0669\u{10d30}-\u{10d39}\u{10d40}-\u{10d49}]/u;
+const europeanNumber = /[\u0030-\u0039\u06f0-\u06f9]/u;
+const nonspacing = /(?![\u0cbf\u0cc6\u{11a07}-\u{11a08}\u{11c3f}])[\p{Mn}]/u;
+const neutral = /[\u002d\u00b7\u02b9-\u02ba\u02c6-\u02cf\u02ec\u0375\u200c-\u200d\u2e2f\u30fb\ua67f\ua717-\ua71f\ua788]/u;
+
+const digits = 'abcdefghijklmnopqrstuvwxyz0123456789';
+function threshold(k, bias) {
+    return Math.min(26, Math.max(1, k - bias));
+}
+function adaptBias(delta, size, first) {
+    delta = Math.floor(delta / (first ? 700 : 2));
+    delta += Math.floor(delta / size);
+    let bias = 0;
+    while (delta > (35 * 26) / 2) {
+        delta = Math.floor(delta / 35);
+        bias += 36;
+    }
+    return bias + Math.floor((36 * delta) / (delta + 38));
+}
+function decodePunycode(input) {
+    const delimiter = input.lastIndexOf('-');
+    if (delimiter === 0 || delimiter === input.length - 1)
+        return '';
+    const points = [];
+    for (let i = 0; i < delimiter; i++)
+        points.push(input.charCodeAt(i));
+    let cursor = delimiter + 1;
+    let point = 128;
+    let index = 0;
+    let bias = 72;
+    while (cursor < input.length) {
+        const size = points.length + 1;
+        const start = index;
+        let weight = 1;
+        for (let k = 36;; k += 36) {
+            if (cursor === input.length)
+                return '';
+            const digit = digits.indexOf(input[cursor++]);
+            if (digit < 0)
+                return '';
+            index += weight * digit;
+            if (index >= (0x110000 - point) * size)
+                return '';
+            const t = threshold(k, bias);
+            if (digit < t)
+                break;
+            weight *= 36 - t;
+        }
+        bias = adaptBias(index - start, size, start === 0);
+        point += Math.floor(index / size);
+        if (point >= 0xd800 && point <= 0xdfff)
+            return '';
+        index %= size;
+        points.splice(index, 0, point);
+        index++;
+    }
+    return String.fromCodePoint(...points);
+}
+function encodePunycode(label) {
+    const points = Array.from(label, char => char.codePointAt(0));
+    let output = label.replace(/[^\x00-\x7f]/gu, '');
+    const basic = output.length;
+    if (basic)
+        output += '-';
+    let handled = basic;
+    let point = 128;
+    let delta = 0;
+    let bias = 72;
+    while (handled < points.length) {
+        let next = 0x110000;
+        for (const cp of points) {
+            if (cp >= point && cp < next)
+                next = cp;
+        }
+        delta += (next - point) * (handled + 1);
+        point = next;
+        for (const cp of points) {
+            if (cp < point)
+                delta++;
+            if (cp !== point)
+                continue;
+            let q = delta;
+            for (let k = 36;; k += 36) {
+                const t = threshold(k, bias);
+                if (q < t)
+                    break;
+                output += digits[t + ((q - t) % (36 - t))];
+                q = Math.floor((q - t) / (36 - t));
+            }
+            output += digits[q];
+            bias = adaptBias(delta, handled + 1, handled === basic);
+            delta = 0;
+            handled++;
+        }
+        delta++;
+        point++;
+    }
+    return output;
+}
+
+function ucs2length(s) {
+    let result = 0;
+    let length = s.length;
+    let index = 0;
+    let charCode;
+    while (index < length) {
+        result++;
+        charCode = s.charCodeAt(index++);
+        if (charCode >= 0xd800 && charCode <= 0xdbff && index < length) {
+            charCode = s.charCodeAt(index);
+            if ((charCode & 0xfc00) == 0xdc00) {
+                index++;
+            }
+        }
+    }
+    return result;
+}
+
+function mapLabel(label) {
+    if (!/[^\x00-\x7f]/.test(label))
+        return label.toLowerCase();
+    if (disallowed.test(label))
+        return '';
+    let mapped = '';
+    for (const char of label) {
+        if (ignored.test(char))
+            continue;
+        const normalized = char.normalize('NFKC');
+        if (keepCase.test(char)) {
+            mapped += normalized;
+        }
+        else {
+            const upper = normalized.toUpperCase();
+            mapped += uppercase.test(char) ? upper : upper.toLowerCase();
+        }
+    }
+    return mapped.normalize('NFC');
+}
+function validJoiners(label) {
+    const chars = Array.from(label);
+    for (let i = 0; i < chars.length; i++) {
+        const char = chars[i];
+        if (char !== '\u200c' && char !== '\u200d')
+            continue;
+        if (i > 0 && virama.test(chars[i - 1]))
+            continue;
+        if (char === '\u200d')
+            return false;
+        let before = i - 1;
+        let after = i + 1;
+        while (before >= 0 && transparent.test(chars[before]))
+            before--;
+        while (after < chars.length && transparent.test(chars[after]))
+            after++;
+        if (before < 0 ||
+            after === chars.length ||
+            !joinsLeft.test(chars[before]) ||
+            !joinsRight.test(chars[after])) {
+            return false;
+        }
+    }
+    return true;
+}
+function validLabelContext(label) {
+    if (/(?<!l)\u00b7|\u00b7(?!l)/u.test(label))
+        return false;
+    if (/\u0375(?!\p{Script=Greek})/u.test(label))
+        return false;
+    if (/(?<!\p{Script=Hebrew})[\u05f3\u05f4]/u.test(label))
+        return false;
+    if (label.includes('\u30fb') &&
+        !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(label)) {
+        return false;
+    }
+    return !(/[\u0660-\u0669]/.test(label) && /[\u06f0-\u06f9]/.test(label));
+}
+function bidiClass(char) {
+    if (rtl.test(char))
+        return 'R';
+    if (arabicNumber.test(char))
+        return 'AN';
+    if (europeanNumber.test(char))
+        return 'EN';
+    if (nonspacing.test(char))
+        return 'NSM';
+    if (neutral.test(char))
+        return 'neutral';
+    return 'L';
+}
+function validBidiLabel(label) {
+    const classes = Array.from(label, bidiClass);
+    while (classes.at(-1) === 'NSM')
+        classes.pop();
+    const last = classes.at(-1);
+    if (classes[0] === 'R') {
+        return (!classes.includes('L') &&
+            !(classes.includes('AN') && classes.includes('EN')) &&
+            (last === 'R' || last === 'AN' || last === 'EN'));
+    }
+    return (classes[0] === 'L' &&
+        !classes.includes('R') &&
+        !classes.includes('AN') &&
+        (last === 'L' || last === 'EN'));
+}
+function idnHostname(input) {
+    const labels = input.split(separator, 128);
+    if (labels.length > 127)
+        return false;
+    let length = labels.length - 1;
+    let bidi = false;
+    for (let i = 0; i < labels.length; i++) {
+        const mapped = mapLabel(labels[i]);
+        const encoded = mapped.startsWith('xn--');
+        let label = mapped;
+        if (encoded) {
+            if (!/^[a-z0-9-]{5,63}$/.test(mapped))
+                return false;
+            label = decodePunycode(mapped.slice(4));
+            if (label.normalize('NFC') !== label)
+                return false;
+        }
+        if (!label ||
+            ucs2length(label) > 63 ||
+            invalidLabelCharacter.test(label) ||
+            /^[-\p{M}]|-$|^..--/u.test(label) ||
+            !validLabelContext(label) ||
+            (/[\u200c\u200d]/.test(label) && !validJoiners(label))) {
+            return false;
+        }
+        const ascii = /[^\x00-\x7f]/.test(label)
+            ? 'xn--' + encodePunycode(label)
+            : label;
+        if (encoded && ascii !== mapped)
+            return false;
+        length += ascii.length;
+        if (ascii.length > 63 || length > 253)
+            return false;
+        labels[i] = label;
+        if (rtl.test(label) || arabicNumber.test(label))
+            bidi = true;
+    }
+    return !bidi || labels.every(validBidiLabel);
+}
+
+const DATE = /^(\d\d\d\d)-(\d\d)-(\d\d)$/;
+const DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const TIME = /^(\d\d):(\d\d):(\d\d)(\.\d+)?(z|([+-])(\d\d):(\d\d))?$/i;
+const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[-0-9a-z]{0,61}[0-9a-z])?)*$/i;
+const URI_SCHEME = /^[a-z][a-z0-9+\-.]*:/i;
+const COLON_BEFORE_DELIM = /^[^/?#]*:/;
+const URIREF = /^(?:\/\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
+const URITEMPLATE = /^(?:(?:[^\x00-\x20\x7f"<>%\\^`{|}]|%[0-9a-f]{2})|\{[+#./;?&=,!@|]?(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9][0-9]{0,3}|\*)?(?:,(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9][0-9]{0,3}|\*)?)*\})*$/i;
+const URL_ = /^(?:(?:https?|ftp):\/\/)(?:\S+(?::\S*)?@)?(?:(?!10(?:\.\d{1,3}){3})(?!127(?:\.\d{1,3}){3})(?!169\.254(?:\.\d{1,3}){2})(?!192\.168(?:\.\d{1,3}){2})(?!172\.(?:1[6-9]|2\d|3[0-1])(?:\.\d{1,3}){2})(?:[1-9]\d?|1\d\d|2[01]\d|22[0-3])(?:\.(?:1?\d{1,2}|2[0-4]\d|25[0-5])){2}(?:\.(?:[1-9]\d?|1\d\d|2[0-4]\d|25[0-4]))|(?:(?:[a-z\u{00a1}-\u{ffff}0-9]+-?)*[a-z\u{00a1}-\u{ffff}0-9]+)(?:\.(?:[a-z\u{00a1}-\u{ffff}0-9]+-?)*[a-z\u{00a1}-\u{ffff}0-9]+)*(?:\.(?:[a-z\u{00a1}-\u{ffff}]{2,})))(?::\d{2,5})?(?:\/[^\s]*)?$/iu;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const JSON_POINTER = /^(?:\/(?:[^~/]|~0|~1)*)*$/;
+const JSON_POINTER_URI_FRAGMENT = /^#(?:\/(?:[a-z0-9_\-.!$&'()*+,;:=@]|%[0-9a-f]{2}|~0|~1)*)*$/i;
+const RELATIVE_JSON_POINTER = /^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)$/;
+const EMAIL_LOCAL_PART = /^(?:"(?:[\x20-\x21\x23-\x5b\x5d-\x7e\x80-\ud7ff\ue000-\u{10ffff}]|\\[\x20-\x7e])*"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~\x80-\ud7ff\ue000-\u{10ffff}-]+)$/u;
+const NON_ASCII = /[^\x00-\x7f]/;
+function email(input, international) {
+    const at = input.lastIndexOf('@');
+    if (at < 1 || at > 64 || at === input.length - 1)
+        return false;
+    const name = input.slice(0, at);
+    const host = input.slice(at + 1);
+    if (!EMAIL_LOCAL_PART.test(name))
+        return false;
+    if (NON_ASCII.test(name) &&
+        (!international || new TextEncoder().encode(name).length > 64)) {
+        return false;
+    }
+    if (name[0] !== '"' &&
+        (name[0] === '.' || name.endsWith('.') || name.includes('..'))) {
+        return false;
+    }
+    if (host.startsWith('[') && host.endsWith(']')) {
+        const address = host.slice(1, -1);
+        if (/^ipv6:/i.test(address))
+            return IPV6.test(address.slice(5));
+        return IPV4.test(address);
+    }
+    if (international && NON_ASCII.test(host))
+        return idnHostname(host);
+    return HOSTNAME.test(host);
+}
+function hostname(input) {
+    return HOSTNAME.test(input) && (!input.includes('--') || idnHostname(input));
+}
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/;
+const IPV6 = /^((([0-9a-f]{1,4}:){7}([0-9a-f]{1,4}|:))|(([0-9a-f]{1,4}:){6}(:[0-9a-f]{1,4}|((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9a-f]{1,4}:){5}(((:[0-9a-f]{1,4}){1,2})|:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})|:))|(([0-9a-f]{1,4}:){4}(((:[0-9a-f]{1,4}){1,3})|((:[0-9a-f]{1,4})?:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){3}(((:[0-9a-f]{1,4}){1,4})|((:[0-9a-f]{1,4}){0,2}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){2}(((:[0-9a-f]{1,4}){1,5})|((:[0-9a-f]{1,4}){0,3}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(([0-9a-f]{1,4}:){1}(((:[0-9a-f]{1,4}){1,6})|((:[0-9a-f]{1,4}){0,4}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:))|(:(((:[0-9a-f]{1,4}){1,7})|((:[0-9a-f]{1,4}){0,5}:((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}))|:)))$/i;
+const DURATION = (input) => /^P(?:\d+W|(?:(?:\d+Y(?:\d+M(?:\d+D)?)?|\d+M(?:\d+D)?|\d+D)(?:T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S))?|T(?:\d+H(?:\d+M(?:\d+S)?)?|\d+M(?:\d+S)?|\d+S)))$/.test(input);
+function bind(r) {
+    return r.test.bind(r);
+}
+const format = {
+    date,
+    time: time.bind(undefined, true),
+    'date-time': date_time,
+    duration: DURATION,
+    uri,
+    'uri-reference': uriReference,
+    iri: str => URI_SCHEME.test(str) && iriReference(str),
+    'iri-reference': iriReference,
+    'uri-template': bind(URITEMPLATE),
+    url: bind(URL_),
+    email: str => email(str, false),
+    'idn-email': str => email(str, true),
+    hostname,
+    'idn-hostname': idnHostname,
+    ipv4: bind(IPV4),
+    ipv6: bind(IPV6),
+    regex: regex,
+    uuid: bind(UUID),
+    'json-pointer': bind(JSON_POINTER),
+    'json-pointer-uri-fragment': bind(JSON_POINTER_URI_FRAGMENT),
+    'relative-json-pointer': bind(RELATIVE_JSON_POINTER)
+};
+function isLeapYear(year) {
+    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+function date(str) {
+    const matches = str.match(DATE);
+    if (!matches)
+        return false;
+    const yearPart = matches[1];
+    const monthPart = matches[2];
+    const dayPart = matches[3];
+    if (!yearPart || !monthPart || !dayPart)
+        return false;
+    const year = +yearPart;
+    const month = +monthPart;
+    const day = +dayPart;
+    const maxDay = month == 2 && isLeapYear(year) ? 29 : DAYS[month];
+    return (month >= 1 &&
+        month <= 12 &&
+        day >= 1 &&
+        maxDay !== undefined &&
+        day <= maxDay);
+}
+function time(full, str) {
+    const matches = str.match(TIME);
+    if (!matches)
+        return false;
+    const hourPart = matches[1];
+    const minutePart = matches[2];
+    const secondPart = matches[3];
+    if (!hourPart || !minutePart || !secondPart)
+        return false;
+    const hour = +hourPart;
+    const minute = +minutePart;
+    const second = +secondPart;
+    const timeZone = matches[5];
+    const offsetSign = matches[6];
+    const offsetHour = +(matches[7] ?? 0);
+    const offsetMinute = +(matches[8] ?? 0);
+    if (hour > 23 ||
+        minute > 59 ||
+        second > 60 ||
+        offsetHour > 23 ||
+        offsetMinute > 59 ||
+        (full && timeZone === undefined)) {
+        return false;
+    }
+    if (second < 60)
+        return true;
+    const offsetDirection = offsetSign === '+' ? 1 : offsetSign === '-' ? -1 : 0;
+    const utcMinute = (hour * 60 +
+        minute -
+        offsetDirection * (offsetHour * 60 + offsetMinute) +
+        24 * 60) %
+        (24 * 60);
+    return utcMinute === 23 * 60 + 59;
+}
+const DATE_TIME_SEPARATOR = /t| /i;
+function date_time(str) {
+    const [datePart, timePart, extra] = str.split(DATE_TIME_SEPARATOR);
+    return (datePart !== undefined &&
+        timePart !== undefined &&
+        extra === undefined &&
+        date(datePart) &&
+        time(true, timePart));
+}
+const NOT_URI_FRAGMENT = /\/|:/;
+const URI_PATTERN = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
+function uriReference(str) {
+    const scheme = str.match(URI_SCHEME);
+    if (scheme) {
+        return URIREF.test(str.slice(scheme[0].length));
+    }
+    return !COLON_BEFORE_DELIM.test(str) && URIREF.test(str);
+}
+function uri(str) {
+    return NOT_URI_FRAGMENT.test(str) && URI_PATTERN.test(str);
+}
+const IRI_UCSCHAR = /[\u00a0-\ud7ff\uf900-\ufdcf\ufdf0-\uffef\u{10000}-\u{1fffd}\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}\u{40000}-\u{4fffd}\u{50000}-\u{5fffd}\u{60000}-\u{6fffd}\u{70000}-\u{7fffd}\u{80000}-\u{8fffd}\u{90000}-\u{9fffd}\u{a0000}-\u{afffd}\u{b0000}-\u{bfffd}\u{c0000}-\u{cfffd}\u{d0000}-\u{dfffd}\u{e1000}-\u{efffd}]+/gu;
+const IRI_PRIVATE = /[\ue000-\uf8ff\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]+/gu;
+function iriReference(str) {
+    const query = str.indexOf('?');
+    if (query !== -1) {
+        const fragment = str.indexOf('#');
+        str = str.replace(IRI_PRIVATE, (chars, index) => index > query && (fragment === -1 || index < fragment)
+            ? encodeURIComponent(chars)
+            : chars);
+    }
+    return uriReference(str.replace(IRI_UCSCHAR, encodeURIComponent));
+}
+const Z_ANCHOR = /[^\\]\\Z/;
+function regex(str) {
+    if (Z_ANCHOR.test(str))
+        return false;
+    try {
+        new RegExp(str, 'u');
+        return true;
+    }
+    catch (e) {
+        return false;
+    }
+}
+
+function hasOwnProperty(instance, key) {
+    return Object.prototype.hasOwnProperty.call(instance, key);
+}
+function decimalInteger(value) {
+    const coefficientAndExponent = Math.abs(value).toString().split('e');
+    const coefficient = coefficientAndExponent[0];
+    const exponent = coefficientAndExponent[1] ?? '0';
+    const point = coefficient.indexOf('.');
+    const fractionLength = point === -1 ? 0 : coefficient.length - point - 1;
+    return [
+        BigInt(coefficient.replace('.', '')),
+        Number(exponent) - fractionLength
+    ];
+}
+function isMultipleOf(instance, divisor) {
+    if (!Number.isFinite(instance) || !Number.isFinite(divisor) || divisor <= 0) {
+        return false;
+    }
+    const [instanceCoefficient, instanceExponent] = decimalInteger(instance);
+    const [divisorCoefficient, divisorExponent] = decimalInteger(divisor);
+    const exponentDifference = instanceExponent - divisorExponent;
+    if (exponentDifference >= 0) {
+        return ((instanceCoefficient * 10n ** BigInt(exponentDifference)) %
+            divisorCoefficient ===
+            0n);
+    }
+    return (instanceCoefficient %
+        (divisorCoefficient * 10n ** BigInt(-exponentDifference)) ===
+        0n);
+}
+function validate(instance, schema, draftOrOptions, lookup = dereference(schema), shortCircuit = true, recursiveAnchor, instanceLocation, schemaLocation, evaluated, dynamicScope) {
+    const options = resolveOptions(draftOrOptions, shortCircuit);
+    return evaluate(instance, schema, options.draft, lookup, options, recursiveAnchor, instanceLocation, schemaLocation, evaluated, dynamicScope);
+}
+function resolveOptions(draftOrOptions, shortCircuit) {
+    const options = typeof draftOrOptions === 'object' ? draftOrOptions : undefined;
+    return {
+        draft: typeof draftOrOptions === 'string' ? draftOrOptions : options?.draft,
+        shortCircuit: options?.shortCircuit ?? shortCircuit,
+        formatVocabulary: options?.formatAssertions === false
+            ? Vocabulary.FormatAssertion
+            : Vocabulary.Format
+    };
+}
+function evaluate(instance, schema, draft, lookup, options, recursiveAnchor = null, instanceLocation = '#', schemaLocation = '#', evaluated = Object.create(null), dynamicScope = []) {
+    if (schema === true) {
+        return { valid: true, errors: [] };
+    }
+    if (schema === false) {
+        return {
+            valid: false,
+            errors: [
+                {
+                    instanceLocation,
+                    keyword: 'false',
+                    keywordLocation: instanceLocation,
+                    error: 'False boolean schema.'
+                }
+            ]
+        };
+    }
+    const rawInstanceType = typeof instance;
+    let instanceType;
+    switch (rawInstanceType) {
+        case 'boolean':
+        case 'number':
+        case 'string':
+            instanceType = rawInstanceType;
+            break;
+        case 'object':
+            if (instance === null) {
+                instanceType = 'null';
+            }
+            else if (Array.isArray(instance)) {
+                instanceType = 'array';
+            }
+            else {
+                instanceType = 'object';
+            }
+            break;
+        default:
+            throw new Error(`Instances of "${rawInstanceType}" type are not supported.`);
+    }
+    const dialect = resolveDialect(schema, draft, lookup);
+    draft = dialect.draft;
+    const active = dialect.vocabularies;
+    const pre2019 = draft === '4' || draft === '7';
+    const dynamic = dynamicScope !== null && draft === '2020-12';
+    const { $ref, __absolute_ref__, __absolute_recursive_ref__ } = schema;
+    const recursive = draft && draft !== '2019-09' ? undefined : schema;
+    const $recursiveRef = recursive?.$recursiveRef;
+    const $recursiveAnchor = recursive?.$recursiveAnchor;
+    const applicator = active & Vocabulary.Applicator ? schema : undefined;
+    const validation = active & Vocabulary.Validation ? schema : undefined;
+    const unevaluated = active & Vocabulary.Unevaluated ? schema : undefined;
+    const $not = applicator?.not;
+    const $anyOf = applicator?.anyOf;
+    const $allOf = applicator?.allOf;
+    const $oneOf = applicator?.oneOf;
+    const $if = draft === '4' ? undefined : applicator?.if;
+    const $type = validation?.type;
+    const $const = draft === '4' ? undefined : validation?.const;
+    const $enum = validation?.enum;
+    const { shortCircuit, formatVocabulary } = options;
+    const $format = active & formatVocabulary ? schema.format : undefined;
+    if ($format !== undefined &&
+        active & Vocabulary.FormatAssertion &&
+        !Object.hasOwn(format, $format)) {
+        throw new Error(`Unknown format "${$format}".`);
+    }
+    const errors = [];
+    let enteredResource = false;
+    if (dynamic && schema.__absolute_uri__ !== undefined) {
+        const uri = schema.__absolute_uri__;
+        const hash = uri.indexOf('#');
+        const resource = hash === -1 ? uri : uri.slice(0, hash);
+        if (dynamicScope[dynamicScope.length - 1] !== resource) {
+            dynamicScope.push(resource);
+            enteredResource = true;
+        }
+    }
+    if ($recursiveAnchor === true && recursiveAnchor === null) {
+        recursiveAnchor = schema;
+    }
+    if ($recursiveRef === '#') {
+        let refSchema = lookup[__absolute_recursive_ref__];
+        if (recursiveAnchor !== null &&
+            (refSchema === undefined || refSchema.$recursiveAnchor === true)) {
+            refSchema = recursiveAnchor;
+        }
+        const keywordLocation = `${schemaLocation}/$recursiveRef`;
+        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, evaluated, dynamicScope);
+        if (!result.valid) {
+            errors.push({
+                instanceLocation,
+                keyword: '$recursiveRef',
+                keywordLocation,
+                error: 'A subschema had errors.'
+            }, ...result.errors);
+        }
+    }
+    const subEvaluateds = [];
+    if (dynamic && schema.$dynamicRef !== undefined) {
+        const { $dynamicRef, __absolute_dynamic_ref__ } = schema;
+        const uri = __absolute_dynamic_ref__ || $dynamicRef;
+        let refSchema = lookup[uri];
+        if (refSchema === undefined) {
+            let message = `Unresolved $dynamicRef "${$dynamicRef}".`;
+            if (__absolute_dynamic_ref__ &&
+                __absolute_dynamic_ref__ !== $dynamicRef) {
+                message += `  Absolute URI "${__absolute_dynamic_ref__}".`;
+            }
+            message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
+            throw new Error(message);
+        }
+        const hashIndex = uri.indexOf('#');
+        const anchor = hashIndex === -1 ? '' : uri.slice(hashIndex + 1);
+        if (anchor !== '' &&
+            typeof refSchema === 'object' &&
+            refSchema.$dynamicAnchor === anchor) {
+            for (const resource of dynamicScope) {
+                const candidate = lookup[`${resource}#${anchor}`];
+                if (typeof candidate === 'object' &&
+                    candidate !== null &&
+                    candidate.$dynamicAnchor === anchor) {
+                    refSchema = candidate;
+                    break;
+                }
+            }
+        }
+        const keywordLocation = `${schemaLocation}/$dynamicRef`;
+        const subEvaluated = $ref === undefined ? evaluated : Object.create(null);
+        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, subEvaluated, dynamicScope);
+        if (result.valid) {
+            if (subEvaluated !== evaluated)
+                subEvaluateds.push(subEvaluated);
+        }
+        else {
+            errors.push({
+                instanceLocation,
+                keyword: '$dynamicRef',
+                keywordLocation,
+                error: 'A subschema had errors.'
+            }, ...result.errors);
+        }
+    }
+    if ($ref !== undefined) {
+        const uri = __absolute_ref__ || $ref;
+        const refSchema = lookup[uri];
+        if (refSchema === undefined) {
+            let message = `Unresolved $ref "${$ref}".`;
+            if (__absolute_ref__ && __absolute_ref__ !== $ref) {
+                message += `  Absolute URI "${__absolute_ref__}".`;
+            }
+            message += `\nKnown schemas:\n- ${Object.keys(lookup).join('\n- ')}`;
+            throw new Error(message);
+        }
+        const keywordLocation = `${schemaLocation}/$ref`;
+        const result = evaluate(instance, refSchema, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, evaluated, dynamicScope);
+        if (!result.valid) {
+            errors.push({
+                instanceLocation,
+                keyword: '$ref',
+                keywordLocation,
+                error: 'A subschema had errors.'
+            }, ...result.errors);
+        }
+        if (pre2019) {
+            return { valid: errors.length === 0, errors };
+        }
+    }
+    if (Array.isArray($type)) {
+        let length = $type.length;
+        let valid = false;
+        for (let i = 0; i < length; i++) {
+            if (instanceType === $type[i] ||
+                ($type[i] === 'integer' &&
+                    instanceType === 'number' &&
+                    instance % 1 === 0 &&
+                    instance === instance)) {
+                valid = true;
+                break;
+            }
+        }
+        if (!valid) {
+            errors.push({
+                instanceLocation,
+                keyword: 'type',
+                keywordLocation: `${schemaLocation}/type`,
+                error: `Instance type "${instanceType}" is invalid. Expected "${$type.join('", "')}".`
+            });
+        }
+    }
+    else if ($type === 'integer') {
+        if (instanceType !== 'number' || instance % 1 || instance !== instance) {
+            errors.push({
+                instanceLocation,
+                keyword: 'type',
+                keywordLocation: `${schemaLocation}/type`,
+                error: `Instance type "${instanceType}" is invalid. Expected "${$type}".`
+            });
+        }
+    }
+    else if ($type !== undefined && instanceType !== $type) {
+        errors.push({
+            instanceLocation,
+            keyword: 'type',
+            keywordLocation: `${schemaLocation}/type`,
+            error: `Instance type "${instanceType}" is invalid. Expected "${$type}".`
+        });
+    }
+    if ($const !== undefined) {
+        if (instanceType === 'object' || instanceType === 'array') {
+            if (!deepCompareStrict(instance, $const)) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'const',
+                    keywordLocation: `${schemaLocation}/const`,
+                    error: `Instance does not match ${JSON.stringify($const)}.`
+                });
+            }
+        }
+        else if (instance !== $const) {
+            errors.push({
+                instanceLocation,
+                keyword: 'const',
+                keywordLocation: `${schemaLocation}/const`,
+                error: `Instance does not match ${JSON.stringify($const)}.`
+            });
+        }
+    }
+    if ($enum !== undefined) {
+        if (instanceType === 'object' || instanceType === 'array') {
+            if (!$enum.some(value => deepCompareStrict(instance, value))) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'enum',
+                    keywordLocation: `${schemaLocation}/enum`,
+                    error: `Instance does not match any of ${JSON.stringify($enum)}.`
+                });
+            }
+        }
+        else if (!$enum.some(value => instance === value)) {
+            errors.push({
+                instanceLocation,
+                keyword: 'enum',
+                keywordLocation: `${schemaLocation}/enum`,
+                error: `Instance does not match any of ${JSON.stringify($enum)}.`
+            });
+        }
+    }
+    if ($not !== undefined) {
+        const keywordLocation = `${schemaLocation}/not`;
+        const result = evaluate(instance, $not, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, undefined, dynamicScope);
+        if (result.valid) {
+            errors.push({
+                instanceLocation,
+                keyword: 'not',
+                keywordLocation,
+                error: 'Instance matched "not" schema.'
+            });
+        }
+    }
+    if ($anyOf !== undefined) {
+        const keywordLocation = `${schemaLocation}/anyOf`;
+        const errorsLength = errors.length;
+        let anyValid = false;
+        for (const [i, subSchema] of $anyOf.entries()) {
+            const subEvaluated = Object.create(null);
+            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
+            errors.push(...result.errors);
+            anyValid = anyValid || result.valid;
+            if (result.valid) {
+                subEvaluateds.push(subEvaluated);
+            }
+        }
+        if (anyValid) {
+            errors.length = errorsLength;
+        }
+        else {
+            errors.splice(errorsLength, 0, {
+                instanceLocation,
+                keyword: 'anyOf',
+                keywordLocation,
+                error: 'Instance does not match any subschemas.'
+            });
+        }
+    }
+    if ($allOf !== undefined) {
+        const keywordLocation = `${schemaLocation}/allOf`;
+        const errorsLength = errors.length;
+        let allValid = true;
+        for (const [i, subSchema] of $allOf.entries()) {
+            const subEvaluated = Object.create(null);
+            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
+            errors.push(...result.errors);
+            allValid = allValid && result.valid;
+            if (result.valid) {
+                subEvaluateds.push(subEvaluated);
+            }
+        }
+        if (allValid) {
+            errors.length = errorsLength;
+        }
+        else {
+            errors.splice(errorsLength, 0, {
+                instanceLocation,
+                keyword: 'allOf',
+                keywordLocation,
+                error: `Instance does not match every subschema.`
+            });
+        }
+    }
+    if ($oneOf !== undefined) {
+        const keywordLocation = `${schemaLocation}/oneOf`;
+        const errorsLength = errors.length;
+        const matches = $oneOf.filter((subSchema, i) => {
+            const subEvaluated = Object.create(null);
+            const result = evaluate(instance, subSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${i}`, subEvaluated, dynamicScope);
+            errors.push(...result.errors);
+            if (result.valid) {
+                subEvaluateds.push(subEvaluated);
+            }
+            return result.valid;
+        }).length;
+        if (matches === 1) {
+            errors.length = errorsLength;
+        }
+        else {
+            errors.splice(errorsLength, 0, {
+                instanceLocation,
+                keyword: 'oneOf',
+                keywordLocation,
+                error: `Instance does not match exactly one subschema (${matches} matches).`
+            });
+        }
+    }
+    if (instanceType === 'object' || instanceType === 'array') {
+        Object.assign(evaluated, ...subEvaluateds);
+    }
+    if ($if !== undefined) {
+        const $then = applicator?.then;
+        const $else = applicator?.else;
+        const keywordLocation = `${schemaLocation}/if`;
+        const ifEvaluated = Object.create(null);
+        const conditionResult = evaluate(instance, $if, draft, lookup, options, recursiveAnchor, instanceLocation, keywordLocation, ifEvaluated, dynamicScope).valid;
+        if (conditionResult) {
+            Object.assign(evaluated, ifEvaluated);
+            if ($then !== undefined) {
+                const thenEvaluated = Object.create(null);
+                const thenResult = evaluate(instance, $then, draft, lookup, options, recursiveAnchor, instanceLocation, `${schemaLocation}/then`, thenEvaluated, dynamicScope);
+                if (thenResult.valid) {
+                    Object.assign(evaluated, thenEvaluated);
+                }
+                else {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'if',
+                        keywordLocation,
+                        error: `Instance does not match "then" schema.`
+                    }, ...thenResult.errors);
+                }
+            }
+        }
+        else if ($else !== undefined) {
+            const elseEvaluated = Object.create(null);
+            const elseResult = evaluate(instance, $else, draft, lookup, options, recursiveAnchor, instanceLocation, `${schemaLocation}/else`, elseEvaluated, dynamicScope);
+            if (elseResult.valid) {
+                Object.assign(evaluated, elseEvaluated);
+            }
+            else {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'if',
+                    keywordLocation,
+                    error: `Instance does not match "else" schema.`
+                }, ...elseResult.errors);
+            }
+        }
+    }
+    if (instanceType === 'object') {
+        const $required = validation?.required;
+        const $minProperties = validation?.minProperties;
+        const $maxProperties = validation?.maxProperties;
+        const $dependentRequired = pre2019
+            ? undefined
+            : validation?.dependentRequired;
+        const $propertyNames = draft === '4' ? undefined : applicator?.propertyNames;
+        const $dependentSchemas = pre2019
+            ? undefined
+            : applicator?.dependentSchemas;
+        const $dependencies = active & Vocabulary.Legacy ? schema.dependencies : undefined;
+        const $properties = applicator?.properties;
+        const $patternProperties = applicator?.patternProperties;
+        const $additionalProperties = applicator?.additionalProperties;
+        const $unevaluatedProperties = unevaluated?.unevaluatedProperties;
+        if ($required !== undefined) {
+            for (const key of $required) {
+                if (!hasOwnProperty(instance, key)) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'required',
+                        keywordLocation: `${schemaLocation}/required`,
+                        error: `Instance does not have required property "${key}".`
+                    });
+                }
+            }
+        }
+        const keys = Object.keys(instance);
+        if ($minProperties !== undefined && keys.length < $minProperties) {
+            errors.push({
+                instanceLocation,
+                keyword: 'minProperties',
+                keywordLocation: `${schemaLocation}/minProperties`,
+                error: `Instance does not have at least ${$minProperties} properties.`
+            });
+        }
+        if ($maxProperties !== undefined && keys.length > $maxProperties) {
+            errors.push({
+                instanceLocation,
+                keyword: 'maxProperties',
+                keywordLocation: `${schemaLocation}/maxProperties`,
+                error: `Instance has more than ${$maxProperties} properties.`
+            });
+        }
+        if ($propertyNames !== undefined) {
+            const keywordLocation = `${schemaLocation}/propertyNames`;
+            for (const key in instance) {
+                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                const result = evaluate(key, $propertyNames, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
+                if (!result.valid) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'propertyNames',
+                        keywordLocation,
+                        error: `Property name "${key}" does not match schema.`
+                    }, ...result.errors);
+                }
+            }
+        }
+        if ($dependentRequired !== undefined) {
+            const keywordLocation = `${schemaLocation}/dependentRequired`;
+            for (const key in $dependentRequired) {
+                if (hasOwnProperty(instance, key)) {
+                    const required = $dependentRequired[key];
+                    for (const dependantKey of required) {
+                        if (!hasOwnProperty(instance, dependantKey)) {
+                            errors.push({
+                                instanceLocation,
+                                keyword: 'dependentRequired',
+                                keywordLocation,
+                                error: `Instance has "${key}" but does not have "${dependantKey}".`
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        if ($dependentSchemas !== undefined) {
+            for (const [key, dependentSchema] of Object.entries($dependentSchemas)) {
+                const keywordLocation = `${schemaLocation}/dependentSchemas`;
+                if (hasOwnProperty(instance, key)) {
+                    const dependentEvaluated = Object.create(null);
+                    const result = evaluate(instance, dependentSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${encodePointer(key)}`, dependentEvaluated, dynamicScope);
+                    if (result.valid) {
+                        Object.assign(evaluated, dependentEvaluated);
+                    }
+                    else {
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'dependentSchemas',
+                            keywordLocation,
+                            error: `Instance has "${key}" but does not match dependant schema.`
+                        }, ...result.errors);
+                    }
+                }
+            }
+        }
+        if ($dependencies !== undefined) {
+            const keywordLocation = `${schemaLocation}/dependencies`;
+            for (const key in $dependencies) {
+                if (hasOwnProperty(instance, key)) {
+                    const propsOrSchema = $dependencies[key];
+                    if (Array.isArray(propsOrSchema)) {
+                        for (const dependantKey of propsOrSchema) {
+                            if (!hasOwnProperty(instance, dependantKey)) {
+                                errors.push({
+                                    instanceLocation,
+                                    keyword: 'dependencies',
+                                    keywordLocation,
+                                    error: `Instance has "${key}" but does not have "${dependantKey}".`
+                                });
+                            }
+                        }
+                    }
+                    else {
+                        const result = evaluate(instance, propsOrSchema, draft, lookup, options, recursiveAnchor, instanceLocation, `${keywordLocation}/${encodePointer(key)}`, undefined, dynamicScope);
+                        if (!result.valid) {
+                            errors.push({
+                                instanceLocation,
+                                keyword: 'dependencies',
+                                keywordLocation,
+                                error: `Instance has "${key}" but does not match dependant schema.`
+                            }, ...result.errors);
+                        }
+                    }
+                }
+            }
+        }
+        const thisEvaluated = Object.create(null);
+        let stop = false;
+        if ($properties !== undefined) {
+            const keywordLocation = `${schemaLocation}/properties`;
+            for (const [key, propertySchema] of Object.entries($properties)) {
+                if (!hasOwnProperty(instance, key)) {
+                    continue;
+                }
+                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                const result = evaluate(instance[key], propertySchema, draft, lookup, options, recursiveAnchor, subInstancePointer, `${keywordLocation}/${encodePointer(key)}`, undefined, dynamicScope);
+                thisEvaluated[key] = true;
+                if (result.valid) {
+                    evaluated[key] = true;
+                }
+                else {
+                    stop = shortCircuit;
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'properties',
+                        keywordLocation,
+                        error: `Property "${key}" does not match schema.`
+                    }, ...result.errors);
+                    if (stop)
+                        break;
+                }
+            }
+        }
+        if (!stop && $patternProperties !== undefined) {
+            const keywordLocation = `${schemaLocation}/patternProperties`;
+            for (const [pattern, subSchema] of Object.entries($patternProperties)) {
+                const regex = new RegExp(pattern, 'u');
+                for (const key in instance) {
+                    if (!regex.test(key)) {
+                        continue;
+                    }
+                    const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                    const result = evaluate(instance[key], subSchema, draft, lookup, options, recursiveAnchor, subInstancePointer, `${keywordLocation}/${encodePointer(pattern)}`, undefined, dynamicScope);
+                    thisEvaluated[key] = true;
+                    if (result.valid) {
+                        evaluated[key] = true;
+                    }
+                    else {
+                        stop = shortCircuit;
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'patternProperties',
+                            keywordLocation,
+                            error: `Property "${key}" matches pattern "${pattern}" but does not match associated schema.`
+                        }, ...result.errors);
+                    }
+                }
+            }
+        }
+        if (!stop && $additionalProperties !== undefined) {
+            const keywordLocation = `${schemaLocation}/additionalProperties`;
+            for (const key in instance) {
+                if (thisEvaluated[key]) {
+                    continue;
+                }
+                const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                const result = evaluate(instance[key], $additionalProperties, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
+                if (result.valid) {
+                    evaluated[key] = true;
+                }
+                else {
+                    stop = shortCircuit;
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'additionalProperties',
+                        keywordLocation,
+                        error: `Property "${key}" does not match additional properties schema.`
+                    }, ...result.errors);
+                }
+            }
+        }
+        else if (!stop && $unevaluatedProperties !== undefined) {
+            const keywordLocation = `${schemaLocation}/unevaluatedProperties`;
+            for (const key in instance) {
+                if (!evaluated[key]) {
+                    const subInstancePointer = `${instanceLocation}/${encodePointer(key)}`;
+                    const result = evaluate(instance[key], $unevaluatedProperties, draft, lookup, options, recursiveAnchor, subInstancePointer, keywordLocation, undefined, dynamicScope);
+                    if (result.valid) {
+                        evaluated[key] = true;
+                    }
+                    else {
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'unevaluatedProperties',
+                            keywordLocation,
+                            error: `Property "${key}" does not match unevaluated properties schema.`
+                        }, ...result.errors);
+                    }
+                }
+            }
+        }
+    }
+    else if (instanceType === 'array') {
+        const $maxItems = validation?.maxItems;
+        const $minItems = validation?.minItems;
+        const $uniqueItems = validation?.uniqueItems;
+        const $minContains = pre2019 ? undefined : validation?.minContains;
+        const $maxContains = pre2019 ? undefined : validation?.maxContains;
+        const $prefixItems = active & Vocabulary.Applicator2020 ? schema.prefixItems : undefined;
+        const $items = applicator?.items;
+        const $additionalItems = active & Vocabulary.Applicator2019 ? schema.additionalItems : undefined;
+        const $contains = draft === '4' ? undefined : applicator?.contains;
+        const $unevaluatedItems = unevaluated?.unevaluatedItems;
+        if ($maxItems !== undefined && instance.length > $maxItems) {
+            errors.push({
+                instanceLocation,
+                keyword: 'maxItems',
+                keywordLocation: `${schemaLocation}/maxItems`,
+                error: `Array has too many items (${instance.length} > ${$maxItems}).`
+            });
+        }
+        if ($minItems !== undefined && instance.length < $minItems) {
+            errors.push({
+                instanceLocation,
+                keyword: 'minItems',
+                keywordLocation: `${schemaLocation}/minItems`,
+                error: `Array has too few items (${instance.length} < ${$minItems}).`
+            });
+        }
+        const length = instance.length;
+        let i = 0;
+        let stop = false;
+        if ($prefixItems !== undefined) {
+            const keywordLocation = `${schemaLocation}/prefixItems`;
+            const length2 = Math.min($prefixItems.length, length);
+            for (; i < length2; i++) {
+                const result = evaluate(instance[i], $prefixItems[i], draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, `${keywordLocation}/${i}`, undefined, dynamicScope);
+                evaluated[i] = true;
+                if (!result.valid) {
+                    stop = shortCircuit;
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'prefixItems',
+                        keywordLocation,
+                        error: `Items did not match schema.`
+                    }, ...result.errors);
+                    if (stop)
+                        break;
+                }
+            }
+        }
+        if ($items !== undefined) {
+            const keywordLocation = `${schemaLocation}/items`;
+            if (Array.isArray($items)) {
+                const length2 = Math.min($items.length, length);
+                for (; i < length2; i++) {
+                    const result = evaluate(instance[i], $items[i], draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, `${keywordLocation}/${i}`, undefined, dynamicScope);
+                    evaluated[i] = true;
+                    if (!result.valid) {
+                        stop = shortCircuit;
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'items',
+                            keywordLocation,
+                            error: `Items did not match schema.`
+                        }, ...result.errors);
+                        if (stop)
+                            break;
+                    }
+                }
+            }
+            else {
+                for (; i < length; i++) {
+                    const result = evaluate(instance[i], $items, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
+                    evaluated[i] = true;
+                    if (!result.valid) {
+                        stop = shortCircuit;
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'items',
+                            keywordLocation,
+                            error: `Items did not match schema.`
+                        }, ...result.errors);
+                        if (stop)
+                            break;
+                    }
+                }
+            }
+            if (!stop && $additionalItems !== undefined) {
+                const keywordLocation = `${schemaLocation}/additionalItems`;
+                for (; i < length; i++) {
+                    const result = evaluate(instance[i], $additionalItems, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
+                    evaluated[i] = true;
+                    if (!result.valid) {
+                        stop = shortCircuit;
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'additionalItems',
+                            keywordLocation,
+                            error: `Items did not match additional items schema.`
+                        }, ...result.errors);
+                    }
+                }
+            }
+        }
+        if ($contains !== undefined) {
+            if (length === 0 && $minContains === undefined) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'contains',
+                    keywordLocation: `${schemaLocation}/contains`,
+                    error: `Array is empty. It must contain at least one item matching the schema.`
+                });
+            }
+            else if ($minContains !== undefined && length < $minContains) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'minContains',
+                    keywordLocation: `${schemaLocation}/minContains`,
+                    error: `Array has less items (${length}) than minContains (${$minContains}).`
+                });
+            }
+            else {
+                const keywordLocation = `${schemaLocation}/contains`;
+                const errorsLength = errors.length;
+                let contained = 0;
+                for (let j = 0; j < length; j++) {
+                    const result = evaluate(instance[j], $contains, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${j}`, keywordLocation, undefined, dynamicScope);
+                    if (result.valid) {
+                        evaluated[j] = true;
+                        contained++;
+                    }
+                    else {
+                        errors.push(...result.errors);
+                    }
+                }
+                if (contained >= ($minContains || 0)) {
+                    errors.length = errorsLength;
+                }
+                if ($minContains === undefined && contained === 0) {
+                    errors.splice(errorsLength, 0, {
+                        instanceLocation,
+                        keyword: 'contains',
+                        keywordLocation,
+                        error: `Array does not contain item matching schema.`
+                    });
+                }
+                else if ($minContains !== undefined && contained < $minContains) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'minContains',
+                        keywordLocation: `${schemaLocation}/minContains`,
+                        error: `Array must contain at least ${$minContains} items matching schema. Only ${contained} items were found.`
+                    });
+                }
+                else if ($maxContains !== undefined && contained > $maxContains) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'maxContains',
+                        keywordLocation: `${schemaLocation}/maxContains`,
+                        error: `Array may contain at most ${$maxContains} items matching schema. ${contained} items were found.`
+                    });
+                }
+            }
+        }
+        if (!stop && $unevaluatedItems !== undefined) {
+            const keywordLocation = `${schemaLocation}/unevaluatedItems`;
+            for (i; i < length; i++) {
+                if (evaluated[i]) {
+                    continue;
+                }
+                const result = evaluate(instance[i], $unevaluatedItems, draft, lookup, options, recursiveAnchor, `${instanceLocation}/${i}`, keywordLocation, undefined, dynamicScope);
+                evaluated[i] = true;
+                if (!result.valid) {
+                    errors.push({
+                        instanceLocation,
+                        keyword: 'unevaluatedItems',
+                        keywordLocation,
+                        error: `Items did not match unevaluated items schema.`
+                    }, ...result.errors);
+                }
+            }
+        }
+        if ($uniqueItems) {
+            for (let j = 0; j < length; j++) {
+                const a = instance[j];
+                const ao = typeof a === 'object' && a !== null;
+                for (let k = 0; k < length; k++) {
+                    if (j === k) {
+                        continue;
+                    }
+                    const b = instance[k];
+                    const bo = typeof b === 'object' && b !== null;
+                    if (a === b || (ao && bo && deepCompareStrict(a, b))) {
+                        errors.push({
+                            instanceLocation,
+                            keyword: 'uniqueItems',
+                            keywordLocation: `${schemaLocation}/uniqueItems`,
+                            error: `Duplicate items at indexes ${j} and ${k}.`
+                        });
+                        j = Number.MAX_SAFE_INTEGER;
+                        k = Number.MAX_SAFE_INTEGER;
+                    }
+                }
+            }
+        }
+    }
+    else if (instanceType === 'number' && validation) {
+        const { minimum: $minimum, maximum: $maximum, exclusiveMinimum: $exclusiveMinimum, exclusiveMaximum: $exclusiveMaximum, multipleOf: $multipleOf } = validation;
+        if (draft === '4') {
+            if ($minimum !== undefined &&
+                (($exclusiveMinimum === true && instance <= $minimum) ||
+                    instance < $minimum)) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'minimum',
+                    keywordLocation: `${schemaLocation}/minimum`,
+                    error: `${instance} is less than ${$exclusiveMinimum ? 'or equal to ' : ''}${$minimum}.`
+                });
+            }
+            if ($maximum !== undefined &&
+                (($exclusiveMaximum === true && instance >= $maximum) ||
+                    instance > $maximum)) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'maximum',
+                    keywordLocation: `${schemaLocation}/maximum`,
+                    error: `${instance} is greater than ${$exclusiveMaximum ? 'or equal to ' : ''}${$maximum}.`
+                });
+            }
+        }
+        else {
+            if ($minimum !== undefined && instance < $minimum) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'minimum',
+                    keywordLocation: `${schemaLocation}/minimum`,
+                    error: `${instance} is less than ${$minimum}.`
+                });
+            }
+            if ($maximum !== undefined && instance > $maximum) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'maximum',
+                    keywordLocation: `${schemaLocation}/maximum`,
+                    error: `${instance} is greater than ${$maximum}.`
+                });
+            }
+            if ($exclusiveMinimum !== undefined && instance <= $exclusiveMinimum) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'exclusiveMinimum',
+                    keywordLocation: `${schemaLocation}/exclusiveMinimum`,
+                    error: `${instance} is less than or equal to ${$exclusiveMinimum}.`
+                });
+            }
+            if ($exclusiveMaximum !== undefined && instance >= $exclusiveMaximum) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'exclusiveMaximum',
+                    keywordLocation: `${schemaLocation}/exclusiveMaximum`,
+                    error: `${instance} is greater than or equal to ${$exclusiveMaximum}.`
+                });
+            }
+        }
+        if ($multipleOf !== undefined) {
+            if (!isMultipleOf(instance, $multipleOf)) {
+                errors.push({
+                    instanceLocation,
+                    keyword: 'multipleOf',
+                    keywordLocation: `${schemaLocation}/multipleOf`,
+                    error: `${instance} is not a multiple of ${$multipleOf}.`
+                });
+            }
+        }
+    }
+    else if (instanceType === 'string') {
+        const $minLength = validation?.minLength;
+        const $maxLength = validation?.maxLength;
+        const $pattern = validation?.pattern;
+        const length = $minLength === undefined && $maxLength === undefined
+            ? 0
+            : ucs2length(instance);
+        if ($minLength !== undefined && length < $minLength) {
+            errors.push({
+                instanceLocation,
+                keyword: 'minLength',
+                keywordLocation: `${schemaLocation}/minLength`,
+                error: `String is too short (${length} < ${$minLength}).`
+            });
+        }
+        if ($maxLength !== undefined && length > $maxLength) {
+            errors.push({
+                instanceLocation,
+                keyword: 'maxLength',
+                keywordLocation: `${schemaLocation}/maxLength`,
+                error: `String is too long (${length} > ${$maxLength}).`
+            });
+        }
+        if ($pattern !== undefined && !new RegExp($pattern, 'u').test(instance)) {
+            errors.push({
+                instanceLocation,
+                keyword: 'pattern',
+                keywordLocation: `${schemaLocation}/pattern`,
+                error: `String does not match pattern.`
+            });
+        }
+        if ($format !== undefined &&
+            format[$format] &&
+            !format[$format](instance)) {
+            errors.push({
+                instanceLocation,
+                keyword: 'format',
+                keywordLocation: `${schemaLocation}/format`,
+                error: `String does not match format "${$format}".`
+            });
+        }
+    }
+    if (enteredResource && dynamicScope !== null) {
+        dynamicScope.pop();
+    }
+    return { valid: errors.length === 0, errors };
+}
+
+// Validate a complete plot declaration before a host binds data or draws it.
+
+function validatePlot(definition, inputs) {
+  checkJson(inputs, "plot", new Set());
+  const schema = {
+    type: "object",
+    required: ["data"],
+    additionalProperties: false,
+    properties: definition.schema,
+  };
+  const result = validate(inputs, schema, "2020-12");
+
+  if (!result.valid) {
+    // The last error inside oneOf describes only the last alternative.
+    const error = result.errors.find(entry => entry.keyword === "oneOf") ?? result.errors.at(-1);
+    const path = error.instanceLocation.replace(/^#/, definition.type);
+    let reason = error.error;
+    if (error.keyword === "false") {
+      reason = "Unknown field.";
+    } else if (error.keyword === "oneOf") {
+      const keys = error.keywordLocation.split("/").slice(1, -1);
+      const field = keys.reduce((parent, key) => parent?.[key], schema);
+      reason = field?.description ?? reason;
+    }
+    throw new TypeError(`${path} — ${reason}`);
+  }
+
+  const { data, layout = {}, state = {} } = inputs;
+  definition.validate?.({ data, layout, state });
+  return inputs;
+}
+
+// A JavaScript caller can pass getters, sparse arrays or non-finite numbers
+// that JSON Schema assumes have already been excluded by a JSON reader.
+function checkJson(value, path, parents) {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return;
+  }
+  if (typeof value !== "object" || parents.has(value)) {
+    throw new TypeError(`Expected a JSON value at ${path}.`);
+  }
+
+  const array = Array.isArray(value);
+  const prototype = Object.getPrototypeOf(value);
+  if (!array && prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(`Expected a plain object at ${path}.`);
+  }
+  parents.add(value);
+  let index = 0;
+  for (const key of Reflect.ownKeys(value)) {
+    if (array && key === "length") {
+      continue;
+    }
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== "string" || !field.enumerable || !Object.hasOwn(field, "value")) {
+      throw new TypeError(`Expected a JSON field at ${path}.${String(key)}.`);
+    }
+    if (array && key !== String(index++)) {
+      throw new TypeError(`Expected a dense array at ${path}.`);
+    }
+    const child = array ? `${path}[${key}]` : `${path}.${key}`;
+    checkJson(field.value, child, parents);
+  }
+  if (array && index !== value.length) {
+    throw new TypeError(`Expected a dense array at ${path}.`);
+  }
+  parents.delete(value);
+}
+
+export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$6 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$5 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup, Renderer$4 as ScatterRenderer, TriMesh3D, WebGLManager, getDataFilterFunc, svgToPng, validatePlot };

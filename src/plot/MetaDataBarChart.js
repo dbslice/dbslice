@@ -1,14 +1,45 @@
 // Connect the board's categorical filter to a horizontal bar chart.
 //
-// MetaDataBarChart owns a Crossfilter group and translates between highlighted
+// Component owns a Crossfilter group and translates between highlighted
 // item IDs and the categories containing those items.
 
-import { BarChartRenderer } from "../renderers/BarChartRenderer.js";
+import { BarChartRenderer as Renderer } from "../renderers/BarChartRenderer.js";
 import { axisMargins } from "../renderers/svgAxes.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
+import {
+  barLayout, category, metadataData, property, validateFormats, validateRows,
+} from "./plotSchema.js";
 
-export class MetaDataBarChart extends SvgPlotBase {
-  static componentType = "MetaDataBarChart";
+export const type = "MetaDataBarChart";
+export const surface = "svg";
+
+export const schema = {
+  data: metadataData({ property }),
+  layout: barLayout,
+  state: {
+    type: "object",
+    additionalProperties: false,
+    properties: { selectedKeys: { type: "array", items: category, uniqueItems: true } },
+  },
+};
+
+export function validate({ data, layout, state }) {
+  validateFormats(layout);
+  validateRows(data.items, [], data.property);
+  if (data.items && state.selectedKeys?.length) {
+    const keys = new Set(data.items.map(row => row[data.property]));
+    for (const [i, key] of state.selectedKeys.entries()) {
+      if (!keys.has(key)) {
+        throw new TypeError(`Unknown category at state.selectedKeys[${i}].`);
+      }
+    }
+  }
+}
+
+export { Renderer };
+
+export class Component extends SvgPlotBase {
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -49,7 +80,7 @@ export class MetaDataBarChart extends SvgPlotBase {
     if (!this.group) {
       this.groupDimension = dimension;
       this.group = dimension.group();
-      this.barRenderer = new BarChartRenderer({
+      this.barRenderer = new Renderer({
         element: this.plotAreaSel.node(),
         onSelect: (value) => {
           filter.requestSetCategoricalFilter.state = { dimId, value, brushing: false };

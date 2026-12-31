@@ -132,7 +132,7 @@ test("WebGL plots resize, clear, restore and release their surfaces on the share
   const fixture = await mountViewers(page);
   const ready = ({ plots, draws }) => {
     const [model, lines, mesh, tiles] = plots;
-    return model.modelRoot && lines.lineUuids.length && mesh.meshUuids.length &&
+    return model.modelRoot && lines.lineRenderer?.lines.length && mesh.meshRenderer?.meshes.length &&
       tiles.tileManager?.tiles.size && plots.every((plot) => draws.get(plot.scene) > 0);
   };
   await page.waitForFunction(ready, fixture);
@@ -142,7 +142,7 @@ test("WebGL plots resize, clear, restore and release their surfaces on the share
     return {
       shared: plots.every((p) => p.make === Plot.prototype.make && p.update === Plot.prototype.update),
       observers: events.observers.filter((entry) => entry.data).length,
-      vertices: mesh.getSurface(0, 0).nVerts,
+      vertices: mesh.meshRenderer.surfaces[0].nVerts,
       cut: lines.cuts[0].value,
     };
   });
@@ -186,11 +186,11 @@ test("WebGL plots resize, clear, restore and release their surfaces on the share
     await Promise.all(plots.map((plot) => plot.update()));
     return {
       model: model.modelRoot,
-      lines: lines.lineUuids.length,
-      cuts: lines.cutLineMeshes.size,
+      lines: lines.lineRenderer.lines.length,
+      cuts: lines.lineRenderer.cutLineMeshes.size,
       axes: lines.overlay.selectAll(".axis-x, .axis-y").size(),
-      meshes: mesh.meshUuids.length,
-      texture: mesh.textureLUT,
+      meshes: mesh.meshRenderer.meshes.length,
+      texture: mesh.meshRenderer.textureLUT,
       tiles: tiles.tileManager.tiles.size,
       inlineDraws: draws.size,
     };
@@ -214,7 +214,11 @@ test("WebGL plots resize, clear, restore and release their surfaces on the share
 
   const end = await fixture.evaluate(async ({ board, plots, events }) => {
     const [, lines, mesh, tiles] = plots;
-    const restored = [lines.lineUuids.length, lines.cutLineMeshes.size, tiles.tileManager.tiles.has("next")];
+    const restored = [
+      lines.lineRenderer.lines.length,
+      lines.lineRenderer.cutLineMeshes.size,
+      tiles.tileManager.tiles.has("next"),
+    ];
     const scheduler = board.sharedState.services.scheduler;
     mesh.scheduleCutEvaluation("meshX");
     const queued = scheduler.jobs.size;

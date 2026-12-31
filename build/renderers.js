@@ -317,7 +317,7 @@ function tickSpec(start, stop, count) {
   return [i1, i2, inc];
 }
 
-function ticks(start, stop, count) {
+function ticks$1(start, stop, count) {
   stop = +stop, start = +start, count = +count;
   if (!(count > 0)) return [];
   if (start === stop) return [start];
@@ -394,7 +394,7 @@ function bin() {
     if (!Array.isArray(tz)) {
       const max = x1, tn = +tz;
       if (domain === extent) [x0, x1] = nice$1(x0, x1, tn);
-      tz = ticks(x0, x1, tn);
+      tz = ticks$1(x0, x1, tn);
 
       // If the domain is aligned with the first tick (which it will by
       // default), then we can use quantization rather than bisection to bin
@@ -6037,7 +6037,7 @@ function linearish(scale) {
 
   scale.ticks = function(count) {
     var d = domain();
-    return ticks(d[0], d[d.length - 1], count == null ? 10 : count);
+    return ticks$1(d[0], d[d.length - 1], count == null ? 10 : count);
   };
 
   scale.tickFormat = function(count, specifier) {
@@ -8267,9 +8267,97 @@ function captureMouseDrag(event, namespace) {
   };
 }
 
+// Share JSON Schema fragments for fields with the same meaning across plots.
+
+const nonblank = { type: "string", pattern: "\\S" };
+const itemId = {
+  description: "Supply a nonblank string or a safe integer.",
+  oneOf: [
+    nonblank,
+    { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
+  ],
+};
+
+const spacing = { type: "number", minimum: 0 };
+const margin = {
+  type: "object",
+  additionalProperties: false,
+  properties: { top: spacing, right: spacing, bottom: spacing, left: spacing },
+};
+
+const commonLayout = {
+  title: { type: "string" },
+  icons: { type: "array", items: { enum: ["remove", "filter", "add"] } },
+  highlightItems: { type: "boolean" },
+};
+
+const emptyState = { type: "object", additionalProperties: false, properties: {} };
+const property = { ...nonblank, not: { const: "itemId" } };
+const colour = { type: "string", pattern: "^#[a-fA-F0-9]{6}$" };
+const colourMap = { type: "array", minItems: 1, items: colour };
+const opacity = { type: "number", minimum: 0, maximum: 1 };
+const axisRange = {
+  type: "array", minItems: 2, maxItems: 2, uniqueItems: true, items: { type: "number" },
+};
+
+const text = { type: "string" };
+const flag = { type: "boolean" };
+const ticks = { type: "integer", minimum: 1, maximum: 50 };
+const horizontalAxis = {
+  ...commonLayout, margin, xLabel: text, xTickNumber: ticks, xTickFormat: text, grid: flag,
+};
+const axisLayout = {
+  ...horizontalAxis, yLabel: text, yTickNumber: ticks, yTickFormat: text, enableTips: flag,
+};
+const curveLayout = {
+  ...axisLayout, colour, colourMap, xRange: axisRange, yRange: axisRange,
+};
+const legendLayout = { legend: flag, legendTitle: text, legendFormat: text };
+
+// A named filter refers to a population supplied later by the context.
+function metadataData(properties, required = Object.keys(properties)) {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required,
+    description: "Supply exactly one of items or filterId.",
+    oneOf: [{ required: ["items"] }, { required: ["filterId"] }],
+    properties: {
+      ...properties,
+      filterId: nonblank,
+      items: {
+        type: "array",
+        minItems: 1,
+        items: { type: "object", required: ["itemId"], properties: { itemId } },
+      },
+    },
+  };
+}
+
 // Draw a histogram and link its brush to a board filter when mounted in a box.
 
-class Renderer {
+({
+  data: metadataData({ property }),
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: { ...axisLayout, colour, fillOpacity: opacity, reBin: { type: "boolean" } },
+  },
+  state: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      range: {
+        type: "array",
+        description: "Supply [] or a pair of endpoints.",
+        items: { type: "number" },
+        oneOf: [{ maxItems: 0 }, { minItems: 2, maxItems: 2 }],
+      },
+    },
+  },
+});
+
+class Renderer$2 {
   constructor({ element, onBrush }) {
     this.root = select(element).append("g").attr("class", "histogram");
     this.axes = this.root.append("g").attr("class", "axes");
@@ -8541,11 +8629,11 @@ function drawColourLegend(group, { colour, title, yLabel, layout, width, height 
   return shared ? 0 : Math.min(maxHeight, boxes.at(-1).bottom + 5);
 }
 
-// Draw profiles, grouped sample statistics and movable cuts in an SVG or group.
+// Draw profiles, sample statistics and movable cuts.
 
 let nextClipId$1 = 0;
 
-class LineSeriesRenderer {
+class Renderer$1 {
   constructor({ element, tooltip, onHighlight, onCut }) {
     this.element = element;
     this.tooltip = select(tooltip);
@@ -9066,11 +9154,36 @@ function meanBands(series, axis) {
   return bands;
 }
 
-// Draw a scatter plot and optional joining lines within a supplied SVG or group.
+// Draw an SVG scatter plot with optional joining lines and linked highlights.
+
+const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
+({
+  data: metadataData(
+    { xProperty: property, yProperty: property, cProperty: property },
+    ["xProperty", "yProperty"]
+  ),
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...curveLayout,
+      ...legendLayout,
+      opacity,
+      fillOpacity: opacity,
+      noAxesAutoScale: { type: "boolean" },
+      groupBy: fields,
+      orderBy: nonblank,
+      toolTipProperties: fields,
+      toolTipXFormat: { type: "string" },
+      toolTipYFormat: { type: "string" },
+    },
+  },
+  state: emptyState,
+});
 
 let nextClipId = 0;
 
-class ScatterRenderer {
+class Renderer {
   constructor({ element, onHighlight, tooltip }) {
     this.element = element;
     this.onHighlight = onHighlight;
@@ -9418,4 +9531,4 @@ async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = 
   });
 }
 
-export { BarChartRenderer, Renderer as HistogramRenderer, LineSeriesRenderer, ScatterRenderer, svgToPng };
+export { BarChartRenderer, Renderer$2 as HistogramRenderer, Renderer$1 as LineSeriesRenderer, Renderer as ScatterRenderer, svgToPng };

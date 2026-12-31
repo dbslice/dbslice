@@ -62,7 +62,7 @@ function mountProfiles() {
 }
 
 function profilesVisible({ svg, gl }) {
-  return !svg.plotAreaSel.select("path.line").empty() && gl.lineUuids.length === 1;
+  return !svg.plotAreaSel.select("path.line").empty() && gl.lineRenderer?.lines.length === 1;
 }
 
 function readCentrePixel({ group }) {
@@ -99,8 +99,8 @@ test("a mesh cut publishes one profile per item on mount and release", async (t)
   const initial = await fixture.evaluate((state) => {
     const { group, svg, gl } = state;
     const mesh = group.boxes[0].component;
-    const line = mesh.cutLineMeshes.get("meshX");
-    const joinedLine = gl.scene.getObjectByProperty("uuid", gl.lineUuids[0]);
+    const line = mesh.meshRenderer.cutLineMeshes.get("meshX");
+    const joinedLine = gl.lineRenderer.lines[0];
     const row = svg.derivedDataStore.data[0];
     const getCutLine = mesh.getCutLine.bind(mesh);
     state.calls = 0;
@@ -116,7 +116,7 @@ test("a mesh cut publishes one profile per item on mount and release", async (t)
       itemIds: [row.itemId, svg.data.series[0].itemId, gl.data.series[0].itemId],
       segments: row.data,
       path: svg.plotAreaSel.select("path.line").attr("d"),
-      extent: svg.xDataRange,
+      extent: svg.lineRenderer.xDataRange,
       joined: gl.data.series[0].data,
       joinedIntervals: joinedLine.geometry.instanceCount,
     };
@@ -168,7 +168,7 @@ test("a mesh cut publishes one profile per item on mount and release", async (t)
   }, fixture);
   const released = await fixture.evaluate(({ calls, row, svg, gl, mesh }) => {
     const rows = svg.derivedDataStore.data;
-    const line = mesh.cutLineMeshes.get("meshX");
+    const line = mesh.meshRenderer.cutLineMeshes.get("meshX");
     return {
       calls, sameRow: rows.length === 1 && rows[0] === row,
       segments: line.geometry.instanceCount,
@@ -192,10 +192,10 @@ test("a mesh cut publishes one profile per item on mount and release", async (t)
 
   await fixture.evaluate(({ setCut }) => setCut(2, false));
   await page.waitForFunction(({ svg, gl }) => {
-    return svg.plotAreaSel.select("path.line").empty() && !gl.lineUuids.length;
+    return svg.plotAreaSel.select("path.line").empty() && !gl.lineRenderer.lines.length;
   }, fixture);
   const empty = await fixture.evaluate(({ mesh, row }) => ({
-    line: mesh.cutLineMeshes.has("meshX"), profile: row.data,
+    line: mesh.meshRenderer.cutLineMeshes.has("meshX"), profile: row.data,
   }));
   assert.deepEqual(empty, { line: false, profile: [] });
 
@@ -258,14 +258,14 @@ test("dragging a zoomed mesh previews the cut and evaluates it once on release",
   await page.waitForFunction(({ mesh, calls }) => !mesh.cuts[0].guide && calls === 1, fixture);
 
   const result = await fixture.evaluate(async ({ mesh, group, svg, before }) => {
-    const line = mesh.cutLineMeshes.get("meshX");
+    const line = mesh.meshRenderer.cutLineMeshes.get("meshX");
     const box = group.boxes[0];
     box.width += 20;
     box.update();
     await mesh.update();
     await new Promise(requestAnimationFrame);
     return {
-      sameLine: mesh.cutLineMeshes.get("meshX") === line,
+      sameLine: mesh.meshRenderer.cutLineMeshes.get("meshX") === line,
       changed: svg.derivedDataStore.data[0].data !== before,
       value: line.geometry.attributes.instanceStart.getY(0),
       zoom: mesh.camera.zoom,
@@ -306,7 +306,10 @@ test("a cut at zero follows a static item across single and multiple surfaces", 
           type: "TriMesh3D",
           itemId: 0,
           data: plane,
-          layout: { cuts: [cut], vScale: [0, 1] },
+          layout: {
+            cuts: [cut], vScale: [0, 1], showColorBar: true,
+            showXAxis: true, showYAxis: true, xLabel: "Y", yLabel: "Z",
+          },
         },
         boxes: [],
       }],
@@ -316,25 +319,32 @@ test("a cut at zero follows a static item across single and multiple surfaces", 
     const stores = context.sharedState.state.derivedData;
     return { mesh, stores, plane, stack };
   });
-  const ready = ({ mesh }) => mesh.cutLineMeshes.has("meshY");
+  const ready = ({ mesh }) => mesh.meshRenderer.cutLineMeshes.has("meshY");
   await page.waitForFunction(ready, fixture);
   const initial = await fixture.evaluate(async ({ mesh, stores }) => {
     const row = stores.find((store) => store.name === "profile").data[0];
-    const before = mesh.cutLineMeshes.get("meshY");
-    const texture = mesh.textureLUT;
+    const before = mesh.meshRenderer.cutLineMeshes.get("meshY");
+    const texture = mesh.meshRenderer.textureLUT;
     mesh.layout.vScale[1] = 2;
     await mesh.update();
     await new Promise(requestAnimationFrame);
+    const overlay = mesh.overlay.node();
+    const gradient = overlay.querySelector(".color-bar linearGradient");
     return {
       id: row.itemId,
       segments: row.data.length,
       orthographic: mesh.camera.isOrthographicCamera,
-      recoloured: mesh.textureLUT !== texture && mesh.vScale[1] === 2,
-      reused: mesh.cutLineMeshes.get("meshY") === before,
+      recoloured: mesh.meshRenderer.textureLUT !== texture && mesh.meshRenderer.vScale[1] === 2,
+      reused: mesh.meshRenderer.cutLineMeshes.get("meshY") === before,
+      xTitle: overlay.querySelector(".x-axis-label").textContent,
+      yTitle: overlay.querySelector(".y-axis-label").textContent,
+      legend: overlay.querySelector(".color-bar-rect").getAttribute("fill") === `url(#${gradient.id})`,
+      ticks: mesh.overlay.selectAll(".color-bar-axis .tick").data(),
     };
   });
   assert.deepEqual(initial, {
     id: 0, segments: 20, orthographic: true, recoloured: true, reused: true,
+    xTitle: "Y →", yTitle: "↑ Z", legend: true, ticks: [0, 0.5, 1, 1.5, 2],
   });
 
   await fixture.evaluate(async ({ mesh, stack }) => {
@@ -344,7 +354,7 @@ test("a cut at zero follows a static item across single and multiple surfaces", 
   });
   await page.waitForFunction(ready, fixture);
   const stacked = await fixture.evaluate(async ({ mesh, stack, stores }) => {
-    const geometry = mesh.cutLineMeshes.get("meshY").geometry;
+    const geometry = mesh.meshRenderer.cutLineMeshes.get("meshY").geometry;
     const { instanceStart, instanceEnd } = geometry.attributes;
     const layers = new Set();
     for (let i = 0; i < geometry.instanceCount; i++) {
@@ -361,6 +371,7 @@ test("a cut at zero follows a static item across single and multiple surfaces", 
     const rows = stores.find((store) => store.name === "profile").data;
     return {
       perspective: mesh.camera.isPerspectiveCamera,
+      axes: mesh.overlay.selectAll(".axis-x, .axis-y").size(),
       sameControls: mesh.controls === controls,
       layers: [...layers].sort(),
       segments: geometry.instanceCount,
@@ -369,6 +380,7 @@ test("a cut at zero follows a static item across single and multiple surfaces", 
   });
   assert.deepEqual(stacked, {
     perspective: true,
+    axes: 0,
     sameControls: true,
     layers: [0, 0.5, 1],
     segments: 60,
@@ -383,7 +395,7 @@ test("a cut at zero follows a static item across single and multiple surfaces", 
   const restored = await fixture.evaluate(({ mesh }) => ({
     orthographic: mesh.camera.isOrthographicCamera,
     value: mesh.cuts[0].value,
-    segments: mesh.cutLineMeshes.get("meshY").geometry.instanceCount,
+    segments: mesh.meshRenderer.cutLineMeshes.get("meshY").geometry.instanceCount,
   }));
   assert.deepEqual(restored, { orthographic: true, value: 0, segments: 20 });
 });

@@ -57,8 +57,9 @@ const source = Object.freeze({
   })
 });
 
-for (const PlotClass of [Plot, LineSeriesGL]) {
-  test(PlotClass.name + " waits for a usable first result across resizes", async (t) => {
+for (const PlotClass of [Plot, LineSeriesGL.Component]) {
+  const name = PlotClass.componentType ?? PlotClass.name;
+  test(name + " waits for a usable first result across resizes", async (t) => {
     const { plot, time, displayed } = makePlot(PlotClass, source);
     let attempts = 0;
     t.mock.method(globalThis, "fetch", async () => {
@@ -77,7 +78,7 @@ for (const PlotClass of [Plot, LineSeriesGL]) {
     assert.deepEqual(displayed, [{ value: 1 }]);
   });
 
-  test(PlotClass.name + " accepts only the latest result, including after removal", async (t) => {
+  test(name + " accepts only the latest result, including after removal", async (t) => {
     const pending = [];
     t.mock.method(globalThis, "fetch", (url, { signal }) => {
       // Simulate an operation that cannot be cancelled once it has started.
@@ -114,7 +115,7 @@ for (const PlotClass of [Plot, LineSeriesGL]) {
     assert.deepEqual(traffic, ["fetching", "fetching", "fetched", "fetched", "fetching", "fetched"]);
   });
 
-  test(PlotClass.name + " retains valid data on URL reuse and retries a 404", async (t) => {
+  test(name + " retains valid data on URL reuse and retries a 404", async (t) => {
     const calls = [];
     t.mock.method(globalThis, "fetch", async (url) => {
       calls.push(url);
@@ -153,7 +154,7 @@ for (const PlotClass of [Plot, LineSeriesGL]) {
 }
 
 test("a failed scene can read the same dimension URL again", async (t) => {
-  const { plot } = makePlot(LineSeriesGL, source);
+  const { plot } = makePlot(LineSeriesGL.Component, source);
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({}));
   plot.updateContent = () => {
     throw new Error("invalid manifest");
@@ -168,7 +169,7 @@ test("a failed scene can read the same dimension URL again", async (t) => {
 });
 
 test("only the latest completed content update records geometry and requests a draw", async () => {
-  const { plot } = makePlot(LineSeriesGL, null);
+  const { plot } = makePlot(LineSeriesGL.Component, null);
   const stages = [];
   plot.updateHeader = () => stages.push("header");
   plot.updatePlotAreaSize = () => stages.push("size");

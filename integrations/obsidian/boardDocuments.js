@@ -44,20 +44,11 @@ class BoardDocument {
     this.context.addDataset(dataset, "cases");
   }
 
-  filterFor({ id, data, plots }) {
+  filterFor({ id, data }) {
     // An unnamed filter belongs only to its own board, even if another
     // board's explicit filterId happens to match this board's id.
     const key = data.filterId === undefined ? "board:" + id : "filter:" + data.filterId;
-    const filter = this.context.getOrCreateFilter(key, "cases");
-    for (const plot of plots) {
-      const colour = plot.data.cProperty;
-      if (colour && !Object.hasOwn(filter.categoricalUniqueValues, colour)) {
-        // Numeric lean is both a scatter coordinate and a colour key.
-        const { data: rows } = this.context.getDataset("cases");
-        filter.categoricalUniqueValues[colour] = [...new Set(rows.map(row => row[colour]))];
-      }
-    }
-    return filter;
+    return this.context.getOrCreateFilter(key, "cases");
   }
 
   destroy() {

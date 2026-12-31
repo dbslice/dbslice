@@ -1,21 +1,497 @@
-// Display the first timestep of a TM3 mesh on the shared WebGL canvas.
+// Display the first timestep of a TM3 mesh in a supplied WebGL scene.
 //
-// TriMesh3D reads the surface geometry and first field, colours the triangles
-// and publishes the profiles corresponding to the cut lines in the scene.
+// Renderer colours the first field and draws the cut segments. Component
+// manages the view, shared dimensions and the profiles published to the board.
 
 import * as THREE from "three";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 import { interpolateSpectral } from "d3-scale-chromatic";
 import * as d3 from "d3v7";
 import { getLine, indexCutSurface } from "./cutQuadTrees.js";
+import { drawAxes, svgMargin } from "../renderers/svgAxes.js";
 import { disposeMesh } from "./disposeMesh.js";
 import { bindMeshCutDrag, clearMeshCutGuide, previewMeshCut } from "./meshCutGuide.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
 
-class TriMesh3D extends WebGLPlotBase {
-  static componentType = "TriMesh3D";
+export const type = "TriMesh3D";
+export const surface = "webgl";
+
+const flag = { type: "boolean" };
+const ticks = { type: "integer", minimum: 1, maximum: 50 };
+export const schema = {
+  data: {
+    type: "object",
+    additionalProperties: false,
+    required: ["url"],
+    properties: { url: nonblank, itemId },
+  },
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...commonLayout,
+      margin: { ...margin, required: ["top", "right", "bottom", "left"] },
+      filterId: nonblank,
+      cameraSync: flag,
+      twoDSameScale: flag,
+      showXAxis: flag,
+      showYAxis: flag,
+      showColorBar: flag,
+      xLabel: { type: "string" },
+      yLabel: { type: "string" },
+      xAxisLabel: { type: "string" },
+      yAxisLabel: { type: "string" },
+      xTickNumber: ticks,
+      yTickNumber: ticks,
+      vScale: { type: "array", minItems: 2, maxItems: 2, items: { type: "number" } },
+      cutWhileBrushing: flag,
+      cuts: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            type: { enum: ["x", "y", "r", "theta"] },
+            dimensionName: nonblank,
+            dataStoreName: nonblank,
+            value: { type: "number" },
+            cutWhileBrushing: flag,
+          },
+        },
+      },
+    },
+  },
+  state: emptyState,
+};
+
+export function validate({ layout }) {
+  const cuts = layout.cuts ?? [];
+  const names = new Set(cuts.map(cut => cut.dimensionName ?? "dim1"));
+  if (names.size !== cuts.length) {
+    throw new TypeError("Expected distinct dimension names in layout.cuts.");
+  }
+}
+
+/**
+ * Check all TM3 steps before replacing a mesh. Byte offsets and typed views
+ * keep the samples in the original buffer, including reused geometry.
+ */
+export function readTM3(buffer) {
+  if (Object.prototype.toString.call(buffer) !== "[object ArrayBuffer]") {
+    throw new TypeError("Expected an ArrayBuffer of TM3 data.");
+  }
+
+  const nameBytes = 96;
+  const countBytes = Int32Array.BYTES_PER_ELEMENT;
+  const floatBytes = Float32Array.BYTES_PER_ELEMENT;
+  const indexBytes = Uint32Array.BYTES_PER_ELEMENT;
+  let nextByte = 0;
+
+  function takeBytes(byteCount, block) {
+    const start = nextByte;
+    nextByte += byteCount;
+    if (nextByte > buffer.byteLength) {
+      throw new RangeError(`TM3 has incomplete ${block} at byte ${start}`);
+    }
+    return start;
+  }
+
+  function readName() {
+    const start = takeBytes(nameBytes, "name");
+    const bytes = new Uint8Array(buffer, start, nameBytes);
+    const paddedName = String.fromCharCode(...bytes);
+    return paddedName.split("\u0000")[0].trim();
+  }
+
+  function readFloats(count, block) {
+    const start = takeBytes(count * floatBytes, block);
+    const values = new Float32Array(buffer, start, count);
+    for (let i = 0; i < count; i++) {
+      if (!Number.isFinite(values[i])) {
+        throw new RangeError(`TM3 has non-finite ${block} at byte ${start + i * floatBytes}`);
+      }
+    }
+    return values;
+  }
+
+  const headerOffset = takeBytes(2 * countBytes, "file header");
+  const [nSteps, nSurfs] = new Int32Array(buffer, headerOffset, 2);
+  if (nSteps < 0 || nSurfs < 0) {
+    throw new RangeError("TM3 has a negative step or surface count");
+  }
+
+  const offsets = [];
+  for (let iStep = 0; iStep < nSteps && nSurfs > 0; iStep++) {
+    const surfaces = [];
+    for (let iSurf = 0; iSurf < nSurfs; iSurf++) {
+      const name = readName();
+      const countsOffset = takeBytes(3 * countBytes, "surface counts");
+      const [nVerts, storedTriangles, nValues] = new Int32Array(buffer, countsOffset, 3);
+      if (nVerts < 0 || storedTriangles < 0 || nValues < 0) {
+        throw new RangeError(`TM3 has a negative count on surface ${name} at step ${iStep}`);
+      }
+      if (nVerts > 0 && !nValues) {
+        throw new RangeError(`TM3 has no field on surface ${name} at step ${iStep}`);
+      }
+
+      // Maximum radius followed by the lower and upper bounds on each world axis.
+      const bounds = readFloats(7, "surface bounds");
+
+      // A zero triangle count on a later step reuses this surface's step-zero
+      // geometry. Its field headers and samples still belong to the current step.
+      let verticesOffset;
+      let indicesOffset;
+      let nTris = storedTriangles;
+      if (nVerts > 0 && storedTriangles === 0) {
+        const initialSurface = offsets[0]?.[iSurf];
+        if (!initialSurface?.nTris) {
+          throw new RangeError(`TM3 is missing geometry for surface ${name} at step 0`);
+        }
+        if (nVerts !== initialSurface.nVerts) {
+          throw new RangeError(
+            `TM3 vertex count changed for fixed surface ${name} at step ${iStep}`
+          );
+        }
+
+        verticesOffset = initialSurface.verticesOffset;
+        indicesOffset = initialSurface.indicesOffset;
+        nTris = initialSurface.nTris;
+      } else {
+        verticesOffset = readFloats(3 * nVerts, "vertices").byteOffset;
+        indicesOffset = takeBytes(nTris * 3 * indexBytes, "triangle indices");
+        const indices = new Uint32Array(buffer, indicesOffset, 3 * nTris);
+        for (let i = 0; i < indices.length; i++) {
+          if (indices[i] >= nVerts) {
+            throw new RangeError(`TM3 triangle index out of range on ${name} at step ${iStep}`);
+          }
+        }
+      }
+
+      const values = [];
+      for (let iValue = 0; iValue < nValues; iValue++) {
+        const fieldName = readName();
+        const range = readFloats(2, "field range");
+        const samples = readFloats(nVerts, `values for ${fieldName} at step ${iStep}`);
+        values.push({ name: fieldName, range, offset: samples.byteOffset });
+      }
+
+      surfaces.push({
+        name,
+        nVerts,
+        nTris,
+        nValues,
+        rMax: bounds[0],
+        xRange: bounds.slice(1, 3),
+        yRange: bounds.slice(3, 5),
+        zRange: bounds.slice(5, 7),
+        verticesOffset,
+        indicesOffset,
+        values,
+      });
+    }
+    offsets.push(surfaces);
+  }
+  if (nextByte !== buffer.byteLength) {
+    throw new RangeError(`TM3 has unexpected trailing bytes at byte ${nextByte}`);
+  }
+
+  function getSurface(iStep, iSurf, vScale = [0, 1]) {
+    const surface = offsets[iStep]?.[iSurf];
+    if (!surface?.nVerts) {
+      return null;
+    }
+
+    const { nVerts, nTris, verticesOffset, indicesOffset } = surface;
+    const vertices = new Float32Array(buffer, verticesOffset, nVerts * 3);
+    const indices = new Uint32Array(buffer, indicesOffset, nTris * 3);
+
+    // TM3 has no encoding flag. Cuts use the first field exactly as stored.
+    const field = surface.values[0];
+    const values = new Float32Array(buffer, field.offset, nVerts);
+
+    // Map the colour limits to U, using a unit span for coincident limits.
+    // V stays at the centre of the texture's single row.
+    const [min, max] = vScale;
+    const span = max - min || 1;
+    const uvs = new Float32Array(nVerts * 2);
+    for (let i = 0; i < nVerts; i++) {
+      uvs[2 * i] = (values[i] - min) / span;
+      uvs[2 * i + 1] = 0.5;
+    }
+    return { vertices, indices, values, uvs, nVerts, nTris };
+  }
+
+  return { data: buffer, nSteps, nSurfs, offsets, getSurface };
+}
+
+export class Renderer {
+  constructor({ scene, element }) {
+    this.scene = scene;
+    this.overlay = element ? d3.select(element).append("g").attr("class", "tri-mesh") : null;
+    this.tm3 = null;
+    this.bounds = null;
+    this.meshes = [];
+    this.surfaces = [];
+    this.textureLUT = null;
+    this.cutLineMeshes = new Map();
+  }
+
+  /** Supply resolved TM3 bytes. Set newData when replacing samples in place. */
+  update({ data, layout = {}, newData = false }) {
+    if (!this.scene) {
+      return;
+    }
+    if (data == null || data.byteLength === 0) {
+      this.clear();
+      return;
+    }
+
+    const dataChanged = newData || data !== this.tm3?.data;
+    const [min, max] = layout.vScale ?? [0, 1];
+    // Validate before replacing a drawing. Recolouring retains its cut lines.
+    const tm3 = dataChanged ? readTM3(data) : this.tm3;
+    this.layout = layout;
+    const sameScale = min === this.vScale?.[0] && max === this.vScale?.[1];
+    if (!dataChanged && sameScale && this.colourMap === layout.colourMap) {
+      return;
+    }
+    this.clear({ keepCuts: !dataChanged });
+    if (!tm3.nSteps || !tm3.nSurfs) {
+      return;
+    }
+    this.tm3 = tm3;
+    this.prepareColorScale(layout);
+    this.buildMeshesForStep(0);
+  }
+
+  prepareColorScale(layout) {
+    const vScale = layout.vScale ?? [0, 1];
+    this.vScale = [...vScale];
+    this.colourMap = layout.colourMap;
+    const color = layout.colourMap
+      ? d3.scaleSequential(layout.colourMap)
+      : d3.scaleSequential((t) => interpolateSpectral(1 - t));
+    color.domain([0, 1]);
+    this.colorScale = color;
+
+    // The texture is one row of RGBA samples spanning both ends of the colour map.
+    const textureWidth = 512;
+    const textureHeight = 1;
+    const rgba = new Uint8Array(4 * textureWidth * textureHeight);
+    let offset = 0;
+    for (let i = 0; i < textureWidth; i++) {
+      const t = i / (textureWidth - 1);
+      const rgb = d3.rgb(color(t));
+      rgba[offset++] = rgb.r;
+      rgba[offset++] = rgb.g;
+      rgba[offset++] = rgb.b;
+      rgba[offset++] = 255;
+    }
+
+    this.textureLUT = new THREE.DataTexture(
+      rgba,
+      textureWidth,
+      textureHeight,
+      THREE.RGBAFormat,
+      THREE.UnsignedByteType
+    );
+    this.textureLUT.colorSpace = THREE.SRGBColorSpace;
+    this.textureLUT.generateMipmaps = false;
+    this.textureLUT.minFilter = THREE.NearestFilter;
+    this.textureLUT.magFilter = THREE.NearestFilter;
+    this.textureLUT.wrapS = THREE.ClampToEdgeWrapping;
+    this.textureLUT.wrapT = THREE.ClampToEdgeWrapping;
+    this.textureLUT.anisotropy = 1;
+    this.textureLUT.needsUpdate = true;
+  }
+
+  buildMeshesForStep(iStep) {
+    // Use the combined bounds. Several flat sections can form a 3D stack.
+    const extent = new THREE.Box3();
+    for (let iSurf = 0; iSurf < this.tm3.nSurfs; iSurf++) {
+      const surface = this.tm3.getSurface(iStep, iSurf, this.vScale);
+      if (!surface) {
+        continue;
+      }
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(surface.vertices, 3));
+      geometry.setAttribute("uv", new THREE.BufferAttribute(surface.uvs, 2));
+      geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
+      geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox;
+      extent.union(bounds);
+      this.surfaces.push(surface);
+
+      const materialOptions = {
+        side: THREE.DoubleSide,
+        map: this.textureLUT,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: THREE.NotEqualStencilFunc,
+      };
+      let material;
+      if (bounds.min.x === bounds.max.x) {
+        // A head-on specular highlight can hide the entire field on a flat section.
+        material = new THREE.MeshBasicMaterial({ ...materialOptions, toneMapped: false });
+      } else {
+        geometry.computeVertexNormals();
+        material = new THREE.MeshPhongMaterial({
+          ...materialOptions,
+          shininess: 60,
+          specular: new THREE.Color(0xffffff),
+        });
+      }
+
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.renderOrder = 1;
+      this.meshes.push(mesh);
+      this.scene.add(mesh);
+    }
+    this.bounds = extent.isEmpty() ? null : extent;
+  }
+
+  /** Project the optional SVG overlay after the host frames or moves its camera. */
+  updateView({ camera, width, height, margin = this.layout?.margin ?? svgMargin }) {
+    if (!this.overlay || !this.bounds) {
+      return;
+    }
+
+    const { layout, overlay } = this;
+    overlay.attr("transform", `translate(${margin.left},0)`);
+    const planar = this.bounds.min.x === this.bounds.max.x;
+    if (planar && camera?.isOrthographicCamera && (layout.showXAxis || layout.showYAxis)) {
+      // Looking along negative X puts Y across the screen and Z upwards.
+      const { position, right, top, zoom } = camera;
+      const visibleY = [position.y - right / zoom, position.y + right / zoom];
+      const visibleZ = [position.z - top / zoom, position.z + top / zoom];
+      const { xAxis, yAxis } = drawAxes(overlay, {
+        x: d3.scaleLinear().domain(visibleY).range([0, width]),
+        y: d3.scaleLinear().domain(visibleZ).range([height, 0]),
+        xLabel: layout.xAxisLabel,
+        yLabel: layout.yAxisLabel,
+        layout: { ...layout, margin, grid: false },
+      });
+      if (!layout.showXAxis) {
+        xAxis.remove();
+      }
+      if (!layout.showYAxis) {
+        yAxis.remove();
+      }
+    } else {
+      overlay.selectAll(".axis-x, .axis-y").remove();
+    }
+
+    if (layout.showColorBar) {
+      this.drawColorBar(width, height);
+    } else {
+      overlay.select(".color-bar").remove();
+    }
+  }
+
+  drawColorBar(width, height) {
+    const barWidth = 20;
+    const barHeight = height / 2;
+    const bar = this.overlay.selectAll(".color-bar").data([null]).join("g")
+      .attr("class", "color-bar")
+      .attr("transform", `translate(${width + 10},${height / 4})`);
+
+    // Sample the mesh palette and label it in the original field units.
+    const gradientId = `tm3-${this.textureLUT.uuid}`;
+    const gradient = bar.selectAll("defs").data([null]).join("defs")
+      .selectAll("linearGradient").data([null]).join("linearGradient")
+      .attr("id", gradientId)
+      .attr("x1", "0%")
+      .attr("y1", "100%")
+      .attr("x2", "0%")
+      .attr("y2", "0%");
+    gradient.selectAll("stop").data(d3.ticks(0, 1, 10)).join("stop")
+      .attr("offset", t => t)
+      .attr("stop-color", t => this.colorScale(t));
+
+    bar.selectAll("rect").data([null]).join("rect")
+      .attr("class", "color-bar-rect")
+      .attr("width", barWidth)
+      .attr("height", barHeight)
+      .attr("fill", `url(#${gradientId})`)
+      .attr("stroke", "currentColor");
+
+    const fieldScale = d3.scaleLinear().domain(this.vScale).range([barHeight, 0]);
+    bar.selectAll(".color-bar-axis").data([null]).join("g")
+      .attr("class", "color-bar-axis")
+      .attr("transform", `translate(${barWidth},0)`)
+      .call(d3.axisRight(fieldScale).ticks(5));
+  }
+
+  updateCutLines(cut, positions, width, height) {
+    this.removeCutLineMesh(cut.dimensionName);
+    if (!this.scene || !positions.length) {
+      return;
+    }
+
+    // The spatial index visits triangles in arbitrary order. Connecting consecutive
+    // hits would draw spurious lines across holes and between separate surfaces.
+    const geometry = new LineSegmentsGeometry();
+    geometry.setPositions(positions);
+    const material = new LineMaterial({
+      color: cut.brushing ? 0x42d4f5 : 0xd0d5db,
+      linewidth: 3,
+      depthTest: false,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.NotEqualStencilFunc,
+    });
+    material.resolution.set(width, height);
+
+    const line = new LineSegments2(geometry, material);
+    line.renderOrder = 2;
+    this.cutLineMeshes.set(cut.dimensionName, line);
+    this.scene.add(line);
+  }
+
+  removeCutLineMesh(name) {
+    const line = this.cutLineMeshes.get(name);
+    if (!line) {
+      return;
+    }
+    disposeMesh(this.scene, line);
+    this.cutLineMeshes.delete(name);
+  }
+
+  clear({ keepCuts = false } = {}) {
+    for (const mesh of this.meshes) {
+      disposeMesh(this.scene, mesh);
+    }
+    if (!keepCuts) {
+      for (const name of this.cutLineMeshes.keys()) {
+        this.removeCutLineMesh(name);
+      }
+    }
+    this.overlay?.selectAll("*").remove();
+    this.textureLUT?.dispose();
+    this.textureLUT = null;
+    this.colorScale = null;
+    this.colourMap = null;
+    this.tm3 = null;
+    this.bounds = null;
+    this.meshes = [];
+    this.surfaces = [];
+  }
+
+  destroy() {
+    this.clear();
+    this.overlay?.remove();
+    this.overlay = null;
+    this.layout = null;
+    this.scene = null;
+  }
+}
+
+export class Component extends WebGLPlotBase {
+  static componentType = type;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -33,29 +509,27 @@ class TriMesh3D extends WebGLPlotBase {
     }
     if (this.layout.showYAxis) {
       this.marginAdd.left += 35;
-      this.marginAdd.top += 5;
+      this.marginAdd.top += this.layout.yLabel || this.layout.yAxisLabel ? 24 : 5;
     }
     if (this.layout.showColorBar) {
       this.marginAdd.right += 50;
     }
 
-    this.meshUuids = [];
-    this.surfaceData = null;
-    this.bounds = null;
-    this.twoD = false;
-    this.offsets = [];
-    this.nSteps = 0;
-    this.nSurfs = 0;
-
-    this.vScale = [0, 1];
-    this.colorScale = null;
-
+    this.meshRenderer = null;
     this.cuts = [];
-    this.cutLineMeshes = new Map();
+  }
+
+  get bounds() {
+    return this.meshRenderer?.bounds ?? null;
+  }
+
+  get twoD() {
+    return Boolean(this.bounds && this.bounds.min.x === this.bounds.max.x);
   }
 
   initBindings() {
     super.initBindings();
+    this.meshRenderer = new Renderer({ scene: this.scene, element: this.overlay?.node() });
 
     // The first and last axis labels can extend beyond the overlay by half a tick label.
     this.overlay?.style("overflow", "visible");
@@ -105,10 +579,18 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   configureControls(controls) {
+    // The initial target for a section is its centre, which may be off the origin.
+    controls.saveState();
     if (this.twoD) {
       controls.enableRotate = false;
+    }
+    if (this.twoD || this.boardState?.embedded) {
       controls.enableDamping = false;
     }
+  }
+
+  resetView() {
+    this.controls?.reset();
   }
 
   resizeCamera() {
@@ -140,7 +622,12 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   onControlsChange() {
-    this.addAxes();
+    this.meshRenderer?.updateView({
+      camera: this.camera,
+      width: this.plotAreaWidth,
+      height: this.plotAreaHeight,
+      margin: this.marginTotal,
+    });
     for (const cut of this.cuts) {
       if (cut.guide) {
         previewMeshCut(this, cut);
@@ -149,484 +636,57 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   updateContent() {
-    if (!this.data?.byteLength) {
-      this.clearSurface();
+    const { data, layout, newData, meshRenderer } = this;
+    if (!data?.byteLength) {
+      meshRenderer.update({ data: null });
+      this.clearCuts();
       return;
     }
     if (this.plotAreaWidth <= 0 || this.plotAreaHeight <= 0) {
       return;
     }
 
-    const dataChanged = this.data !== this.surfaceData || this.newData;
-    const [min, max] = this.layout.vScale ?? [0, 1];
-    const scaleChanged = min !== this.vScale[0] || max !== this.vScale[1];
-    if (!dataChanged && !scaleChanged && this.colourMap === this.layout.colourMap) {
-      this.onControlsChange();
-      this.addColorBar();
+    const previous = meshRenderer.tm3;
+    const previousBounds = this.bounds;
+    meshRenderer.update({ data, layout, newData });
+    this.newData = false;
+    if (!this.bounds) {
+      this.clearCuts();
       return;
     }
 
-    this.getOffsets();
-    if (!this.nSteps || !this.nSurfs) {
-      this.clearSurface();
-      return;
-    }
-
-    this.prepareColorScale();
-    this.clearMeshes();
-
-    // Use the combined bounds. Several flat sections can form a 3D stack.
-    const surfaces = this.buildMeshesForStep(0);
-    const bounds = new THREE.Box3();
-    for (const surface of surfaces) {
-      bounds.union(surface.bounds);
-    }
-    if (bounds.isEmpty()) {
-      this.clearSurface();
-      return;
-    }
-
-    const constantX = bounds.min.x === bounds.max.x;
-    const projectionChanged = this.camera && Boolean(this.camera.isOrthographicCamera) !== constantX;
-    if (projectionChanged || (constantX && !this.bounds?.equals(bounds))) {
+    const wasPlanar = Boolean(this.camera?.isOrthographicCamera);
+    const projectionChanged = this.camera && wasPlanar !== this.twoD;
+    if (projectionChanged || (this.twoD && !previousBounds?.equals(this.bounds))) {
       this.releaseCamera();
     }
-    this.bounds = bounds;
-    this.twoD = constantX;
     this.ensureCamera();
     this.ensureControls();
 
-    this.surfaceData = this.data;
-    this.newData = false;
-
     // Recolouring a surface leaves the cut coordinates and field samples unchanged.
-    if (dataChanged) {
+    if (previous !== meshRenderer.tm3) {
       for (const cut of this.cuts) {
-        this.prepareCut(cut, surfaces);
+        this.prepareCut(cut, meshRenderer.surfaces);
       }
     }
     this.onControlsChange();
-    this.addColorBar();
   }
 
-  prepareColorScale() {
-    if (this.textureLUT) {
-      this.textureLUT.dispose();
-      this.textureLUT = null;
-    }
-
-    const layout = this.layout;
-    const vScale = layout.vScale ?? [0, 1];
-    this.vScale = [...vScale];
-    this.colourMap = layout.colourMap;
-    const color = layout.colourMap
-      ? d3.scaleSequential(layout.colourMap)
-      : d3.scaleSequential((t) => interpolateSpectral(1 - t));
-    color.domain([0, 1]);
-    this.colorScale = color;
-
-    // The texture is one row of RGBA samples spanning both ends of the colour map.
-    const textureWidth = 512;
-    const textureHeight = 1;
-    const rgba = new Uint8Array(4 * textureWidth * textureHeight);
-    let offset = 0;
-    for (let i = 0; i < textureWidth; i++) {
-      const t = i / (textureWidth - 1);
-      const rgb = d3.rgb(color(t));
-      rgba[offset++] = rgb.r;
-      rgba[offset++] = rgb.g;
-      rgba[offset++] = rgb.b;
-      rgba[offset++] = 255;
-    }
-
-    this.textureLUT = new THREE.DataTexture(
-      rgba,
-      textureWidth,
-      textureHeight,
-      THREE.RGBAFormat,
-      THREE.UnsignedByteType
-    );
-    this.textureLUT.colorSpace = THREE.SRGBColorSpace;
-    this.textureLUT.generateMipmaps = false;
-    this.textureLUT.minFilter = THREE.NearestFilter;
-    this.textureLUT.magFilter = THREE.NearestFilter;
-    this.textureLUT.wrapS = THREE.ClampToEdgeWrapping;
-    this.textureLUT.wrapT = THREE.ClampToEdgeWrapping;
-    this.textureLUT.anisotropy = 1;
-    this.textureLUT.needsUpdate = true;
-  }
-
-  buildMeshesForStep(iStep) {
-    const surfaces = [];
-    for (let iSurf = 0; iSurf < (this.nSurfs || 0); iSurf++) {
-      const surface = this.getSurface(iStep, iSurf);
-      if (!surface) {
-        continue;
-      }
-
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.BufferAttribute(surface.vertices, 3));
-      geometry.setAttribute("uv", new THREE.BufferAttribute(surface.uvs, 2));
-      geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
-      geometry.computeBoundingBox();
-      const bounds = geometry.boundingBox;
-      surfaces.push({ ...surface, bounds });
-
-      const materialOptions = {
-        side: THREE.DoubleSide,
-        map: this.textureLUT,
-        stencilWrite: true,
-        stencilRef: 1,
-        stencilFunc: THREE.NotEqualStencilFunc,
-      };
-      let material;
-      if (bounds.min.x === bounds.max.x) {
-        // A head-on specular highlight can hide the entire field on a flat section.
-        material = new THREE.MeshBasicMaterial({ ...materialOptions, toneMapped: false });
-      } else {
-        geometry.computeVertexNormals();
-        material = new THREE.MeshPhongMaterial({
-          ...materialOptions,
-          shininess: 60,
-          specular: new THREE.Color(0xffffff),
-        });
-      }
-
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.renderOrder = 1;
-      this.meshUuids.push(mesh.uuid);
-      this.scene.add(mesh);
-    }
-    return surfaces;
-  }
-
-  /**
-   * Index all TM3 steps before replacing the current mesh. Offsets are in bytes
-   * from the start of the file. The samples stay in the original buffer.
-   */
-  getOffsets() {
-    const buffer = this.data;
-    if (!buffer) {
-      return;
-    }
-
-    const nameBytes = 96;
-    const countBytes = Int32Array.BYTES_PER_ELEMENT;
-    const floatBytes = Float32Array.BYTES_PER_ELEMENT;
-    const indexBytes = Uint32Array.BYTES_PER_ELEMENT;
-    let nextByte = 0;
-
-    function takeBytes(byteCount, block) {
-      const start = nextByte;
-      nextByte += byteCount;
-      if (nextByte > buffer.byteLength) {
-        throw new RangeError(`TM3 has incomplete ${block} at byte ${start}`);
-      }
-      return start;
-    }
-
-    function readName() {
-      const start = takeBytes(nameBytes, "name");
-      const bytes = new Uint8Array(buffer, start, nameBytes);
-      const paddedName = String.fromCharCode(...bytes);
-      return paddedName.split("\u0000")[0].trim();
-    }
-
-    const headerOffset = takeBytes(2 * countBytes, "file header");
-    const [nSteps, nSurfs] = new Int32Array(buffer, headerOffset, 2);
-    if (nSteps < 0 || nSurfs < 0) {
-      throw new RangeError("TM3 has a negative step or surface count");
-    }
-
-    const offsets = [];
-    for (let iStep = 0; iStep < nSteps && nSurfs > 0; iStep++) {
-      const surfaces = [];
-      for (let iSurf = 0; iSurf < nSurfs; iSurf++) {
-        const name = readName();
-        const countsOffset = takeBytes(3 * countBytes, "surface counts");
-        const [nVerts, storedTriangles, nValues] = new Int32Array(buffer, countsOffset, 3);
-        if (nVerts < 0 || storedTriangles < 0 || nValues < 0) {
-          throw new RangeError(`TM3 has a negative count on surface ${name} at step ${iStep}`);
-        }
-        if (nVerts > 0 && !nValues) {
-          throw new RangeError(`TM3 has no field on surface ${name} at step ${iStep}`);
-        }
-
-        // Maximum radius followed by the lower and upper bounds on each world axis.
-        const boundsOffset = takeBytes(7 * floatBytes, "surface bounds");
-        const bounds = new Float32Array(buffer, boundsOffset, 7);
-
-        // A zero triangle count on a later step reuses this surface's step-zero
-        // geometry. Its field headers and samples still belong to the current step.
-        let verticesOffset;
-        let indicesOffset;
-        let nTris = storedTriangles;
-        if (nVerts > 0 && storedTriangles === 0) {
-          const initialSurface = offsets[0]?.[iSurf];
-          if (!initialSurface?.nTris) {
-            throw new RangeError(`TM3 is missing geometry for surface ${name} at step 0`);
-          }
-          if (nVerts !== initialSurface.nVerts) {
-            throw new RangeError(
-              `TM3 vertex count changed for fixed surface ${name} at step ${iStep}`
-            );
-          }
-
-          verticesOffset = initialSurface.verticesOffset;
-          indicesOffset = initialSurface.indicesOffset;
-          nTris = initialSurface.nTris;
-        } else {
-          verticesOffset = takeBytes(nVerts * 3 * floatBytes, "vertices");
-          indicesOffset = takeBytes(nTris * 3 * indexBytes, "triangle indices");
-        }
-
-        const values = [];
-        for (let iValue = 0; iValue < nValues; iValue++) {
-          const fieldName = readName();
-          const rangeOffset = takeBytes(2 * floatBytes, "field range");
-          const range = new Float32Array(buffer, rangeOffset, 2);
-          const offset = takeBytes(nVerts * floatBytes, `values for ${fieldName} at step ${iStep}`);
-          values.push({ name: fieldName, range, offset });
-        }
-
-        surfaces.push({
-          name,
-          nVerts,
-          nTris,
-          nValues,
-          rMax: bounds[0],
-          xRange: bounds.slice(1, 3),
-          yRange: bounds.slice(3, 5),
-          zRange: bounds.slice(5, 7),
-          verticesOffset,
-          indicesOffset,
-          values,
-        });
-      }
-      offsets.push(surfaces);
-    }
-
-    this.nSteps = nSteps;
-    this.nSurfs = nSurfs;
-    this.offsets = offsets;
-  }
-
-  getSurface(iStep, iSurf) {
-    const surface = this.offsets?.[iStep]?.[iSurf];
-    if (!surface?.nVerts) {
-      return null;
-    }
-
-    const { nVerts, nTris, verticesOffset, indicesOffset } = surface;
-    const vertices = new Float32Array(this.data, verticesOffset, nVerts * 3);
-    const indices = new Uint32Array(this.data, indicesOffset, nTris * 3);
-
-    // TM3 has no encoding flag. Cuts use the first field exactly as stored.
-    const field = surface.values[0];
-    const values = new Float32Array(this.data, field.offset, nVerts);
-
-    // Map the colour limits to U, using a unit span for coincident limits.
-    // V stays at the centre of the texture's single row.
-    const [min, max] = this.vScale;
-    const span = max - min || 1;
-    const uvs = new Float32Array(nVerts * 2);
-    for (let i = 0; i < nVerts; i++) {
-      uvs[2 * i] = (values[i] - min) / span;
-      uvs[2 * i + 1] = 0.5;
-    }
-    return { vertices, indices, values, uvs, nVerts, nTris };
-  }
-
-  clearSurface() {
+  clearCuts() {
     for (const cut of this.cuts) {
       this.boardServices.scheduler?.cancelJob(cut.jobKey);
       clearMeshCutGuide(this, cut);
       cut.surfaces = [];
       this.publishCut(cut, []);
     }
-
-    this.surfaceData = null;
-    this.bounds = null;
-    this.twoD = false;
-    this.nSteps = 0;
-    this.nSurfs = 0;
-    this.offsets = [];
-
-    this.clearMeshes();
-    this.cutLineMeshes.forEach((_, name) => this.removeCutLineMesh(name));
-    this.textureLUT?.dispose?.();
-    this.textureLUT = null;
-    this.overlay?.selectAll("*").remove();
   }
 
   remove() {
     this.releaseCutDrag?.();
-    this.clearSurface();
+    this.clearCuts();
+    this.meshRenderer?.destroy();
+    this.meshRenderer = null;
     super.remove();
-  }
-
-  addAxes() {
-    if (!this.layout.showXAxis && !this.layout.showYAxis) {
-      return;
-    }
-    if (!this.twoD || !this.camera) {
-      this.overlay?.selectAll(".x-axis, .y-axis").remove();
-      return;
-    }
-
-    // The orthographic camera looks along negative X. Only the vertical SVG
-    // pixel range runs in the opposite direction to its world coordinate.
-    const { position, right, top, zoom } = this.camera;
-    const visibleY = [position.y - right / zoom, position.y + right / zoom];
-    const visibleZ = [position.z - top / zoom, position.z + top / zoom];
-    this.xRangeVisible = visibleY;
-    this.yRangeVisible = visibleZ;
-
-    const xScale = d3.scaleLinear().domain(visibleY).range([0, this.plotAreaWidth]);
-    const yScale = d3.scaleLinear().domain(visibleZ).range([this.plotAreaHeight, 0]);
-    const overlay = this.overlay;
-    const axisGapPx = 2;
-
-    if (this.layout.showXAxis) {
-      const xAxis = d3.axisBottom(xScale);
-      if (this.layout.xTickNumber) {
-        xAxis.ticks(this.layout.xTickNumber);
-      }
-
-      const bottomPx = this.plotAreaHeight + axisGapPx;
-      const transform = `translate(${this.marginTotal.left},${bottomPx})`;
-      let xAxisGroup = overlay.select(".x-axis");
-      if (xAxisGroup.empty()) {
-        xAxisGroup = overlay
-          .append("g")
-          .attr("class", "x-axis")
-          .attr("transform", transform)
-          .style("pointer-events", "bounding-box")
-          .call(xAxis);
-        styleAxisTicks(xAxisGroup);
-
-        xAxisGroup.append("text")
-          .attr("class", "x-axis-text")
-          .attr("fill", "#000")
-          .attr("x", this.plotAreaWidth)
-          .attr("y", this.marginTotal.bottom - 5)
-          .attr("text-anchor", "end")
-          .style("pointer-events", "none")
-          .style("user-select", "none")
-          .text(this.layout.xAxisLabel);
-      } else {
-        xAxisGroup.attr("transform", transform).call(xAxis);
-        xAxisGroup.select(".x-axis-text").attr("x", this.plotAreaWidth);
-      }
-    }
-
-    if (this.layout.showYAxis) {
-      const yAxis = d3.axisLeft(yScale);
-      if (this.layout.yTickNumber) {
-        yAxis.ticks(this.layout.yTickNumber);
-      }
-
-      const leftPx = this.marginTotal.left - axisGapPx;
-      const transform = `translate(${leftPx},0)`;
-      let yAxisGroup = overlay.select(".y-axis");
-      if (yAxisGroup.empty()) {
-        yAxisGroup = overlay
-          .append("g")
-          .attr("class", "y-axis")
-          .attr("transform", transform)
-          .style("pointer-events", "bounding-box")
-          .call(yAxis);
-        styleAxisTicks(yAxisGroup);
-
-        yAxisGroup.append("text")
-          .attr("fill", "#000")
-          .attr("transform", "rotate(-90)")
-          .attr("x", 0)
-          .attr("y", -this.marginTotal.left + 15)
-          .attr("text-anchor", "end")
-          .style("pointer-events", "none")
-          .style("user-select", "none")
-          .text(this.layout.yAxisLabel);
-      } else {
-        yAxisGroup.attr("transform", transform).call(yAxis);
-      }
-    }
-  }
-
-  addColorBar() {
-    if (!this.layout.showColorBar || !this.colorScale) {
-      return;
-    }
-
-    const overlay = this.overlay;
-    const heightPx = this.plotAreaHeight / 2;
-    const colorScale = this.colorScale;
-    const vScale = this.vScale;
-
-    let defs = overlay.select("defs");
-    if (defs.empty()) {
-      defs = overlay.append("defs");
-    }
-
-    const gradientId = `${this.id}-colorbar-gradient`;
-    let gradient = defs.select(() => this.ownerDocument.getElementById(gradientId));
-    if (gradient.empty()) {
-      gradient = defs.append("linearGradient")
-        .attr("id", gradientId)
-        .attr("x1", "0%")
-        .attr("y1", "100%")
-        .attr("x2", "0%")
-        .attr("y2", "0%");
-    }
-
-    // Sample the same palette as the mesh. The tick labels use the stored field units.
-    gradient.selectAll("stop").remove();
-    const intervals = 10;
-    for (let i = 0; i <= intervals; i++) {
-      const t = i / intervals;
-      gradient.append("stop")
-        .attr("offset", `${t * 100}%`)
-        .attr("stop-color", colorScale(t));
-    }
-
-    let colorBar = overlay.select(".color-bar");
-    if (colorBar.empty()) {
-      colorBar = overlay.append("g").attr("class", "color-bar");
-    }
-
-    const leftPx = this.plotAreaWidth + this.marginTotal.left + 10;
-    const topPx = this.plotAreaHeight / 4;
-    const widthPx = 20;
-    colorBar.selectAll("rect.color-bar-rect")
-      .data([null])
-      .join("rect")
-      .attr("class", "color-bar-rect")
-      .attr("x", leftPx)
-      .attr("y", topPx)
-      .attr("width", widthPx)
-      .attr("height", heightPx)
-      .style("fill", `url(#${gradientId})`)
-      .style("stroke", "black")
-      .style("stroke-width", 1);
-
-    const fieldScale = d3.scaleLinear().domain(vScale).range([heightPx + topPx, topPx]);
-    const fieldAxis = d3.axisRight(fieldScale).ticks(5);
-    colorBar.selectAll("g.color-bar-axis")
-      .data([null])
-      .join("g")
-      .attr("class", "color-bar-axis")
-      .attr("transform", `translate(${leftPx + widthPx},0)`)
-      .call(fieldAxis);
-  }
-
-  clearMeshes() {
-    this.meshUuids.forEach((uuid) => {
-      const mesh = this.scene.getObjectByProperty("uuid", uuid);
-      if (mesh) {
-        disposeMesh(this.scene, mesh);
-      }
-    });
-    this.meshUuids = [];
   }
 
   initCuts() {
@@ -652,7 +712,6 @@ class TriMesh3D extends WebGLPlotBase {
   }
 
   prepareCut(cut, surfaces) {
-    this.removeCutLineMesh(cut.dimensionName);
     cut.surfaces = surfaces.map((surface) => indexCutSurface(surface, cut.type));
 
     // Each surface contributes one mean, regardless of its vertex count.
@@ -691,7 +750,7 @@ class TriMesh3D extends WebGLPlotBase {
     if (this.previewOnly(cut)) {
       // A new drag can start while the previous release is still queued.
       this.boardServices.scheduler?.cancelJob(cut.jobKey);
-      this.removeCutLineMesh(name);
+      this.meshRenderer.removeCutLineMesh(name);
       previewMeshCut(this, cut);
       this.requestRender();
       return;
@@ -729,7 +788,8 @@ class TriMesh3D extends WebGLPlotBase {
     const scheduledSurfaces = cut.surfaces;
     scheduler.scheduleJob(cut.jobKey, () => {
       // A replacement mesh invalidates the queued intersection.
-      if (this.removed || scheduledSurfaces !== cut.surfaces || this.data !== this.surfaceData) {
+      const stale = scheduledSurfaces !== cut.surfaces || this.data !== this.meshRenderer?.tm3?.data;
+      if (this.removed || stale) {
         return;
       }
 
@@ -742,7 +802,7 @@ class TriMesh3D extends WebGLPlotBase {
       const profile = this.getCutLine(cut, positions);
 
       clearMeshCutGuide(this, cut);
-      this.updateCutLines(cut, positions);
+      this.meshRenderer.updateCutLines(cut, positions, this.plotAreaWidth, this.plotAreaHeight);
       this.publishCut(cut, profile);
       this.requestRender();
     });
@@ -762,49 +822,4 @@ class TriMesh3D extends WebGLPlotBase {
     cut.published = profile.length > 0;
     saveDerivedData.state = { name: cut.dataStoreName, itemId: this.itemId, data: profile };
   }
-
-  updateCutLines(cut, positions) {
-    this.removeCutLineMesh(cut.dimensionName);
-    if (!positions.length) {
-      return;
-    }
-
-    // The spatial index visits triangles in arbitrary order. Connecting consecutive
-    // hits would draw spurious lines across holes and between separate surfaces.
-    const geometry = new LineSegmentsGeometry();
-    geometry.setPositions(positions);
-    const material = new LineMaterial({
-      color: cut.brushing ? 0x42d4f5 : 0xd0d5db,
-      linewidth: 3,
-      depthTest: false,
-      stencilWrite: true,
-      stencilRef: 1,
-      stencilFunc: THREE.NotEqualStencilFunc,
-    });
-    material.resolution.set(this.plotAreaWidth, this.plotAreaHeight);
-
-    const line = new LineSegments2(geometry, material);
-    line.renderOrder = 2;
-    this.cutLineMeshes.set(cut.dimensionName, line);
-    this.scene.add(line);
-  }
-
-  removeCutLineMesh(name) {
-    const line = this.cutLineMeshes.get(name);
-    if (!line) {
-      return;
-    }
-    disposeMesh(this.scene, line);
-    this.cutLineMeshes.delete(name);
-  }
 }
-
-function styleAxisTicks(axisGroup) {
-  axisGroup.selectAll(".tick").style("pointer-events", "none");
-  axisGroup.selectAll(".tick text")
-    .style("cursor", "default")
-    .style("user-select", "none");
-  axisGroup.style("cursor", "grab");
-}
-
-export { TriMesh3D };

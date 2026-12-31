@@ -32,10 +32,10 @@ mountBoard("comparison", 320, [
   },
 ]);
 
-const [lines] = mountBoard("profiles", 390, [{
+mountBoard("profiles", 390, [{
   type: "LineSeries",
-  data: { series: profiles(rows) },
-  layout: { ...profileLayout, filterId, panZoom: false },
+  data: { series: profiles(rows), filterId },
+  layout: { ...profileLayout, panZoom: false },
 }]);
 
 const [model] = mountBoard("geometry", 440, [{
@@ -59,12 +59,8 @@ const count = document.querySelector("#selection");
 const empty = document.querySelector("#empty");
 count.textContent = `${rows.length} of ${rows.length} cases`;
 filter.itemIdsInFilter.subscribe(({ itemIds }) => {
-  // The 29 profiles are already in memory. Retain each case's sample coordinates.
-  const selected = new Set(itemIds);
-  lines.data = { series: profiles(rows.filter(row => selected.has(row.itemId))) };
-  lines.requestUpdate();
-  count.textContent = `${selected.size} of ${rows.length} cases`;
-  empty.hidden = selected.size > 0;
+  count.textContent = `${itemIds.length} of ${rows.length} cases`;
+  empty.hidden = itemIds.length > 0;
 
   const active = filter.continuousFilterSelectedRanges[dimId] ?? [];
   for (const button of buttons) {

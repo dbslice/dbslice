@@ -320,7 +320,8 @@ class Plot extends Component {
     const defaultId = this.declaredData?.filterId ?? null;
     const { filterId = defaultId } = this.data ?? {};
     if (filterId !== this._dataFilterId) {
-      this.bindFilter({ filterId, scheduleUpdate: false });
+      const highlightFilterId = this.layout.filterId ?? filterId;
+      this.bindFilter({ filterId, highlightFilterId, scheduleUpdate: false });
       this._dataFilterId = filterId;
     }
   }

@@ -11,17 +11,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { TriMesh3D } from "../../build/dbslice.js";
 
-function loadMesh(path, vScale = [0, 1]) {
+function loadMesh(path) {
   const data = new Uint8Array(readFileSync(path)).buffer;
-  const mesh = new TriMesh3D({ data, layout: { vScale } });
-  mesh.getOffsets();
-  mesh.prepareColorScale();
-  return mesh;
+  return TriMesh3D.readTM3(data);
 }
 
 test("raw TM3 fields keep their units even when all samples fall inside [0, 1]", () => {
-  const mesh = loadMesh("test/data/item_01/f_plane_xmid.tm3", [0.5, 1]);
-  const { values, uvs } = mesh.getSurface(0, 0);
+  const mesh = loadMesh("test/data/item_01/f_plane_xmid.tm3");
+  const { values, uvs } = mesh.getSurface(0, 0, [0.5, 1]);
   const [min, max] = mesh.offsets[0][0].values[0].range;
   assert.ok(0 < min && min < max && max < 1);
   assert.equal(Math.min(...values), min);
@@ -31,7 +28,7 @@ test("raw TM3 fields keep their units even when all samples fall inside [0, 1]",
 });
 
 test("the default mesh cut weights surfaces equally and respects an explicit zero", () => {
-  const mesh = new TriMesh3D();
+  const mesh = new TriMesh3D.Component();
   // The horizontal cut coordinate is world Y. The triangle has mean 2 and the
   // square has mean 8. Pooling their vertices would instead give 38 / 7.
   const triangle = {
@@ -54,15 +51,12 @@ test("the default mesh cut weights surfaces equally and respects an explicit zer
 });
 
 test("TM3 rejects omitted initial geometry and incomplete value blocks", () => {
-  const mesh = loadMesh("test/data/item_00/f_plane_xmid.tm3");
-  const original = mesh.data;
-  mesh.data = original.slice(0, -4);
-  assert.throws(() => mesh.getOffsets(), /TM3.*incomplete.*values/i);
+  const { data } = loadMesh("test/data/item_00/f_plane_xmid.tm3");
+  assert.throws(() => TriMesh3D.readTM3(data.slice(0, -4)), /TM3.*incomplete.*values/i);
 
   // Two file counts, a 96-byte surface name and nVerts precede nTris.
-  new DataView(original).setInt32(8 + 96 + 4, 0, true);
-  mesh.data = original;
-  assert.throws(() => mesh.getOffsets(), /TM3.*geometry.*step 0/i);
+  new DataView(data).setInt32(8 + 96 + 4, 0, true);
+  assert.throws(() => TriMesh3D.readTM3(data), /TM3.*geometry.*step 0/i);
 });
 
 test("the Python VTK converter round-trips steady and transient surfaces", (t) => {
@@ -119,10 +113,11 @@ test("the Python VTK converter round-trips steady and transient surfaces", (t) =
   assert.deepEqual([...mesh.getSurface(1, 1).values], [1, 0.25, 0]);
 
   const cut = { type: "x", value: 0 };
-  mesh.prepareCut(cut, [left]);
-  assert.deepEqual(mesh.getCutLine(cut), [[[0, 0.25], [1, 0.5]]]);
-  mesh.prepareCut(cut, [mesh.getSurface(1, 0)]);
-  assert.deepEqual(mesh.getCutLine(cut), [[[0, 0], [1, 0]]]);
+  const component = new TriMesh3D.Component();
+  component.prepareCut(cut, [left]);
+  assert.deepEqual(component.getCutLine(cut), [[[0, 0.25], [1, 0.5]]]);
+  component.prepareCut(cut, [mesh.getSurface(1, 0)]);
+  assert.deepEqual(component.getCutLine(cut), [[[0, 0], [1, 0]]]);
 
   const mixed = loadMesh(join(directory, "mixed.tm3"));
   const combined = mixed.getSurface(1, 0);
@@ -140,5 +135,5 @@ test("the Python VTK converter round-trips steady and transient surfaces", (t) =
   assert.deepEqual([...steady.getSurface(0, 0).values], [0, 0.5, 1]);
 
   view.setInt32(secondStep + 96, 4, true);
-  assert.throws(() => mesh.getOffsets(), /TM3.*vertex count/i);
+  assert.throws(() => TriMesh3D.readTM3(mesh.data), /TM3.*vertex count/i);
 });

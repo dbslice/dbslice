@@ -87,3 +87,26 @@ test("only a changed input filter replaces a manual selection during an update",
   assert.equal(redraw.mock.callCount(), 1);
   plot.remove();
 });
+
+test("inline profiles can change membership without changing their highlight source", async () => {
+  const [cases, hover] = ["cases", "hover"].map(makeFilter);
+  const plot = makePlot("LineSeries", [cases, hover], {
+    data: { series: [] }, layout: { filterId: hover.id },
+  });
+  await plot.make();
+  assert.equal(plot.filter, null);
+  assert.equal(plot.highlightFilter, hover);
+  plot.data.filterId = cases.id;
+  await plot.update();
+  assert.equal(plot.filter, cases);
+  assert.equal(plot.highlightFilter, hover);
+  assert.equal(hover.itemIdsInFilter.observers.length, 0);
+  assert.equal(cases.highlightItemIds.observers.length, 0);
+  delete plot.data.filterId;
+  await plot.update();
+  assert.equal(plot.filter, null);
+  assert.equal(plot.highlightFilter, hover);
+  assert.equal(cases.itemIdsInFilter.observers.length, 0);
+  plot.remove();
+  assert.equal(hover.highlightItemIds.observers.length, 0);
+});

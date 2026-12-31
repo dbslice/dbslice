@@ -3,9 +3,9 @@
 // filterPlotDefinitions pairs each class's saved type with the inputs and title used
 // by the menu. filterPlots retains the original list of names and required fields.
 
-import { MetaDataBarChart } from "./MetaDataBarChart.js";
-import { MetaDataRankCorrBarChart } from "./MetaDataRankCorrBarChart.js";
-import { MetaDataScatter } from "./MetaDataScatter.js";
+import * as MetaDataBarChart from "./MetaDataBarChart.js";
+import * as MetaDataRankCorrBarChart from "./MetaDataRankCorrBarChart.js";
+import * as MetaDataScatter from "./MetaDataScatter.js";
 import * as MetaDataHistogram from "./MetaDataHistogram.js";
 
 export const filterPlotDefinitions = {
@@ -15,12 +15,12 @@ export const filterPlotDefinitions = {
     getTitle: ({ property }) => property,
   },
   "Bar chart": {
-    componentType: MetaDataBarChart.componentType,
+    componentType: MetaDataBarChart.type,
     dataNeeded: [{ name: "property", type: "categorical" }],
     getTitle: ({ property }) => property,
   },
   "Scatter plot": {
-    componentType: MetaDataScatter.componentType,
+    componentType: MetaDataScatter.type,
     dataNeeded: [
       { name: "xProperty", type: "continuous" },
       { name: "yProperty", type: "continuous" },
@@ -29,7 +29,7 @@ export const filterPlotDefinitions = {
     getTitle: ({ yProperty }) => yProperty,
   },
   "Rank correlation": {
-    componentType: MetaDataRankCorrBarChart.componentType,
+    componentType: MetaDataRankCorrBarChart.type,
     dataNeeded: [
       { name: "outputProperty", type: "continuous" },
       { name: "inputProperties", type: "continuous", array: true },

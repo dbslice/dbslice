@@ -125,16 +125,34 @@ Pass `{ gltf: null }` to clear the model, or call `model.destroy()` to close it.
 Call `disposeGLTF(gltf)` for a result superseded before mounting.
 SVG-only pages continue to use `dbslice/renderers` independently of Three.js.
 
+### Profiles, meshes and tiles
+
+The other WebGL renderers also draw into a scene supplied by the host.
+Import them from `dbslice/webgl` or `build/webgl.js`.
+
+| Renderer | Inputs and updates |
+| --- | --- |
+| [`LineSeriesGLRenderer`](src/plot/LineSeriesGL.js) | Construct with `{ scene, camera, controls, element }` for an orthographic camera and optional SVG overlay. Pass `{ series, width, height, layout, colourDomain }` to `update()`. Call `updateView()` after moving the camera. |
+| [`TriMesh3DRenderer`](src/plot/TriMesh3D.js) | Construct with `{ scene, element }`. Pass TM3 bytes as `update({ data: buffer, layout })`. For an SVG overlay, call `updateView({ camera, width, height })` after framing, resizing or moving the camera. |
+| [`ExtractTilesRenderer`](src/plot/ExtractTilesViewer.js) | Construct with `{ scene }`. Call `update({ tileId, gltf })` with a parsed tile or pass `gltf: null` to remove it. On a board the component selects and loads the visible tiles. |
+
+Supply the inner width and height in CSS pixels. Omit `element` for a scene
+without axes. Call `destroy()` to remove the renderer's own objects from the scene.
+
 ## Plot definitions
 
-[MetaDataHistogram](src/plot/MetaDataHistogram.js) and
-[GLTFViewer](src/plot/GLTFViewer.js) each export a board `Component` and a
-standalone `Renderer`. Import the definitions from `dbslice` or
-`build/dbslice.js` to use both on a board.
+Each of the nine SVG and WebGL plot types has one definition in
+[`src/plot`](src/plot). The module exports `type`, `surface`, `schema`,
+`Renderer` and `Component`. A board creates a `Component`, which uses the
+same `Renderer` that an independent page can instantiate directly.
+The two bar charts share a renderer.
+
+Import the definitions from `dbslice` or `build/dbslice.js`. If you create
+plots directly, use `new LineSeries.Component(options)` and the equivalent
+for other types. Saved board descriptions keep their existing type names.
 
 ```js
-import { MetaDataHistogram, GLTFViewer } from "dbslice";
-import { validatePlot } from "dbslice/plot/validatePlot.js";
+import { MetaDataHistogram, GLTFViewer, validatePlot } from "dbslice";
 
 // Use a filter already registered with the board's context.
 const inputs = {
@@ -455,8 +473,9 @@ Each update resolves any requested data, sizes the plot area and awaits
 hook for its normal, resized and empty states. Existing custom plots should rename
 `doUpdate()` or `updateSceneFromData()` to `updateContent()`.
 
-For a new plot, declare a stable name such as `static componentType = "ProfilePlot"`
-on the class and add the class to `getPlotClasses()` in
+For a new plot, follow [MetaDataHistogram](src/plot/MetaDataHistogram.js) or
+[GLTFViewer](src/plot/GLTFViewer.js). Export a stable `type`, set
+`static componentType = type` on `Component` and add the class to `getPlotClasses()` in
 [`getComponentFromType.js`](src/plot/getComponentFromType.js). Saving and
 reopening use that name. A plot without a type raises an error on export.
 
@@ -478,7 +497,26 @@ current source and replaces its previous listeners. Removing a plot releases the
 | `bindDimensions({ names, role, initialValues, onChange })` | Returns a map of current values. The optional defaults map fills missing values. The callback receives the name and dimension state. A role such as `"cuts"` keeps these subscriptions separate from the URL. |
 | `bindDerivedData({ name })` | Returns the current store data and requests fresh data when the store changes. |
 
-To change the live selection of a line plot or viewer group, set
+For profiles already in memory, pass the full array to either `LineSeries` or
+`LineSeriesGL`. Use the histogram's filter to make the curves follow its brush.
+
+```js
+import { LineSeries } from "dbslice";
+
+const profiles = new LineSeries.Component({
+  data: { series, filterId: filter.id },
+  layout: { xLabel: "Exit loss", yLabel: "Span fraction" },
+});
+```
+
+Each profile keeps its original samples and colour as cases enter and leave
+the selection. The numeric ID `7` and the string `"7"` identify different cases.
+Use `layout.filterId` alone for linked highlighting with all profiles visible.
+If both IDs are supplied, `data.filterId` controls membership and
+`layout.filterId` controls highlighting. Fetched profiles update when
+brushing ends.
+
+To change the live selection of a fetched line plot or viewer group, set
 `plot.boxEvents.data.fetchByFilter.state = { filterId }`. The selection keeps the
 dataset, labels and colour values together as membership changes.
 
@@ -557,7 +595,8 @@ geometry for each surface. Later steps can omit geometry by recording zero trian
 and keeping the vertex count. The converter does this only when all constituent
 files specify `fixed_vertices` and the vertices and indices match step zero exactly.
 Each step still provides its own field samples. The viewer displays the first field
-of the first step. `getSurface(step, surface)` reads the other steps by zero-based index.
+of the first step. Import `readTM3` from `dbslice/webgl` and use
+`readTM3(buffer).getSurface(step, surface)` to read other steps by zero-based index.
 
 ### Plot data and selection
 

@@ -309,3 +309,72 @@ test("a shared render pass honours all boards' scheduled callbacks once", async 
   });
   assert.deepEqual(draws, { calls: ["board-0", "board-1"], released: true });
 });
+
+test("profiles mounted after brushing retain typed IDs, colour order and the full source", async t => {
+  const page = await report(t);
+  const fixture = await page.evaluateHandle(async () => {
+    const { Context, Dataset } = await import("/build/dbslice.js");
+    const context = new Context();
+    const rows = [{ itemId: 7, x: 1 }, { itemId: "7", x: 2 }];
+    const dataset = new Dataset({ data: rows, continuousProperties: ["x"] });
+    dataset.applyOptions();
+    context.addDataset(dataset, "study");
+    const filter = context.getOrCreateFilter("cases", "study");
+    const other = context.getOrCreateFilter("other", "study");
+    filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [2, 2], brushing: true };
+
+    const series = rows.map(({ itemId, x }) => ({
+      itemId, cKey: x, data: [{ x: 0, y: x }, { x: 1, y: x + 1 }],
+    }));
+    const colourMap = ["#ff0000", "#0000ff"];
+    const board = context.addBoardFromJson({
+      options: { embedded: true, layout: { columns: 2 } },
+      boxes: [
+        { component: {
+          type: "LineSeries", data: { series, filterId: filter.id }, layout: { colourMap },
+        } },
+        { component: {
+          type: "LineSeries", data: { series }, layout: { colourMap, filterId: filter.id },
+        } },
+      ],
+    });
+    board.make(document.querySelector(".host"));
+    const [linked, hover] = board.boxes.map(box => box.component);
+    await Promise.all([linked.update(), hover.update()]);
+    return { context, filter, other, linked, hover, original: linked.data.series };
+  });
+  const lines = () => fixture.evaluate(({ linked, hover }) => [linked, hover].map(plot =>
+    [...plot.element.querySelectorAll(".plot-series .line")].map(node =>
+      [node.__data__.itemId, node.style.stroke])));
+  const both = [[7, "rgb(255, 0, 0)"], ["7", "rgb(0, 0, 255)"]];
+  assert.deepEqual(await lines(), [[both[1]], both]);
+  const brush = range => fixture.evaluate(async ({ filter }, range) => {
+    filter.requestSetContinuousFilterRange.state = { dimId: 0, range, brushing: true };
+    await new Promise(requestAnimationFrame);
+  }, range);
+  await brush([1, 1]);
+  assert.deepEqual(await lines(), [[both[0]], both]);
+  await brush([3, 4]);
+  assert.deepEqual(await lines(), [[], both]);
+  await brush([]);
+  assert.deepEqual(await lines(), [both, both]);
+
+  await fixture.evaluate(async ({ linked, other }) => {
+    linked.data.filterId = other.id;
+    await linked.update();
+  });
+  await brush([2, 2]);
+  assert.deepEqual(await lines(), [both, both]);
+  const saved = await fixture.evaluate(({ context, linked, original, filter, other }) => {
+    const same = linked.data.series === original;
+    const { data } = linked.toJson();
+    context.dispose();
+    return {
+      same, data, remaining: [filter, other].map(f => f.itemIdsInFilter.observers.length),
+    };
+  });
+  assert.equal(saved.same, true);
+  assert.equal(saved.data.filterId, "other");
+  assert.deepEqual(saved.data.series.map(s => s.itemId), [7, "7"]);
+  assert.deepEqual(saved.remaining, [0, 0]);
+});

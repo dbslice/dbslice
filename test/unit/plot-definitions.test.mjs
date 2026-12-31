@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as dbslice from "dbslice";
-import { HistogramRenderer } from "dbslice/renderers";
-import { GLTFRenderer } from "dbslice/webgl";
+import * as svg from "dbslice/renderers";
+import * as gl from "dbslice/webgl";
 import { readFigure, validateFigure } from "dbslice/figures";
 import * as MetaDataHistogram from "dbslice/plot/MetaDataHistogram.js";
 import * as GLTFViewer from "dbslice/plot/GLTFViewer.js";
@@ -16,10 +16,20 @@ import { SvgPlotBase } from "../../src/plot/SvgPlotBase.js";
 import { WebGLPlotBase } from "../../src/plot/WebGLPlotBase.js";
 
 test("the registry and the public renderer entry points use the same plot definitions", () => {
-  for (const [definition, surface, Base, Renderer] of [
-    [MetaDataHistogram, "svg", SvgPlotBase, HistogramRenderer],
-    [GLTFViewer, "webgl", WebGLPlotBase, GLTFRenderer],
+  assert.equal(dbslice.validatePlot, validatePlot);
+  assert.equal(gl.readTM3, dbslice.TriMesh3D.readTM3);
+  for (const [definition, surface, Renderer] of [
+    [MetaDataHistogram, "svg", svg.HistogramRenderer],
+    [dbslice.MetaDataScatter, "svg", svg.ScatterRenderer],
+    [dbslice.MetaDataBarChart, "svg", svg.BarChartRenderer],
+    [dbslice.MetaDataRankCorrBarChart, "svg", svg.BarChartRenderer],
+    [dbslice.LineSeries, "svg", svg.LineSeriesRenderer],
+    [GLTFViewer, "webgl", gl.GLTFRenderer],
+    [dbslice.ExtractTilesViewer, "webgl", gl.ExtractTilesRenderer],
+    [dbslice.TriMesh3D, "webgl", gl.TriMesh3DRenderer],
+    [dbslice.LineSeriesGL, "webgl", gl.LineSeriesGLRenderer],
   ]) {
+    const Base = surface === "svg" ? SvgPlotBase : WebGLPlotBase;
     assert.equal(dbslice[definition.type], definition);
     assert.equal(Object.hasOwn(definition, definition.type), false);
     assert.equal(definition.surface, surface);
@@ -119,16 +129,76 @@ test("the shared validator rejects non-JSON inputs without invoking getters", ()
   }
 });
 
-test("both pilots accept the published figures while the note retains its own restrictions", () => {
+test("each definition accepts its published figure while the note retains its own restrictions", () => {
   const note = readFileSync("test/plot-tests/markdown/stator.md", "utf8");
   const figures = [...note.matchAll(/^`{3}dbslice\r?\n([\s\S]*?)^`{3}/gm)].map(m => readFigure(m[1]));
-  for (const definition of [MetaDataHistogram, GLTFViewer]) {
-    const { data, layout = {}, state = {} } = figures.find(f => f.type === definition.type);
-    validatePlot(definition, { data, layout, state });
+  assert.equal(figures.length, 6);
+  for (const { type, data, layout = {}, state = {} } of figures) {
+    validatePlot(dbslice[type], { data, layout, state });
   }
   const common = { version: 1, id: "example" };
   assert.throws(() => validateFigure({ ...common, type: MetaDataHistogram.type, data: named }));
   const data = { url: "https://example.org/model.glb" };
   validatePlot(GLTFViewer, { data });
   assert.throws(() => validateFigure({ ...common, type: GLTFViewer.type, data }), /local GLB/);
+});
+
+test("scatter checks coordinates, categories and fields used for grouping and tips", () => {
+  const rows = items.map((row, i) => ({ ...row, x: i, colour: "A" }));
+  const data = { items: rows, xProperty: "x", yProperty: property, cProperty: "colour" };
+  const check = layout => validatePlot(dbslice.MetaDataScatter, { data, layout });
+  check({ groupBy: ["colour"], orderBy: "x", toolTipProperties: ["itemId"] });
+  assert.throws(() => check({ legendFormat: ".2f" }), /numeric key/);
+  assert.throws(() => check({ groupBy: ["missing"] }), /missing/);
+  assert.throws(() => check({ orderBy: "unknown" }), /unknown/);
+  assert.throws(() => check({ toolTipProperties: ["constructor"] }), /constructor/);
+  assert.throws(() => check({ xRange: [0, 0] }), /xRange/);
+  assert.throws(() => check({ toolTipXFormat: "1000000000f" }), /padding/);
+  assert.throws(() => validatePlot(dbslice.MetaDataScatter, {
+    data: { ...data, yProperty: "colour" },
+  }), /finite number/);
+});
+
+test("the two bar plots share drawing but check different data and state", () => {
+  const rows = items.map((row, i) => ({ ...row, x: i, group: i ? "7" : 7 }));
+  const data = { items: rows, property: "group" };
+  const check = selectedKeys => validatePlot(dbslice.MetaDataBarChart, { data, state: { selectedKeys } });
+  check([7, "7"]);
+  check([]);
+  assert.throws(() => check([7, 7]), /selectedKeys/);
+  assert.throws(() => check(["missing"]), /Unknown category/);
+  const rank = { inputProperties: ["x"], outputProperty: property };
+  const compare = options => validatePlot(dbslice.MetaDataRankCorrBarChart, {
+    data: { ...rank, items: rows, ...options },
+  });
+  compare({});
+  assert.throws(() => compare({ inputProperties: [property] }), /distinct/);
+  assert.throws(() => compare({ inputProperties: ["x", "x"] }), /inputProperties/);
+  assert.throws(() => compare({ items: rows.map(row => ({ ...row, x: 1 })) }), /variation/);
+  for (const [definition, fields] of [
+    [dbslice.MetaDataBarChart, { property: "group" }],
+    [dbslice.MetaDataRankCorrBarChart, rank],
+    [dbslice.MetaDataScatter, { xProperty: "x", yProperty: property }],
+  ]) {
+    validatePlot(definition, { data: { ...fields, filterId: "cases" } });
+    assert.throws(() => validatePlot(definition, { data: { ...fields, items: rows, filterId: "cases" } }));
+  }
+});
+
+test("SVG profiles validate each sample and preserve typed case IDs", () => {
+  const series = items.map(row => ({ itemId: row.itemId, cKey: "A", data: [{ x: 1, y: 0 }] }));
+  const data = { series, filterId: "cases" };
+  const check = (profiles, layout = {}) =>
+    validatePlot(dbslice.LineSeries, { data: { ...data, series: profiles }, layout });
+  check(series, { colourMap: ["#236b9f"], lineWidth: 1.5 });
+  check(series, { xscale: "time", xTickFormat: "%H:%M", yAxisMean: true });
+  assert.throws(() => check(series, { xAxisMean: true, yAxisMean: true }), /either/);
+  const longer = { ...series[1], data: [{ x: 1, y: 0 }, { x: 2, y: 1 }] };
+  check([series[0], longer]);
+  assert.throws(() => check([series[0], longer], { yAxisMean: true }), /sample count/);
+  assert.throws(() => check([...series, series[0]]), /Duplicate itemId/);
+  assert.throws(() => check([{ ...series[0], data: [{ x: 1 }] }]), /data/);
+  assert.throws(() => check(series, { legendFormat: ".1f" }), /numeric key/);
+  assert.throws(() => check(series, { legendFormat: ".1f", cSet: ["A"] }), /cSet/);
+  assert.throws(() => check(series, { lineWidth: 0 }), /lineWidth/);
 });

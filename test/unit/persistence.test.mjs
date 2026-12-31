@@ -14,6 +14,7 @@ import {
 import { Box } from "../../src/core/Box.js";
 import { getPlotClasses } from "../../src/plot/getComponentFromType.js";
 import { SvgPlotBase } from "../../src/plot/SvgPlotBase.js";
+import { readTM3 } from "../../src/plot/TriMesh3D.js";
 
 test("every registered plot type can reopen its declaration without mounting", () => {
   for (const PlotClass of getPlotClasses()) {
@@ -110,9 +111,9 @@ test("inline TM3 and fixed geometry bytes survive a JSON file without fetching",
   const mesh = createBoxFromJson(saved).component;
   assert.notEqual(mesh.data, data);
   assert.deepEqual(mesh.data, data);
-  mesh.getOffsets();
-  assert.equal(mesh.nSurfs, 3);
-  assert.equal(mesh.getSurface(0, 2).vertices[0], 1);
+  const tm3 = readTM3(mesh.data);
+  assert.equal(tm3.nSurfs, 3);
+  assert.equal(tm3.getSurface(0, 2).vertices[0], 1);
 
   const fixedData = [{ name: "indices", data: new Uint8Array([1, 2, 3, 0]).buffer }];
   const fetchData = { url: "/values", dataFilterConfig: { fixedData } };

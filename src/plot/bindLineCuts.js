@@ -15,7 +15,7 @@ export function bindLineCuts(plot, xRange, yRange) {
     }
     const axisRange = spec.type === "x" ? xRange : yRange;
     initialValues.set(name, spec.value ?? mean(axisRange));
-    cutsByDimension.set(name, { ...spec, line: null, brushing: false });
+    cutsByDimension.set(name, { ...spec, brushing: false });
   }
   if (!cutsByDimension.size) {
     return;

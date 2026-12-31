@@ -35,7 +35,7 @@ test("inline plots draw once at mount, including a child added to an automatic l
     const child = new Box({
       width: 300,
       height: 230,
-      component: new LineSeries({ data: { series } }),
+      component: new LineSeries.Component({ data: { series } }),
     });
     const plots = [svg, webgl, child];
     const draws = plots.map(({ component }) => {
@@ -79,8 +79,8 @@ test("SVG profiles show one sample deviation either side of each group mean", as
       data: data.map(({ x, y }) => ({ x: y, y: x })),
     }));
 
-    const vertical = new LineSeries({ layout: { yAxisMean: true }, data: { series } });
-    const horizontal = new LineSeries({
+    const vertical = new LineSeries.Component({ layout: { yAxisMean: true }, data: { series } });
+    const horizontal = new LineSeries.Component({
       layout: { xAxisMean: true },
       data: { series: transposed },
     });
@@ -136,7 +136,8 @@ test("mixed board loads four models, points and series with hover and axis zoom"
   const chart = page.locator("svg.plot-area").filter({ has: page.locator("path.line") });
   const domains = () => chart.evaluate((svg) => {
     const series = window.testBoard.getAllBoxes.find((box) => box.component.plotAreaId === svg.id);
-    return { x: series.component.xScale.domain(), y: series.component.yScale.domain() };
+    const { xScale, yScale } = series.component.lineRenderer;
+    return { x: xScale.domain(), y: yScale.domain() };
   });
   for (const [axis, other] of [["x", "y"], ["y", "x"]]) {
     const initial = await domains();

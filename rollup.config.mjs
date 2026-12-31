@@ -57,8 +57,18 @@ export default [
   },
   {
     ...standalone,
-    input: { figures: "src/figures/index.js", webgl: "src/webgl.js" },
-    output: { dir: "build", format: "esm" },
+    // Keep the SVG reader self-contained. Its dynamic import loads the
+    // optional WebGL entry point only when a figure requests it.
+    input: "src/figures/index.js",
+    makeAbsoluteExternalsRelative: false,
+    external: [...standalone.external, "../webgl.js"],
+    output: { file: "build/figures.js", format: "esm", paths: { "../webgl.js": "./webgl.js" } },
+    plugins: [resolve()],
+  },
+  {
+    ...standalone,
+    input: "src/webgl.js",
+    output: { file: "build/webgl.js", format: "esm" },
     plugins: [resolve()],
   },
   {
