@@ -6,14 +6,10 @@
 import { deepCompareStrict } from "@cfworker/json-schema";
 import * as d3 from "d3v7";
 import { checkFields, checkJson, checkSchema } from "./checkJson.js";
-import { category, checkItemIds, itemId, nonblank, seriesSchema } from "./dataSchema.js";
+import { category, checkItemIds, itemId, nonblank, propertyName, seriesSchema } from "./dataSchema.js";
 import { Filter } from "./Filter.js";
+import { Source } from "./Source.js";
 
-// Dataset stores extents and categories in objects keyed by column name.
-const propertyName = {
-  ...nonblank,
-  not: { enum: [...Object.getOwnPropertyNames(Object.prototype), "prototype"] },
-};
 const propertyList = { type: "array", items: propertyName, uniqueItems: true };
 const rows = {
   type: "array",
@@ -26,33 +22,18 @@ const rows = {
     additionalProperties: category,
   },
 };
-const dimension = {
-  type: "object",
-  required: ["min", "max", "step"],
-  additionalProperties: false,
-  properties: {
-    min: { type: "number" },
-    max: { type: "number" },
-    step: { type: "number", exclusiveMinimum: 0 },
-  },
-};
-const source = {
-  type: "object",
-  required: ["id", "type"],
-  additionalProperties: false,
-  description: "Supply one of url or urlTemplate.",
-  oneOf: [{ required: ["url"] }, { required: ["urlTemplate"] }],
-  properties: {
-    id: nonblank,
-    title: nonblank,
-    type: { enum: ["lineSeries", "triMesh", "gltf", "tiles"] },
-    url: nonblank,
-    urlTemplate: nonblank,
-    transform: nonblank,
-    config: { type: "object" },
-    dimensions: { type: "object", propertyNames: propertyName, additionalProperties: dimension },
-  },
-};
+
+function checkSources(sources = []) {
+  const ids = new Set();
+  for (const [i, source] of sources.entries()) {
+    const path = `dataset.sources[${i}]`;
+    if (ids.has(source.id)) {
+      throw new TypeError(`Duplicate source ID "${source.id}" at ${path}.`);
+    }
+    ids.add(source.id);
+    Source.checkSpec(source, path);
+  }
+}
 
 function headerProperties(header = {}) {
   return {
@@ -111,7 +92,7 @@ function tableProperties(spec, { items, header } = spec) {
   return inferProperties(values);
 }
 
-function checkTable({ items, series }, { categorical, continuous }) {
+function checkTable({ items, series }, { categorical, continuous }, sources = []) {
   const ids = checkItemIds(items, "dataset.items");
   for (const [i, row] of items.entries()) {
     for (const name of categorical) {
@@ -129,13 +110,21 @@ function checkTable({ items, series }, { categorical, continuous }) {
       }
     }
   }
-  if (series !== undefined) {
-    checkItemIds(series, "data.series");
+  function checkProfiles(profiles, path) {
+    checkItemIds(profiles, path);
     // A subset of cases may have profiles. Each profile needs its own case.
-    for (const [i, profile] of series.entries()) {
+    for (const [i, profile] of profiles.entries()) {
       if (!ids.has(profile.itemId)) {
-        throw new TypeError(`Unknown itemId at dataset.series[${i}].itemId.`);
+        throw new TypeError(`Unknown itemId at ${path}[${i}].itemId.`);
       }
+    }
+  }
+  if (series) {
+    checkProfiles(series, "dataset.series");
+  }
+  for (const [i, source] of sources.entries()) {
+    if (source.data) {
+      checkProfiles(source.data.series, `dataset.sources[${i}].data.series`);
     }
   }
 }
@@ -164,7 +153,7 @@ class Dataset {
       series: seriesSchema,
       categoricalProperties: propertyList,
       continuousProperties: propertyList,
-      sources: { type: "array", items: source },
+      sources: { type: "array", items: Source.schema },
     },
   };
 
@@ -177,21 +166,9 @@ class Dataset {
 
   /** Check relationships in a schema-checked declaration without building a live table. */
   static checkSpec(spec) {
-    const ids = new Set();
-    for (const [i, source] of (spec.sources ?? []).entries()) {
-      const path = `dataset.sources[${i}]`;
-      if (ids.has(source.id)) {
-        throw new TypeError(`Duplicate source ID "${source.id}" at ${path}.`);
-      }
-      ids.add(source.id);
-      for (const [name, { min, max }] of Object.entries(source.dimensions ?? {})) {
-        if (min > max) {
-          throw new TypeError(`Expected min <= max at ${path}.dimensions.${name}.`);
-        }
-      }
-    }
+    checkSources(spec.sources);
     if (spec.items) {
-      checkTable(spec, tableProperties(spec));
+      checkTable(spec, tableProperties(spec), spec.sources);
     }
   }
 
@@ -238,6 +215,13 @@ class Dataset {
     this.itemIdRoot = options.itemIdRoot ?? "item";
     this.itemIdFormat = options.itemIdFormat ?? "04";
     this.availablePlots = options.availablePlots ?? [];
+    this.sources = [];
+    if (options.sources !== undefined) {
+      checkJson(options.sources, "dataset.sources");
+      checkSchema(options.sources, Dataset.schema.properties.sources, "dataset.sources");
+      checkSources(options.sources);
+      this.sources = structuredClone(options.sources);
+    }
     this.header = null;
   }
 
@@ -258,7 +242,7 @@ class Dataset {
       checkSchema(table.series, seriesSchema, "dataset.series");
     }
     const properties = tableProperties(this.spec, table);
-    checkTable(table, properties);
+    checkTable(table, properties, this.sources);
     setTable(this, table, properties);
     return this;
   }
@@ -275,6 +259,9 @@ class Dataset {
     const spec = { id, items: data, categoricalProperties, continuousProperties };
     if (series) {
       spec.series = series;
+    }
+    if (this.sources.length) {
+      spec.sources = this.sources;
     }
     return structuredClone(spec);
   }

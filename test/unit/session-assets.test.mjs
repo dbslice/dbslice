@@ -7,12 +7,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
-import { PerspectiveCamera, Scene } from "three";
+import { Mesh, PerspectiveCamera, Scene } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Context } from "../../src/core/Context.js";
+import { Box } from "../../src/core/Box.js";
+import { readSessionSpec } from "../../src/core/composition/sessionSpec.js";
 import { BoardAssets } from "../../src/core/services/BoardAssets.js";
+import { Plot } from "../../src/plot/Plot.js";
 import { Component as Tiles } from "../../src/plot/ExtractTilesViewer.js";
-import { Component as Model } from "../../src/plot/GLTFViewer.js";
+import { Component as Model, prepareInputs as prepareModel } from "../../src/plot/GLTFViewer.js";
 
 function bytes(path) {
   const file = readFileSync(path);
@@ -23,12 +26,209 @@ const glb = bytes("test/plot-tests/markdown/assets/run_190.glb");
 const mesh = bytes("test/data/item_00/f_plane_xmid.tm3");
 const model = { type: "GLTFViewer", data: { url: "./assets/model.glb" } };
 const tm3 = { type: "TriMesh3D", data: { url: "./assets/mesh.tm3" } };
+const field = {
+  id: "field", type: "triMesh", urlTemplate: "${itemId}/${time}/${station}-${time}.tm3",
+  dimensions: {
+    time: { min: 1, max: 8, step: 2, offset: 1, multiplier: 2 },
+    station: { min: 0, max: 1, step: 0.1 },
+  },
+};
+const binding = { sourceId: "field", dimensions: { time: "clock", station: 0.3 } };
+const selected = { type: "TriMesh3D", data: { datasetId: "cases", itemId: "A/B", ...binding } };
+const groupSpec = {
+  type: "PlotGroup", data: { filterId: "visible" }, ctrl: { type: "TriMesh3D", data: binding },
+};
+
+function study(plot, source = field) {
+  return {
+    datasets: [{ id: "cases", items: [{ itemId: 0 }, { itemId: "A/B" }], sources: [source] }],
+    filters: [{ id: "visible", datasetId: "cases" }],
+    dimensions: [{ name: "clock", value: 0 }],
+    boards: [{ id: "comparison", plots: [plot] }],
+  };
+}
 
 function createContext(t) {
   const context = new Context();
   t.after(() => context.dispose());
   return context;
 }
+
+// Exercise the normal subscriptions without creating a WebGL surface.
+function bindViewer(board) {
+  const plot = board.boxes[0].component;
+  plot.requestUpdate = () => {};
+  Plot.prototype.initBindings.call(plot);
+  return plot;
+}
+
+test("viewer templates must resolve one dataset, its cases and all dimension names", async t => {
+  const context = createContext(t);
+  const readAsset = t.mock.fn();
+  const ctrl = groupSpec.ctrl;
+  for (const plot of [
+    { ...groupSpec, data: { itemIds: [0] } },
+    { ...groupSpec, data: { datasetId: "cases", itemIds: ["0"] } },
+    { ...groupSpec, data: { datasetId: "cases", filterId: "visible" } },
+    { ...groupSpec, ctrl: selected },
+    { ...groupSpec, ctrl: { ...ctrl, data: { ...binding, url: "${itemId}" } } },
+    { ...groupSpec, ctrl: { ...ctrl, data: { sourceId: "field", dimensions: { time: "clock" } } } },
+    { ...groupSpec, ctrl: { ...ctrl, data: { ...binding, dimensions: { ...binding.dimensions, x: 1 } } } },
+    { ...selected, data: binding },
+    { ...selected, data: { ...selected.data, itemId: "0" } },
+    { ...selected, data: { ...selected.data, dimensions: { time: "missing", station: 0 } } },
+  ]) {
+    assert.throws(() => readSessionSpec(study(plot)), TypeError);
+  }
+  for (const change of [
+    { type: "gltf" }, { transform: "lineSeriesFromLines" }, { config: {} },
+    { urlTemplate: "fixed/${station}/${time}" }, { urlTemplate: "${itemId}/${station}" },
+    { urlTemplate: field.urlTemplate + "${other}" },
+  ]) {
+    await assert.rejects(context.addSessionFromSpec(study(groupSpec, { ...field, ...change }), { readAsset }),
+      TypeError);
+  }
+  assert.equal(readAsset.mock.callCount(), 0);
+  assert.equal(context.getDimension("clock"), undefined);
+  assert.equal(context.boards.length, 0);
+});
+
+test("an individual viewer maps physical values, skips repeat URLs and saves its binding", async t => {
+  const context = createContext(t);
+  const readAsset = t.mock.fn(() => mesh);
+  const { boards, ...resources } = study(selected);
+  await context.addSessionFromSpec(resources);
+  const board = await context.addBoardFromSpec(boards[0], { readAsset });
+  const plot = bindViewer(board);
+  assert.equal(readAsset.mock.callCount(), 0);
+  assert.equal(await plot.getData(), true);
+  assert.equal(plot.data, mesh);
+  const change = (value, brushing = false) =>
+    context.setDimension({ name: "clock", dimensionState: { value, brushing } });
+  change(1, true);
+  assert.equal(await plot.getData(), false);
+  for (const value of [1, 1.1, 100, -100]) {
+    change(value);
+    assert.equal(await plot.getData(), true);
+  }
+  assert.deepEqual(readAsset.mock.calls.map(call => call.arguments[0]), [
+    "A%2FB/3/0.3-3.tm3", "A%2FB/5/0.3-5.tm3", "A%2FB/7/0.3-7.tm3", "A%2FB/1/0.3-1.tm3",
+  ]);
+  const saved = context.toSpec();
+  assert.deepEqual(saved.boards[0].plots[0], selected);
+  assert.deepEqual(saved.dimensions, [{ name: "clock", value: -100 }]);
+  context.removeBoard(board.id);
+  assert.equal(context.getDimension("clock").observers.length, 0);
+  const [copy] = await createContext(t).addSessionFromSpec(saved, { readAsset });
+  assert.equal(await bindViewer(copy).getData(), true);
+  assert.equal(readAsset.mock.calls.at(-1).arguments[0], "A%2FB/1/0.3-1.tm3");
+});
+
+test("a viewer can preview a slider, supersede a read and retry a failed sample", async t => {
+  const context = createContext(t);
+  const pending = [];
+  const spec = study(selected, { ...field, updateDuringBrushing: true });
+  const [board] = await context.addSessionFromSpec(spec, {
+    readAsset(url, signal) {
+      const read = Promise.withResolvers();
+      pending.push({ ...read, url, signal });
+      return read.promise;
+    },
+  });
+  const plot = bindViewer(board);
+  const previous = plot.getData();
+  const move = brushing => context.setDimension({ name: "clock", dimensionState: { value: 1, brushing } });
+  move(true);
+  const next = plot.getData();
+  assert.equal(pending[0].signal.aborted, true);
+  pending[1].resolve(new ArrayBuffer(0));
+  assert.equal(await next, false);
+  assert.match(plot.fetchError.message, /TM3/);
+  move(false);
+  const retry = plot.getData();
+  assert.equal(pending[1].url, pending[2].url);
+  pending[2].resolve(mesh);
+  assert.equal(await retry, true);
+  pending[0].resolve(new ArrayBuffer(0));
+  assert.equal(await previous, false);
+  assert.equal(plot.data, mesh);
+  assert.equal(plot.fetchError, null);
+});
+
+test("a direct viewer resolves a Context dimension and discards a superseded GLB parse", async t => {
+  const context = createContext(t);
+  const source = { ...field, type: "gltf", urlTemplate: "${itemId}/${time}/${station}.glb" };
+  const { datasets, dimensions } = study(selected, source);
+  await context.addSessionFromSpec({ datasets, dimensions });
+  const replacement = Promise.withResolvers();
+  context.readAsset = t.mock.fn(url => url === "0/3/0.3.glb" ? glb : replacement.promise);
+  const data = { ...selected.data, itemId: 0 };
+  const viewer = new Model(prepareModel({ data }, context));
+  const board = context.addBoard({ boxes: [new Box({ component: viewer })] });
+  bindViewer(board);
+  viewer.scene = new Scene();
+  const parsing = Promise.withResolvers();
+  t.mock.method(GLTFLoader.prototype, "parseAsync", () => parsing.promise);
+  assert.equal(await viewer.getData(), true);
+  const drawing = viewer.updateContent();
+  context.setDimension({ name: "clock", dimensionState: { value: 1 } });
+  const reading = viewer.getData();
+  assert.equal(context.readAsset.mock.calls[1].arguments[0], "0/5/0.3.glb");
+  const stale = new Mesh();
+  const disposed = t.mock.method(stale.geometry, "dispose");
+  parsing.resolve({ scene: stale });
+  await drawing;
+  assert.equal(viewer.modelRoot, null);
+  assert.equal(disposed.mock.callCount(), 1);
+  replacement.resolve(new ArrayBuffer(0));
+  assert.equal(await reading, false);
+  assert.match(viewer.fetchError.message, /Invalid GLB/);
+});
+
+test("decimal stations round consistently at midpoints and use a clean zero in paths", async t => {
+  const source = { ...field, dimensions: { ...field.dimensions, station: { min: -0.3, max: 1, step: 0.1 } } };
+  const data = { ...selected.data, dimensions: { station: "clock", time: 0 } };
+  const context = createContext(t);
+  const readAsset = t.mock.fn(() => mesh);
+  const [board] = await context.addSessionFromSpec(study({ ...selected, data }, source), { readAsset });
+  const plot = bindViewer(board);
+  for (const value of [0, 0.15, 0.25, 0.35, 2]) {
+    context.setDimension({ name: "clock", dimensionState: { value } });
+    assert.equal(await plot.getData(), true);
+  }
+  assert.deepEqual(readAsset.mock.calls.map(call => call.arguments[0]), [
+    "A%2FB/3/0-3.tm3", "A%2FB/3/0.2-3.tm3", "A%2FB/3/0.3-3.tm3",
+    "A%2FB/3/0.4-3.tm3", "A%2FB/3/1-3.tm3",
+  ]);
+});
+
+test("pinning a named group keeps dataset identity, empty membership and the child template", async t => {
+  const context = createContext(t);
+  const spec = study(groupSpec);
+  spec.datasets.push({ ...spec.datasets[0], id: "elsewhere" });
+  spec.filters.push({ id: "foreign", datasetId: "elsewhere" });
+  const readAsset = t.mock.fn(() => mesh);
+  const [board] = await context.addSessionFromSpec(spec, { readAsset });
+  const box = board.boxes[0];
+  const group = box.component;
+  group.requestUpdate = () => {};
+  group.initBindings();
+  assert.throws(() => box.fetchDataByFilter({ filterId: "foreign" }), /Cannot bind/);
+  assert.throws(() => box.fetchDataByItemIds({ itemIds: ["0"] }), /itemId/);
+  box.fetchDataByItemIds({ itemIds: [] });
+  const saved = context.toSpec();
+  const [pinned] = saved.boards[0].plots;
+  assert.deepEqual(pinned.data, { datasetId: "cases", itemIds: [] });
+  assert.deepEqual(pinned.ctrl, groupSpec.ctrl);
+  const [copy] = await createContext(t).addSessionFromSpec(saved, { readAsset });
+  const restored = copy.boxes[0].component;
+  restored.requestUpdate = () => {};
+  restored.initBindings();
+  assert.deepEqual(restored.itemSelection.itemIds, []);
+  copy.boxes[0].fetchDataByFilter({ filterId: "visible" });
+  assert.deepEqual(restored.toSpec().data, groupSpec.data);
+  assert.equal(readAsset.mock.callCount(), 0);
+});
 
 test("a session validates GLB and TM3 bytes and never passes document URLs to loaders", async t => {
   const context = createContext(t);

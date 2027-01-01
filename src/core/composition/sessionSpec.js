@@ -7,9 +7,10 @@ import { getPlotDefinition } from "../../plot/getComponentFromType.js";
 import { checkFields, checkJson, checkSchema } from "../model/checkJson.js";
 import { Dataset } from "../model/Dataset.js";
 import { Filter } from "../model/Filter.js";
+import { lookupSource } from "../model/Source.js";
 import { sessionSchema } from "./sessionSchema.js";
 
-const resources = ["datasets", "filters", "dimensions"];
+const resourceKeys = ["datasets", "filters", "dimensions"];
 
 function collect(input) {
   const session = { version: 1, datasets: [], filters: [], dimensions: [], boards: [] };
@@ -24,7 +25,7 @@ function collect(input) {
     if (type !== undefined && type !== "Board" && type !== "Context") {
       throw new TypeError(`Unknown block type "${type}".`);
     }
-    for (const key of resources) {
+    for (const key of resourceKeys) {
       if (Object.hasOwn(fields, key)) {
         if (!Array.isArray(fields[key])) {
           throw new TypeError(`Expected an array at ${key}.`);
@@ -66,36 +67,39 @@ function collect(input) {
   return session;
 }
 
-function uniqueIds(entries, kind, field = "id") {
-  const ids = new Set();
+function indexById(entries, kind, field = "id") {
+  const ids = new Map();
   for (const entry of entries) {
     const id = entry[field];
     if (ids.has(id)) {
       throw new TypeError(`Duplicate ${kind} ID "${id}".`);
     }
-    ids.add(id);
+    ids.set(id, entry);
   }
   return ids;
 }
 
-function checkPlot(plot, hasFilter, path) {
+function checkPlot(plot, resources, path, parentData) {
   const { type, position, ...inputs } = plot;
   const { data, layout, plots = [], ctrl } = inputs;
   for (const id of [data?.filterId, layout?.filterId]) {
-    if (id !== undefined && !hasFilter(id)) {
+    if (id !== undefined && !resources.getFilter(id)) {
       throw new TypeError(`Unknown filter "${id}" at ${path}.`);
     }
   }
   try {
+    if (data?.sourceId) {
+      lookupSource(data, resources, parentData);
+    }
     getPlotDefinition(type).prepareInputs?.(inputs);
   } catch (error) {
     throw new TypeError(`${path} (${type}) — ${error.message}`);
   }
   if (ctrl) {
-    checkPlot(ctrl, hasFilter, path + ".ctrl");
+    checkPlot(ctrl, resources, path + ".ctrl", data);
   }
   for (const [i, child] of plots.entries()) {
-    checkPlot(child, hasFilter, `${path}.plots[${i}]`);
+    checkPlot(child, resources, `${path}.plots[${i}]`);
   }
 }
 
@@ -113,23 +117,27 @@ export function readSessionSpec(input, lookups) {
 export function checkSession(session, lookups) {
   checkSchema(session, sessionSchema, "session");
 
-  const datasets = uniqueIds(session.datasets, "dataset");
-  const filters = uniqueIds(session.filters, "filter");
-  uniqueIds(session.dimensions, "dimension", "name");
-  uniqueIds(session.boards, "board");
+  const datasets = indexById(session.datasets, "dataset");
+  const filters = indexById(session.filters, "filter");
+  const dimensions = indexById(session.dimensions, "dimension", "name");
+  indexById(session.boards, "board");
+  const resources = {
+    getDataset: id => datasets.get(id) ?? lookups?.getDataset(id),
+    getFilter: id => filters.get(id) ?? lookups?.getFilter(id),
+    getDimension: name => dimensions.get(name) ?? lookups?.getDimension?.(name),
+  };
   for (const dataset of session.datasets) {
     Dataset.checkSpec(dataset);
   }
   for (const filter of session.filters) {
-    if (!datasets.has(filter.datasetId) && !lookups?.getDataset(filter.datasetId)) {
+    if (!resources.getDataset(filter.datasetId)) {
       throw new TypeError(`Unknown dataset "${filter.datasetId}" for filter "${filter.id}".`);
     }
     Filter.checkState(filter.state);
   }
-  const hasFilter = id => filters.has(id) || lookups?.getFilter(id) !== undefined;
   for (const board of session.boards) {
     for (const [i, plot] of board.plots.entries()) {
-      checkPlot(plot, hasFilter, `Board "${board.id}".plots[${i}]`);
+      checkPlot(plot, resources, `Board "${board.id}".plots[${i}]`);
     }
   }
 }

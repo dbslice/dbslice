@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { GLTFRenderer, disposeGLTF, frameGLTF } from "dbslice/webgl";
+import { Component } from "dbslice/plot/GLTFViewer.js";
 
 function trackDisposals(t, resources) {
   return resources.map(resource => {
@@ -93,6 +94,33 @@ for (const stale of [false, true]) {
     assert.equal(image.close.mock.callCount(), 1);
   });
 }
+
+test("model changes keep a manual view until reset fits the latest model", async () => {
+  const viewer = new Component();
+  viewer.scene = new THREE.Scene();
+  viewer.camera = new THREE.PerspectiveCamera(45, 2);
+  const target = new THREE.Vector3();
+  viewer.controls = { target, update: () => viewer.onControlsChange() };
+  viewer.loader.loadAsync = async url => {
+    const scene = new THREE.Mesh(new THREE.BoxGeometry());
+    scene.position.x = url === "first" ? 2 : 5;
+    return { scene };
+  };
+  viewer.data = { url: "first" };
+  await viewer.updateContent();
+  assert.equal(target.x, 2);
+  viewer.camera.position.set(3, 2, 4);
+  viewer.onControlsChange();
+  viewer.data = { url: "second" };
+  await viewer.updateContent();
+  assert.deepEqual(viewer.camera.position.toArray(), [3, 2, 4]);
+  assert.equal(target.x, 2);
+  viewer.resetView();
+  assert.equal(target.x, 5);
+  assert.equal(viewer.camera.position.x, 5);
+  viewer.controls = null;
+  viewer.remove();
+});
 
 test("the default view retains the board's original +Z framing", () => {
   const camera = new THREE.PerspectiveCamera(45, 2);

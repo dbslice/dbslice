@@ -199,7 +199,7 @@ test("a rejected plot edit leaves a session saveable and the form open", async t
   assert.deepEqual(data, { filterId: "cases", outputProperty: "y", inputProperties: ["x"] });
 });
 
-test("a PlotGroup keeps explicit plots and saves one template for selected cases", async t => {
+test("inline profiles follow a brush while source reads and generated viewers wait for release", async t => {
   const page = await openPage(t, "/build/obsidian/manifest.json");
   await page.setContent("<!doctype html><main></main><aside></aside>");
   const fixture = await page.evaluateHandle(async () => {
@@ -210,6 +210,12 @@ test("a PlotGroup keeps explicit plots and saves one template for selected cases
       reads.push(url);
       if (url === "./metadata.json") {
         const response = await fetch("/test/data/smoke/metaData.json", { signal });
+        const { data: items } = await response.json();
+        const series = items.map(({ itemId }) => ({ itemId, data: [{ x: 0, y: 1 }, { x: 1, y: 2 }] }));
+        return { items, series };
+      }
+      if (/^\.\/items\/item_0[0-3]\/line\.json$/.test(url)) {
+        const response = await fetch(url.replace("./items", "/test/data/smoke"), { signal });
         return response.text();
       }
       // Each selected item gets a fresh copy of the same self-contained test model.
@@ -223,15 +229,18 @@ test("a PlotGroup keeps explicit plots and saves one template for selected cases
     const filterId = "cases";
     const property = "Average f";
     const [comparison] = await context.addSessionFromSpec({
-      datasets: [{ id: "study", url: "./metadata.json" }],
+      datasets: [{ id: "study", url: "./metadata.json", sources: [{
+        id: "profiles", type: "lineSeries", urlTemplate: "./items/${itemId}/line.json",
+        transform: "lineSeriesFromLines",
+      }] }],
       filters: [{ id: filterId, datasetId: "study" }],
       boards: [{
-        id: "comparison",
-        plots: [{
-          type: "MetaDataHistogram",
-          data: { filterId, property },
-          state: { range: [0.7, 0.9] },
-        }],
+        id: "comparison", layout: { columns: 3 },
+        plots: [
+          { type: "MetaDataHistogram", data: { filterId, property }, state: { range: [0.7, 0.9] } },
+          { type: "LineSeries", data: { filterId } },
+          { type: "LineSeries", data: { filterId, sourceId: "profiles" } },
+        ],
       }],
     }, { embedded: true, readAsset });
     comparison.make(document.querySelector("main"));
@@ -255,12 +264,14 @@ test("a PlotGroup keeps explicit plots and saves one template for selected cases
 
     const filter = context.getFilter(filterId);
     const dimId = filter.continuousProperties.indexOf(property);
-    const select = range => {
-      filter.requestSetContinuousFilterRange.state = { dimId, range, brushing: false };
+    const select = (range, brushing = false) => {
+      filter.requestSetContinuousFilterRange.state = { dimId, range, brushing };
     };
     const viewers = () => board.boxes[0].boxes
       .filter(box => box.component.componentType === "GLTFViewer");
-    return { context, board, ctrl, reads, select, viewers };
+    const profiles = index => comparison.boxes[index].component.plotAreaSel
+      .selectAll(".plot-series").data().map(row => row.itemId).sort();
+    return { context, board, ctrl, reads, select, viewers, profiles };
   });
 
   async function models(expected) {
@@ -274,14 +285,32 @@ test("a PlotGroup keeps explicit plots and saves one template for selected cases
   }
 
   const initial = await models(2);
+  await page.waitForFunction(f => f.profiles(1).length === 2 && f.profiles(2).length === 2, fixture);
   assert.equal(await page.locator("aside .dbslice-plot-box").count(), 1);
   assert.deepEqual(initial.map(model => model.title), ["Model item_00", "Model item_01"]);
   const requests = await fixture.evaluate(f => f.reads);
   assert.deepEqual(requests.sort(), [
-    "./items/item_00/model.glb", "./items/item_01/model.glb", "./metadata.json",
+    "./items/item_00/line.json", "./items/item_00/model.glb",
+    "./items/item_01/line.json", "./items/item_01/model.glb", "./metadata.json",
   ]);
+  const distance = await fixture.evaluate(f => {
+    const viewer = f.viewers().find(box => box.component.itemId === "item_01").component;
+    viewer.camera.position.lerp(viewer.controls.target, 0.25);
+    viewer.controls.update();
+    f.select([0.82, 0.84], true);
+    return viewer.controls.getDistance();
+  });
+  await page.waitForFunction(f => f.profiles(1).length === 1, fixture);
+  assert.deepEqual(await fixture.evaluate(f => f.profiles(1)), ["item_01"]);
+  assert.deepEqual(await fixture.evaluate(f => f.profiles(2)), ["item_00", "item_01"]);
+  assert.deepEqual(await models(2), initial);
+  assert.equal(await fixture.evaluate(f => f.reads.length), requests.length);
+
   await fixture.evaluate(f => f.select([0.82, 0.84]));
   assert.deepEqual(await models(1), [initial[1]]);
+  await page.waitForFunction(f => f.profiles(2).length === 1, fixture);
+  assert.deepEqual(await fixture.evaluate(f => f.profiles(2)), ["item_01"]);
+  assert.equal(await fixture.evaluate(f => f.viewers()[0].component.controls.getDistance()), distance);
   const { spec, ctrl } = await fixture.evaluate(f => ({ spec: f.board.toSpec(), ctrl: f.ctrl }));
   assert.equal(spec.id, "detail");
   assert.deepEqual(spec.plots[0].ctrl, ctrl);
@@ -291,9 +320,104 @@ test("a PlotGroup keeps explicit plots and saves one template for selected cases
   await fixture.evaluate(f => f.select([2, 3]));
   assert.deepEqual(await models(0), []);
   assert.equal(await page.locator("aside .key-label").count(), 2);
-  assert.equal(await fixture.evaluate(f => f.reads.length), 3);
+  assert.equal(await fixture.evaluate(f => f.reads.filter(url => url.endsWith(".glb")).length), 2);
   await fixture.evaluate(f => f.context.dispose());
   assert.equal(await page.locator(".board, canvas").count(), 0);
+});
+
+test("generated viewers follow separate times and a shared station without losing their cameras", async t => {
+  const page = await openPage(t, "/build/obsidian/manifest.json");
+  await page.setContent("<!doctype html><main></main>");
+  const fixture = await page.evaluateHandle(async () => {
+    const { Context } = await import("/build/dbslice.js");
+    const context = new Context();
+    const items = [{ itemId: "A", loss: 1 }, { itemId: "B", loss: 2 }];
+    const dimensions = {
+      time: { min: 0, max: 500, step: 1 },
+      station: { min: 0, max: 20, step: 1 },
+    };
+    const sources = [
+      { id: "mach", type: "triMesh", urlTemplate: "${itemId}/${time}_${station}.tm3", dimensions },
+      { id: "model", type: "gltf", urlTemplate: "${itemId}/${time}_${station}.glb", dimensions },
+    ];
+    const section = time => ({
+      type: "PlotGroup", data: { filterId: "cases" },
+      ctrl: { type: "TriMesh3D", data: { sourceId: "mach", dimensions: { time, station: "station" } } },
+    });
+    const reference = {
+      type: "PlotGroup", data: { datasetId: "study", itemIds: ["B"] },
+      ctrl: {
+        type: "GLTFViewer", layout: { cameraSync: false },
+        data: { sourceId: "model", dimensions: { time: 100, station: "station" } },
+      },
+    };
+    const reads = [];
+    const [board] = await context.addSessionFromSpec({
+      datasets: [{ id: "study", items, sources }],
+      filters: [{ id: "cases", datasetId: "study", state: [{ property: "loss", range: [1, 1] }] }],
+      dimensions: [
+        { name: "timeA", value: 100 }, { name: "timeB", value: 250 }, { name: "station", value: 5 },
+      ],
+      boards: [{
+        id: "comparison", layout: { columns: 3 }, plots: [section("timeA"), section("timeB"), reference],
+      }],
+    }, {
+      embedded: true,
+      async readAsset(url, signal) {
+        reads.push(url);
+        const path = url.endsWith(".tm3")
+          ? "/test/data/item_00/f_plane_xmid.tm3"
+          : "/test/plot-tests/markdown/assets/run_190.glb";
+        return (await fetch(path, { signal })).arrayBuffer();
+      },
+    });
+    board.make(document.querySelector("main"));
+    const viewer = index => board.boxes[index].boxes[0]?.component;
+    const set = (name, value) => context.setDimension({ name, dimensionState: { value, brushing: false } });
+    const select = range => {
+      context.getFilter("cases").requestSetContinuousFilterRange.state = { dimId: 0, range, brushing: false };
+    };
+    // Wait for each replacement to reach its renderer, including asynchronous GLB parsing.
+    const scene = index => viewer(index)?.modelRoot ?? viewer(index)?.meshRenderer?.tm3;
+    let previous = [];
+    const changed = index => scene(index) && scene(index) !== previous[index];
+    const requests = () => {
+      previous = [0, 1, 2].map(scene);
+      return reads.splice(0).sort();
+    };
+    const cameras = () => [viewer(0).camera.zoom, viewer(2).controls.getDistance()];
+    return { context, viewer, set, select, changed, requests, cameras };
+  });
+
+  async function checkUpdates(indices, expected) {
+    await page.waitForFunction(({ f, indices }) => indices.every(f.changed), { f: fixture, indices });
+    assert.deepEqual(await fixture.evaluate(f => f.requests()), expected.sort());
+  }
+
+  await checkUpdates([0, 1, 2], ["A/100_5.tm3", "A/250_5.tm3", "B/100_5.glb"]);
+  const cameras = await fixture.evaluate(f => {
+    const mesh = f.viewer(0);
+    mesh.camera.zoom = 2;
+    mesh.camera.updateProjectionMatrix();
+    const model = f.viewer(2);
+    model.camera.position.lerp(model.controls.target, 0.25);
+    model.controls.update();
+    f.set("timeA", 120);
+    return f.cameras();
+  });
+  await checkUpdates([0], ["A/120_5.tm3"]);
+  await fixture.evaluate(f => f.set("station", 6));
+  await checkUpdates([0, 1, 2], ["A/120_6.tm3", "A/250_6.tm3", "B/100_6.glb"]);
+  assert.deepEqual(await fixture.evaluate(f => f.cameras()), cameras);
+
+  await fixture.evaluate(f => f.select([3, 4]));
+  await page.waitForFunction(f => !f.viewer(0) && !f.viewer(1), fixture);
+  await fixture.evaluate(f => {
+    f.set("timeB", 300);
+    f.select([2, 2]);
+  });
+  await checkUpdates([0, 1], ["B/120_6.tm3", "B/300_6.tm3"]);
+  await fixture.evaluate(f => f.context.dispose());
 });
 
 test("pinning a viewer group keeps typed IDs and its highlight binding on reopening", async t => {
@@ -355,6 +479,67 @@ test("pinning a viewer group keeps typed IDs and its highlight binding on reopen
     return data;
   });
   assert.deepEqual(result, { pinned: ["7"], dataset: "study", highlight: "second", outline: "4px" });
+});
+
+test("SVG and WebGL profiles read a named source for the selected cases only", async t => {
+  const page = await openPage(t, "/build/obsidian/manifest.json");
+  await page.setContent("<!doctype html><main></main>");
+  const fixture = await page.evaluateHandle(async () => {
+    const { Context } = await import("/build/dbslice.js");
+    const context = new Context();
+    const items = [{ itemId: "A", loss: 10 }, { itemId: "B", loss: 20 }];
+    const source = {
+      id: "exitLoss", type: "lineSeries", urlTemplate: "./items/${itemId}/profile.json",
+      transform: "lineSeriesFromLines",
+    };
+    const data = { filterId: "cases", sourceId: "exitLoss" };
+    const reads = [];
+    const [board] = await context.addSessionFromSpec({
+      datasets: [{ id: "study", items, sources: [source] }],
+      filters: [{ id: "cases", datasetId: "study", state: [{ property: "loss", range: [10, 10] }] }],
+      boards: [{ id: "profiles", plots: [{ type: "LineSeries", data }, { type: "LineSeriesGL", data }] }],
+    }, {
+      embedded: true,
+      readAsset(url, signal) {
+        signal.throwIfAborted();
+        reads.push(url);
+        const { loss } = items.find(row => url === "./items/" + row.itemId + "/profile.json");
+        return [{ x: 0, y: loss }, { x: 1, y: loss + 1 }];
+      },
+    });
+    board.make(document.querySelector("main"));
+    const gl = board.boxes[1].component;
+    const select = range => {
+      context.getFilter("cases").requestSetContinuousFilterRange.state = { dimId: 0, range };
+    };
+    return { context, gl, reads, select };
+  });
+
+  async function checkProfiles(expected) {
+    await page.waitForFunction(({ fixture, count }) =>
+      document.querySelectorAll(".plot-series").length === count &&
+      fixture.gl.lineRenderer?.lines.length === count, { fixture, count: expected.length });
+    const profiles = await fixture.evaluate(({ gl }) => {
+      const sample = profile => [profile.itemId, profile.data[0].y];
+      return [
+        Array.from(document.querySelectorAll(".plot-series"), node => sample(node.__data__)).sort(),
+        gl.lineRenderer.lines.map(line => sample(line.userData.seriesData)).sort(),
+      ];
+    });
+    assert.deepEqual(profiles, [expected, expected]);
+  }
+
+  await checkProfiles([["A", 10]]);
+  await fixture.evaluate(f => f.select([30, 40]));
+  await checkProfiles([]);
+  assert.deepEqual(await fixture.evaluate(f => [...new Set(f.reads)]), ["./items/A/profile.json"]);
+  await fixture.evaluate(f => f.select([]));
+  await checkProfiles([["A", 10], ["B", 20]]);
+  const spec = await fixture.evaluate(({ context }) => context.toSpec());
+  for (const plot of spec.boards[0].plots) {
+    assert.deepEqual(plot.data, { filterId: "cases", sourceId: "exitLoss" });
+  }
+  await fixture.evaluate(({ context }) => context.dispose());
 });
 
 test("out-of-order boards share profiles and load static models through the host", async t => {

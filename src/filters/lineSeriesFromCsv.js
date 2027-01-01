@@ -6,6 +6,18 @@
 import * as d3 from "d3v7";
 import { createSeriesEntry } from "./createSeriesEntry.js";
 
+const column = { type: "string", pattern: "\\S" };
+
+export const csvFields = {
+  xProperty: column,
+  yProperty: column,
+  skipFirstLine: { type: "boolean" },
+  skipFirstNLines: { type: "integer", minimum: 0 },
+  skipCommentLines: { type: "boolean" },
+  skipCommentChar: { type: "string", minLength: 1, maxLength: 1 },
+  spaceSeparated: { type: "boolean" },
+};
+
 function lineSeriesFromCsv(rawData, itemsOnPlot = [], config = {}) {
   const series = [];
 

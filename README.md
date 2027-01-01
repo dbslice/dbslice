@@ -455,8 +455,67 @@ other listeners. An idle board requests no animation frames.
   can be JSON text or a decoded array, `{ items, series }` or `{ data, header }`.
   Return an `ArrayBuffer` for a [self-contained GLB](docs/FIGURE_FORMAT.md#gltfviewer)
   or TM3 surface. A tile manifest lists its GLBs in `data.tiles`.
-  The loader reads selected tiles on demand. Named `datasets[].sources`
-  are preserved as a catalogue. Source lookup and transforms are pending.
+  The loader reads selected tiles on demand.
+
+**Named profile sources**
+
+To read profiles only for selected cases, add a source to the dataset's
+`sources` array. Each ID belongs to that dataset.
+
+```json
+{
+  "id": "exitLoss",
+  "type": "lineSeries",
+  "urlTemplate": "./items/${itemId}/profile.json",
+  "transform": "lineSeriesFromLines"
+}
+```
+
+Both `LineSeries` and `LineSeriesGL` accept the same bindings.
+
+```json
+{ "type": "LineSeries", "data": { "filterId": "cases", "sourceId": "exitLoss" } }
+```
+
+The filter identifies the dataset. To pin a comparison, use
+`data: { datasetId: "stator", sourceId: "exitLoss", itemIds: [7, "A"] }`.
+An empty list shows no profiles. Set `data.maxItems` to limit reads to the
+first cases in selection order. `layout.filterId` can link highlights separately.
+
+For file sources, the host receives one URL per requested case with
+`${itemId}` encoded as a path component. The host can read from disk,
+an in-memory cache or HTTP through `readAsset(url, signal)`.
+The default `lineSeriesFromLines` transform accepts an array of `{ x, y }`
+points or its JSON representation. For CSV text use `lineSeriesFromCsv`
+with optional `config.xProperty` and `config.yProperty` for the column names.
+Both transforms accept `config.cProperty` for a metadata colour key.
+
+The same binding works for profiles held in memory or calculated by
+another plot. Each of these is an alternative entry in `dataset.sources`.
+
+```json
+[
+  {
+    "id": "exitLoss", "type": "lineSeries",
+    "data": { "series": [{ "itemId": 7, "data": [{ "x": 0, "y": 1 }, { "x": 1, "y": 4 }] }] }
+  },
+  {
+    "id": "cutLoss", "type": "lineSeries", "derivedDataName": "exitCut",
+    "config": { "joinSegments": true }
+  }
+]
+```
+
+The second entry reads the current rows of the Context's `exitCut` store.
+Use `joinSegments` for mesh cuts. Omit it for rows of `{ x, y }` points.
+
+In-memory and derived profiles update as you drag a brush. File reads
+start on mount and after release. Set `updateDuringBrushing` on the source
+to override this default. Pinned cases keep their selection.
+
+The session saves the binding and source declaration, including any inline
+samples. To reopen a session, supply `readAsset` for external files and
+recreate live calculations for derived profiles.
 
 **Plot groups**
 
@@ -481,6 +540,56 @@ alone. Automatic groups can combine `plots` and a `ctrl` template for
   }
 }
 ```
+
+**Viewer sources and dimensions**
+
+To compare two times at the same station, add a source to the dataset's
+`sources` catalogue. Use `triMesh` for TM3 and `gltf` for GLB.
+
+```json
+{
+  "id": "mach",
+  "type": "triMesh",
+  "urlTemplate": "./items/${itemId}/mach_${time}_${station}.tm3",
+  "dimensions": {
+    "time": { "min": 0, "max": 500, "step": 1 },
+    "station": { "min": 0, "max": 20, "step": 1 }
+  }
+}
+```
+
+Declare `timeA`, `timeB` and `station` in the session's `dimensions` array,
+each with a `name` and an initial `value`. The following group uses `timeA`.
+Make a second group with `"time": "timeB"` and keep the station binding.
+
+```json
+{
+  "type": "PlotGroup",
+  "data": { "filterId": "cases" },
+  "ctrl": {
+    "type": "TriMesh3D",
+    "data": {
+      "sourceId": "mach",
+      "dimensions": { "time": "timeA", "station": "station" }
+    }
+  }
+}
+```
+
+- A string names a live Context dimension. A number fixes the value, so
+  `"time": 100` keeps a reference view at one time. Bind every dimension
+  in the source. Omit `dimensions` for a file that varies only by case.
+- A group supplies the case and dataset to each viewer. Pin a group with
+  `data: { datasetId: "stator", itemIds: [7, "A"] }`. For an individual
+  viewer, add `datasetId` and a single `itemId` alongside `sourceId`.
+- The file value is the closest available sample to
+  `(value + offset) * multiplier`. The defaults are 0 and 1. Samples start
+  at `min` and advance by `step` up to `max`. Ties select the higher sample
+  and out-of-range values select the nearest endpoint.
+- A viewer reads through the host on mount and when its file changes.
+  By default, dragging a slider waits for release. Set
+  `updateDuringBrushing: true` on the source for live previews. Changing
+  the sample preserves a chosen camera view.
 
 **Saving a session**
 

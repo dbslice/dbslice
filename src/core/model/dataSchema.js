@@ -11,6 +11,8 @@ export const itemId = {
   ],
 };
 
+export const itemIds = { type: "array", items: itemId, uniqueItems: true };
+
 export const property = { ...nonblank, not: { const: "itemId" } };
 export const category = { type: ["number", "string"] };
 
@@ -60,3 +62,12 @@ export const seriesSchema = {
     properties: { itemId, label: { type: "string" }, cKey: category, data: points },
   },
 };
+
+// Dataset columns and source dimensions become keys on ordinary objects.
+function propertyNameSchema() {
+  return {
+    ...nonblank,
+    not: { enum: [...Object.getOwnPropertyNames(Object.prototype), "prototype"] },
+  };
+}
+export const propertyName = /* @__PURE__ */ propertyNameSchema();

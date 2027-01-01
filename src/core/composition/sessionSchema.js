@@ -35,12 +35,10 @@ const plots = list({ $ref: "#/$defs/plot" });
 
 function plotSchema(definitions) {
   const template = {
-    $ref: "#/$defs/plot",
-    properties: { position: record(dimensions) },
     oneOf: definitions.filter(definition => definition.templateSchema)
-      .map(({ type, templateSchema }) => ({
-        properties: { type: { const: type }, data: templateSchema },
-      })),
+      .map(({ type, schema, templateSchema }) => record({
+        type: { const: type }, position: record(dimensions), ...schema, data: templateSchema,
+      }, ["type", "data"])),
   };
   // Select the branch by name so an invalid axis is diagnosed on the right plot.
   const variants = definitions.map(({ type, schema, container }) => {

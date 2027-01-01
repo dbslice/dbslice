@@ -8,6 +8,7 @@ export { sessionSchema } from './core/composition/sessionSchema.js';
 export { WebGLManager } from './core/services/WebGLManager.js';
 export { Board } from './core/Board.js';
 export { Dataset } from './core/model/Dataset.js';
+export { Source } from './core/model/Source.js';
 export { Filter } from './core/model/Filter.js';
 export {
   BarChartRenderer, HistogramRenderer, LineSeriesRenderer, ScatterRenderer, svgToPng,

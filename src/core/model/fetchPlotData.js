@@ -1,10 +1,32 @@
-// Resolve declarative plot data sources and apply the selected transform.
+// Read per-case results in order and adapt direct JavaScript requests.
 //
-// fetchPlotData reads a snapshot of the selection. The caller owns requestState
-// and retains it only for a result that the plot accepts.
+// readItems is shared by named sources and direct requests. Only the direct
+// JavaScript path uses fetch, custom callbacks and legacy indexed dimensions.
 
 import { getDataFilterFunc } from "../../filters/getDataFilterFunc.js";
 import * as d3 from "d3v7";
+
+export function sourceFromFetchData(settings) {
+  if (!settings || !Object.keys(settings).length) {
+    return null;
+  }
+  return {
+    fetchData: settings,
+    perItem: !!settings.urlTemplate,
+    config: settings.dataFilterConfig,
+    get dimensionNames() {
+      return settings.getUrlFromDimensions?.dimensionNames;
+    },
+    get derivedDataName() {
+      return settings.derivedDataName;
+    },
+    // Indexed JavaScript requests have always followed slider previews.
+    updateDuringBrushing: !!settings.getUrlFromDimensions,
+    read(query) {
+      return readRequest(settings, query);
+    },
+  };
+}
 
 async function readData(url, { csv, text, buffer, signal }) {
   const response = await fetch(url, { signal });
@@ -56,7 +78,57 @@ function resolveDimensionUrl(settings, dimensions) {
   return url;
 }
 
-async function fetchPlotData(fetchData, derivedData, dimensions, requestState = {}) {
+// A direct request and a named source use the same ordered snapshot.
+function itemConfig(config, dataset, ids) {
+  if (!dataset) {
+    if (!config) {
+      return config;
+    }
+    const result = { ...config };
+    for (const field of ["itemLabels", "cPropertyValues"]) {
+      if (config[field]) {
+        result[field] = config[field].slice(0, ids.length);
+      }
+    }
+    return result;
+  }
+
+  const byId = new Map(dataset.data.map(row => [row.itemId, row]));
+  const rows = ids.map(id => byId.get(id));
+  const result = { ...config, itemLabels: rows.map(row => row?.label) };
+  if (config?.cProperty) {
+    result.cPropertyValues = rows.map(row => row?.[config.cProperty]);
+  }
+  return result;
+}
+
+export async function readItems({ urlTemplate, ids, dataset, config, read, encodeIds = false }) {
+  const snapshot = itemConfig(config, dataset, ids);
+  const urls = ids.map(id => encodeIds
+    ? urlTemplate.replaceAll("${itemId}", () => encodeURIComponent(id))
+    : urlTemplate.replace("${itemId}", () => id));
+  let payload;
+  if (read) {
+    payload = await Promise.all(urls.map(url => read(url)));
+  } else {
+    payload = urls.length === 1 ? { url: urls[0], itemId: ids[0] } : { urls, itemIds: ids.slice() };
+  }
+  return { payload, config: snapshot };
+}
+
+// Keep the standalone JavaScript call for callers with an array of stores.
+export async function fetchPlotData(settings, stores, dimensions, requestState) {
+  const store = stores?.find(entry => entry.name === settings.derivedDataName);
+  return readRequest(settings, { derivedData: store?.data, dimensions, requestState });
+}
+
+async function readRequest(settings, query) {
+  const { dataset, derivedData, dimensions, requestState = {} } = query;
+  const signal = query.signal ?? settings.signal;
+  if (settings.resolve) {
+    return settings.resolve(signal);
+  }
+  const fetchData = { ...settings, signal };
   const callback = fetchData.formatDataFunc || fetchData.dataFilterFunc;
   const transform = callback || getDataFilterFunc(fetchData.dataFilterType);
   const urlOnly = fetchData.dataMode === "url";
@@ -69,38 +141,28 @@ async function fetchPlotData(fetchData, derivedData, dimensions, requestState = 
     const url = fetchData.url;
     payload = urlOnly ? { url } : await readData(url, fetchData);
   } else if (fetchData.urlTemplate !== undefined) {
-    if (!fetchData.itemIds) {
+    const ids = query.itemIds ?? fetchData.itemIds;
+    if (!ids) {
       return null;
     }
 
     // Snapshot the same prefix of IDs, labels and colour keys before starting any reads.
-    const limit = Math.max(0, fetchData.maxItems ?? fetchData.itemIds.length);
-    itemsOnPlot = fetchData.itemIds.slice(0, limit);
-    if (config) {
-      config = { ...config };
-      if (config.itemLabels) {
-        config.itemLabels = config.itemLabels.slice(0, limit);
-      }
-      if (config.cPropertyValues) {
-        config.cPropertyValues = config.cPropertyValues.slice(0, limit);
-      }
-    }
-
-    const urls = itemsOnPlot.map((itemId) => fetchData.urlTemplate.replace("${itemId}", itemId));
-    if (urlOnly) {
-      payload = urls.length === 1
-        ? { url: urls[0], itemId: itemsOnPlot[0] }
-        : { urls, itemIds: itemsOnPlot.slice() };
-    } else {
-      // Promise.all keeps each response at the position of its source item.
-      payload = await Promise.all(urls.map((url) => readData(url, fetchData)));
-    }
+    const limit = Math.max(0, fetchData.maxItems ?? ids.length);
+    itemsOnPlot = ids.slice(0, limit);
+    const results = await readItems({
+      urlTemplate: fetchData.urlTemplate,
+      ids: itemsOnPlot,
+      dataset,
+      config,
+      read: urlOnly ? null : url => readData(url, fetchData),
+    });
+    payload = results.payload;
+    config = results.config;
   } else if (fetchData.derivedDataName !== undefined) {
-    const store = derivedData?.find((entry) => entry.name === fetchData.derivedDataName);
-    if (!store) {
+    if (!derivedData) {
       return null;
     }
-    payload = store.data;
+    payload = derivedData;
   } else if (fetchData.getUrlFromDimensions !== undefined) {
     dimensionUrl = resolveDimensionUrl(fetchData.getUrlFromDimensions, dimensions);
     if (dimensionUrl === undefined) {
@@ -132,5 +194,3 @@ async function fetchPlotData(fetchData, derivedData, dimensions, requestState = 
   }
   return result;
 }
-
-export { fetchPlotData };

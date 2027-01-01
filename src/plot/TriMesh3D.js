@@ -14,21 +14,17 @@ import { bindMeshCutDrag, clearMeshCutGuide, previewMeshCut } from "./meshCutGui
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
+import { Source } from "../core/model/Source.js";
+import { commonLayout, emptyState, margin, modelData, nonblank } from "./plotSchema.js";
 
 export const type = "TriMesh3D";
 export const surface = "webgl";
-export { itemUrlTemplate as templateSchema } from "./plotSchema.js";
+export { modelTemplate as templateSchema } from "./plotSchema.js";
 
 const flag = { type: "boolean" };
 const ticks = { type: "integer", minimum: 1, maximum: 50 };
 export const schema = {
-  data: {
-    type: "object",
-    additionalProperties: false,
-    required: ["url"],
-    properties: { url: nonblank, itemId },
-  },
+  data: modelData,
   layout: {
     type: "object",
     additionalProperties: false,
@@ -68,11 +64,14 @@ export const schema = {
   state: emptyState,
 };
 
-export function prepareInputs(inputs) {
+export function prepareInputs(inputs, resources) {
   const cuts = inputs.layout?.cuts ?? [];
   const names = new Set(cuts.map(cut => cut.dimensionName ?? "dim1"));
   if (names.size !== cuts.length) {
     throw new TypeError("Expected distinct dimension names in layout.cuts.");
+  }
+  if (resources && inputs.data.sourceId) {
+    return { ...inputs, source: Source.resolve(inputs.data, resources, "triMesh", loadData) };
   }
   return inputs;
 }
@@ -662,8 +661,18 @@ export class Component extends WebGLPlotBase {
 
     const wasPlanar = Boolean(this.camera?.isOrthographicCamera);
     const projectionChanged = this.camera && wasPlanar !== this.twoD;
-    if (projectionChanged || (this.twoD && !previousBounds?.equals(this.bounds))) {
+    if (projectionChanged || (wasPlanar && !previousBounds)) {
       this.releaseCamera();
+    } else if (wasPlanar && !previousBounds.equals(this.bounds)) {
+      // Follow the new section centre without losing the pan, zoom or reset view.
+      const shift = this.bounds.getCenter(new THREE.Vector3());
+      shift.sub(previousBounds.getCenter(new THREE.Vector3()));
+      this.camera.position.add(shift);
+      this.controls?.target.add(shift);
+      this.controls?.position0.add(shift);
+      this.controls?.target0.add(shift);
+      this.resizeCamera();
+      this.camera.updateMatrixWorld();
     }
     this.ensureCamera();
     this.ensureControls();

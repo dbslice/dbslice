@@ -56,9 +56,10 @@ export async function prepareSession(session, lookups, options) {
   try {
     for (const spec of session.boards) {
       assets = new BoardAssets(options);
+      const boardResources = { ...resources, readAsset: assets.read, signal: assets.signal };
       const boxes = [];
       for (const plot of spec.plots) {
-        boxes.push(await createSessionBox(plot, resources, assets, collectSelection));
+        boxes.push(await createSessionBox(plot, boardResources, collectSelection));
       }
       boards.push(Board.fromSpec(spec, boxes, { assets, embedded: options.embedded }));
       assets = undefined; // The board now owns these reads.

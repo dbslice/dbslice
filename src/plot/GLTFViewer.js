@@ -7,12 +7,13 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { validateGLB } from "../filters/validateGLB.js";
 import { shadeGltfMesh } from "../renderers/shadeGltfMesh.js";
-import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
+import { Source } from "../core/model/Source.js";
+import { commonLayout, emptyState, margin, modelData, nonblank } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 export const type = "GLTFViewer";
 export const surface = "webgl";
-export { itemUrlTemplate as templateSchema } from "./plotSchema.js";
+export { modelTemplate as templateSchema } from "./plotSchema.js";
 
 const vector = {
   type: "array",
@@ -21,12 +22,7 @@ const vector = {
   items: { type: "number" },
 };
 export const schema = {
-  data: {
-    type: "object",
-    additionalProperties: false,
-    required: ["url"],
-    properties: { url: nonblank, itemId },
-  },
+  data: modelData,
   layout: {
     type: "object",
     additionalProperties: false,
@@ -42,7 +38,7 @@ export const schema = {
   state: emptyState,
 };
 
-export function prepareInputs(inputs) {
+export function prepareInputs(inputs, resources) {
   const { layout = {} } = inputs;
   const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
   for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
@@ -56,6 +52,9 @@ export function prepareInputs(inputs) {
   const [u, v, w] = cameraUp;
   if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
     throw new TypeError("The camera direction and up vector must not be parallel.");
+  }
+  if (resources && inputs.data.sourceId) {
+    return { ...inputs, source: Source.resolve(inputs.data, resources, "gltf", loadData) };
   }
   return inputs;
 }
@@ -227,7 +226,7 @@ export class Component extends WebGLPlotBase {
     this.modelRenderer = null;
     this._lastSource = null;
     this._pendingModel = null;
-    this._fitOnResize = false;
+    this._autoFit = false;
   }
 
   get modelRoot() {
@@ -249,14 +248,14 @@ export class Component extends WebGLPlotBase {
   }
 
   onControlsChange() {
-    // Keep a user-selected or synchronised view when a pane changes width.
-    this._fitOnResize = false;
+    // Keep a user-selected or synchronised view across resizes and model changes.
+    this._autoFit = false;
   }
 
   resizeCamera() {
     const aspect = this.camera?.aspect;
     super.resizeCamera();
-    if (this._fitOnResize && aspect !== this.camera?.aspect) {
+    if (this._autoFit && aspect !== this.camera?.aspect) {
       this.fitCamera();
     }
   }
@@ -264,7 +263,7 @@ export class Component extends WebGLPlotBase {
   fitCamera() {
     frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
     // Framing can fire a controls change. Resume fitting after that event.
-    this._fitOnResize = true;
+    this._autoFit = true;
   }
 
   resetView() {
@@ -273,6 +272,13 @@ export class Component extends WebGLPlotBase {
     }
     this.fitCamera();
     this.requestRender();
+  }
+
+  requestDataUpdate() {
+    // A parse can outlive its file read. Retire it as soon as a replacement
+    // is requested, even while the previous bytes are still in this.data.
+    this._pendingModel = null;
+    super.requestDataUpdate();
   }
 
   async updateContent() {
@@ -318,7 +324,8 @@ export class Component extends WebGLPlotBase {
 
       this.modelRenderer ??= new Renderer({ scene: this.scene });
       this.modelRenderer.update({ gltf });
-      if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
+      const shared = this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position;
+      if (!shared && (!this._lastSource || this._autoFit)) {
         this.fitCamera();
       }
       this._lastSource = source;

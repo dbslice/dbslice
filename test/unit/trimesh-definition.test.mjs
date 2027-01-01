@@ -117,6 +117,44 @@ test("a standalone mesh keeps its cut on recolour and releases only its own reso
   assert.deepEqual(scene.children, [light]);
 });
 
+test("changing station preserves planar controls and resets to the new section centre", () => {
+  const component = new TriMesh3D.Component();
+  Object.defineProperties(component, {
+    plotAreaWidth: { value: 300 },
+    plotAreaHeight: { value: 200 },
+  });
+  component.ensureControls = () => {};
+  component.initBindings();
+  component.data = readAsset();
+  component.updateContent();
+  const camera = component.camera;
+  const controls = new OrbitControls(camera);
+  component.controls = controls;
+  controls.target.fromArray(component.getCameraSpec().lookAt);
+  component.configureControls(controls);
+  camera.zoom = 3;
+  camera.position.y += 0.25;
+  controls.target.y += 0.25;
+
+  const replacement = readAsset();
+  const { vertices } = TriMesh3D.readTM3(replacement).getSurface(0, 0);
+  for (let i = 0; i < vertices.length; i += 3) {
+    vertices[i] = 100;
+  }
+  component.data = replacement;
+  component.updateContent();
+  assert.equal(component.camera, camera);
+  assert.equal(component.controls, controls);
+  assert.equal(camera.zoom, 3);
+  assert.deepEqual(controls.target.toArray(), [100, 0.75, 0.5]);
+  assert.ok(Math.abs(controls.target.clone().project(camera).z) < 1);
+  component.resetView();
+  assert.equal(camera.zoom, 1);
+  assert.ok(controls.target.distanceTo(new THREE.Vector3(100, 0.5, 0.5)) < 1e-10);
+  component.controls = null;
+  component.remove();
+});
+
 test("resetting a planar mesh restores the section centre and the original zoom", () => {
   const component = new TriMesh3D.Component();
   component.initBindings();

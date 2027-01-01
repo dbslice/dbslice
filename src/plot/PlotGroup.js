@@ -4,7 +4,7 @@
 
 import { ItemSelection } from "./ItemSelection.js";
 import { Plot } from "./Plot.js";
-import { commonLayout, emptyState, itemId, margin, nonblank } from "./plotSchema.js";
+import { commonLayout, emptyState, itemIds, margin, nonblank } from "./plotSchema.js";
 
 export const type = "PlotGroup";
 export const container = true;
@@ -15,7 +15,8 @@ export const schema = {
     additionalProperties: false,
     properties: {
       filterId: nonblank,
-      itemIds: { type: "array", items: itemId, uniqueItems: true },
+      datasetId: nonblank,
+      itemIds,
     },
   },
   layout: {
@@ -26,7 +27,7 @@ export const schema = {
   state: emptyState,
 };
 
-export function prepareInputs(inputs, resources) {
+export function prepareInputs(inputs, resources, template) {
   const { data = {}, plots = [], ctrl } = inputs;
   const follows = data.filterId !== undefined;
   const pinned = data.itemIds !== undefined;
@@ -36,38 +37,55 @@ export function prepareInputs(inputs, resources) {
   if (!ctrl && (follows || pinned)) {
     throw new TypeError("A group needs a ctrl template to select cases.");
   }
+  const needsDataset = pinned && ctrl?.data.sourceId != null;
+  if (needsDataset !== (data.datasetId != null)) {
+    throw new TypeError("Only a group pinning cases for a named source needs data.datasetId.");
+  }
   const placed = plots.filter(child => child.position?.x !== undefined);
   if (placed.length && (placed.length !== plots.length || ctrl)) {
     throw new TypeError("Cannot mix fixed positions with automatically arranged children.");
   }
-  return resources ? { ...inputs, autoLayout: !placed.length } : inputs;
+  if (!resources) {
+    return inputs;
+  }
+  const prepared = { ...inputs, autoLayout: !placed.length };
+  if (ctrl) {
+    prepared.controller = prepareController(ctrl, data, resources, template);
+  }
+  return prepared;
 }
 
-// A controller supplies the membership source and a deferred request for each new child.
-function prepareController(ctrl, data, loadItem) {
-  if (ctrl.fetchData) {
-    // Direct JavaScript and older board descriptions carry membership in fetchData.
-    const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } =
-      ctrl.fetchData;
-    return {
-      source: ctrl.fetchData,
-      position: ctrl.layout,
-      request: id => ({ ...request, url: urlTemplate.replace("${itemId}", () => id) }),
-    };
+// The template definition prepares one source. Each child supplies its own
+// item ID, subscriptions, cancellation and record of the last successful read.
+function prepareController(ctrl, data, resources, template) {
+  const { readAsset } = resources;
+  if (!readAsset) {
+    throw new TypeError(`A host readAsset function is required for ${ctrl.type}.`);
   }
-  const { filterId, itemIds } = data;
+  const binding = { ...data, getItemIdsFromFilter: data.filterId != null, autoFetchOnFilterChange: true };
+  if (ctrl.data.sourceId) {
+    const inputs = { ...ctrl, data: { ...data, ...ctrl.data } };
+    const { source } = template.prepareInputs(inputs, resources);
+    binding.sourceId = source.id;
+    return { binding, position: ctrl.position, source, inputs: () => ({ source }) };
+  }
   return {
-    source: {
-      filterId,
-      itemIds,
-      getItemIdsFromFilter: filterId != null,
-      autoFetchOnFilterChange: true,
-    },
+    binding,
     position: ctrl.position,
-    request(id) {
+    inputs(id) {
       const url = ctrl.data.url.replaceAll("${itemId}", () => encodeURIComponent(id));
-      return { resolve: signal => loadItem({ url }, signal) };
+      return { fetchData: { resolve: signal => template.loadData({ url }, readAsset, signal) } };
     },
+  };
+}
+
+// Direct JavaScript and older board descriptions carry membership in fetchData.
+function directController({ fetchData, layout }) {
+  const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } = fetchData;
+  return {
+    binding: fetchData,
+    position: layout,
+    inputs: id => ({ fetchData: { ...request, url: urlTemplate.replace("${itemId}", () => id) } }),
   };
 }
 
@@ -78,9 +96,12 @@ class PlotGroup extends Plot {
     super(options);
     this.ctrl = options.ctrl || null;
     this.autoLayout = options.autoLayout;
-    if (this.ctrl) {
-      this.controller = prepareController(this.ctrl, this.data, options.loadItem);
-    }
+    this.controller = options.controller ?? (this.ctrl && directController(this.ctrl));
+  }
+
+  canBindFilter(filter) {
+    const dataset = this.controller?.source?.dataset;
+    return !dataset || filter.datasetId === dataset.id;
   }
 
   toSpec() {
@@ -88,13 +109,8 @@ class PlotGroup extends Plot {
     if (!this.itemSelection?.selectionChanged) {
       return spec;
     }
-    const { highlightFilterId, itemIds } = this.itemSelection;
-    spec.data = this.filter ? { filterId: this.filter.id } : { itemIds: itemIds.slice() };
-    // Pinning cases stops membership updates but keeps their highlight source.
-    if (highlightFilterId != null &&
-      (spec.layout?.filterId !== undefined || highlightFilterId !== spec.data.filterId)) {
-      spec.layout = { ...spec.layout, filterId: highlightFilterId };
-    }
+    this.itemSelection.updateSpec(spec);
+    const { highlightFilterId } = this.itemSelection;
     if (spec.ctrl.layout?.filterId && highlightFilterId !== undefined) {
       spec.ctrl.layout.filterId = highlightFilterId;
     }
@@ -118,7 +134,7 @@ class PlotGroup extends Plot {
     this.boxState.sharedCamera ??= { position: null, quaternion: null, zoom: null };
 
     if (this.controller) {
-      this.itemSelection = new ItemSelection(this, this.controller.source, () => {
+      this.itemSelection = new ItemSelection(this, this.controller.binding, () => {
         this.requestUpdate();
       });
     }
@@ -163,9 +179,9 @@ class PlotGroup extends Plot {
       if (layout.title) {
         layout.title = layout.title.replaceAll("${itemId}", () => itemId);
       }
-      const fetchData = this.controller.request(itemId);
+      const inputs = this.controller.inputs(itemId);
       return this.boardServices.createItemBox(
-        this.ctrl.type, { itemId, layout, fetchData }, this.controller.position
+        this.ctrl.type, { itemId, layout, ...inputs }, this.controller.position
       );
     });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };

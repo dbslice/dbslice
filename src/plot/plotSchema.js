@@ -3,9 +3,9 @@
 // Each plot chooses its own inputs and adds its own display options.
 
 import { formatSpecifier } from "d3v7";
-import { category, checkItemIds, itemId, nonblank, seriesSchema } from "../core/model/dataSchema.js";
+import { category, checkItemIds, itemId, itemIds, nonblank, seriesSchema } from "../core/model/dataSchema.js";
 
-export { category, checkItemIds, itemId, nonblank, property } from "../core/model/dataSchema.js";
+export { category, checkItemIds, itemId, itemIds, nonblank, property } from "../core/model/dataSchema.js";
 
 const spacing = { type: "number", minimum: 0 };
 export const margin = {
@@ -21,11 +21,32 @@ export const commonLayout = {
 };
 
 export const emptyState = { type: "object", additionalProperties: false, properties: {} };
-export const itemUrlTemplate = {
+const modelSource = {
+  sourceId: nonblank,
+  dimensions: {
+    type: "object",
+    additionalProperties: { oneOf: [nonblank, { type: "number" }] },
+  },
+};
+
+// A single viewer identifies its own case. A template inherits the case
+// and dataset from its group, so it cannot also supply them here.
+export const modelData = {
   type: "object",
   additionalProperties: false,
-  required: ["url"],
-  properties: { url: { type: "string", pattern: "\\$\\{itemId\\}" } },
+  properties: { url: nonblank, itemId, datasetId: nonblank, ...modelSource },
+  if: { required: ["sourceId"] },
+  then: { required: ["datasetId", "itemId"], properties: { url: false } },
+  else: { required: ["url"], properties: { datasetId: false, dimensions: false } },
+};
+
+export const modelTemplate = {
+  type: "object",
+  additionalProperties: false,
+  properties: { url: { type: "string", pattern: "\\$\\{itemId\\}" }, ...modelSource },
+  if: { required: ["sourceId"] },
+  then: { properties: { url: false } },
+  else: { required: ["url"], properties: { dimensions: false } },
 };
 export const colour = { type: "string", pattern: "^#[a-fA-F0-9]{6}$" };
 export const colourMap = { type: "array", minItems: 1, items: colour };
@@ -144,10 +165,25 @@ export const lineLayout = {
 export const lineData = {
   type: "object",
   additionalProperties: false,
-  anyOf: [{ required: ["series"] }, { required: ["filterId"] }],
+  if: { required: ["sourceId"] },
+  then: {
+    description: "Choose a filterId or pin itemIds on a datasetId for this source.",
+    oneOf: [{ required: ["filterId"] }, { required: ["datasetId", "itemIds"] }],
+    not: { required: ["series"] },
+  },
+  else: { anyOf: [{ required: ["series"] }, { required: ["filterId"] }] },
+  dependentRequired: {
+    datasetId: ["sourceId", "itemIds"],
+    itemIds: ["sourceId", "datasetId"],
+    maxItems: ["sourceId"],
+  },
   properties: {
     filterId: nonblank,
     series: seriesSchema,
+    sourceId: nonblank,
+    datasetId: nonblank,
+    itemIds,
+    maxItems: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
 };
 

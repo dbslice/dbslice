@@ -252,10 +252,14 @@ class Context extends BaseContext {
     store.newData.state = true;
   }
 
+  getDimension(name) {
+    return this.sharedState.state.dimensions.find(entry => entry.name === name);
+  }
+
   createDimension(data) {
     this._assertActive();
     const dimensions = this.sharedState.state.dimensions;
-    const existing = dimensions.find((entry) => entry.name === data.name);
+    const existing = this.getDimension(data.name);
     if (existing) {
       // Keep the current value and brushing state unless given a value, including zero.
       if (data.value !== null && data.value !== undefined) {
@@ -274,8 +278,7 @@ class Context extends BaseContext {
 
   setDimension(data) {
     this._assertActive();
-    const dimensions = this.sharedState.state.dimensions;
-    const dimension = dimensions.find((entry) => entry.name === data.name);
+    const dimension = this.getDimension(data.name);
     if (dimension) {
       dimension.state = data.dimensionState;
     }
@@ -287,7 +290,7 @@ class Context extends BaseContext {
     signal = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
     signal.throwIfAborted();
     const { getDataset, getFilter } = this.sharedState.services;
-    const lookups = { getDataset, getFilter };
+    const lookups = { getDataset, getFilter, getDimension: name => this.getDimension(name) };
     const session = readSessionSpec(input, lookups);
     for (const { id } of session.boards) {
       this._checkBoardId(id);

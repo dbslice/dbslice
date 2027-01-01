@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Dataset } from "../../src/core/model/Dataset.js";
-import { initLineSelection, selectedLineSeries } from "../../src/plot/ItemSelection.js";
+import { initLineSelection, selectedLineSeries } from "../../src/plot/LineSeries.js";
 import * as LineSeries from "../../src/plot/LineSeries.js";
 import * as LineSeriesGL from "../../src/plot/LineSeriesGL.js";
 import { validatePlot } from "../../src/plot/validatePlot.js";

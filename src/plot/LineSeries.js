@@ -9,10 +9,13 @@ import { axisMargins, drawAxes, svgMargin } from "../renderers/svgAxes.js";
 import { drawColourLegend } from "../renderers/svgLegend.js";
 
 import { bindLineCuts } from "./bindLineCuts.js";
+import { checkJson, checkSchema } from "../core/model/checkJson.js";
+import { seriesSchema } from "../core/model/dataSchema.js";
+import { Source } from "../core/model/Source.js";
+import { ItemSelection } from "./ItemSelection.js";
 import {
-  canBindLineFilter, initLineSelection, lineColourDomain, prepareLineInputs, selectedLineSeries,
-} from "./ItemSelection.js";
-import { colour, emptyState, legendLayout, lineData, lineLayout, nonblank } from "./plotSchema.js";
+  colour, emptyState, legendLayout, lineData, lineLayout, nonblank, validateLineData,
+} from "./plotSchema.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "LineSeries";
@@ -37,8 +40,78 @@ export const schema = {
 };
 
 export function prepareInputs(inputs, resources) {
-  const prepared = prepareLineInputs(type, inputs, resources);
-  const { data, layout = {} } = prepared;
+  return prepareLineInputs(type, inputs, resources);
+}
+
+// Both surfaces accept the same profiles. A source supplies selected samples
+// on demand, while inline samples retain their full population.
+export function prepareLineInputs(type, inputs, resources) {
+  const { data, layout } = inputs;
+  function checkProfiles(resolved) {
+    validateLineData(resolved, layout);
+    checkMean(resolved, layout);
+  }
+  if (!resources) {
+    checkProfiles(data);
+    return inputs;
+  }
+
+  const prepared = { ...inputs, spec: { type, ...inputs } };
+  if (data.sourceId) {
+    const source = Source.resolve(data, resources, "lineSeries");
+    // Check resident profiles once, including cases outside the current brush.
+    checkProfiles(source.data ?? data);
+    prepared.source = source;
+    if (!source.data) {
+      prepared.checkData = result => {
+        if (result.series.length) {
+          checkJson(result.series, "data.series");
+          checkSchema(result.series, seriesSchema, "data.series");
+          checkProfiles(result);
+        }
+      };
+    }
+    return prepared;
+  }
+  if (!data.filterId) {
+    checkProfiles(data);
+    return prepared;
+  }
+
+  const filter = resources.getFilter(data.filterId);
+  if (!filter) {
+    throw new TypeError(`Unknown filter "${data.filterId}".`);
+  }
+  const dataset = resources.getDataset(filter.datasetId);
+  if (!dataset?.data) {
+    throw new TypeError(`Missing dataset for filter "${data.filterId}".`);
+  }
+  const series = data.series ?? dataset.series;
+  if (!series) {
+    throw new TypeError(`Missing series for ${type} on dataset "${dataset.id}".`);
+  }
+
+  // A programmatically registered table may never have passed a schema check.
+  if (!data.series && !dataset.spec) {
+    checkJson(series, "data.series");
+    checkSchema(series, seriesSchema, "data.series");
+  }
+  // Dataset already checked membership of its own declared profiles.
+  if (data.series || !dataset.spec) {
+    const ids = new Set(dataset.data.map(row => row.itemId));
+    for (const { itemId } of series) {
+      if (!ids.has(itemId)) {
+        throw new TypeError(`Unknown profile itemId "${itemId}" on dataset "${dataset.id}".`);
+      }
+    }
+  }
+
+  const resolved = { ...data, series };
+  checkProfiles(resolved);
+  return { ...prepared, data: resolved, filter };
+}
+
+function checkMean(data, layout = {}) {
   if (layout.xAxisMean && layout.yAxisMean) {
     throw new TypeError("Choose either layout.xAxisMean or layout.yAxisMean.");
   }
@@ -53,7 +126,6 @@ export function prepareInputs(inputs, resources) {
       counts.set(cKey, samples.length);
     }
   }
-  return prepared;
 }
 
 let nextClipId = 0;
@@ -579,6 +651,60 @@ function meanBands(series, axis) {
   return bands;
 }
 
+export function canBindLineFilter(plot, filter) {
+  const datasetId = plot.source
+    ? plot.source.dataset?.id
+    : plot.profileDatasetId ?? plot.filter?.datasetId;
+  return datasetId == null || filter.datasetId === datasetId;
+}
+
+export function initLineSelection(plot) {
+  if (!plot.source) {
+    plot.bindFilterFromData();
+    plot.profileDatasetId = plot.filter?.datasetId;
+    return;
+  }
+  const binding = plot.fetchData ?? plot.declaredData;
+  if (plot.source.perItem && binding) {
+    plot.itemSelection = new ItemSelection(plot, binding, () => plot.requestDataUpdate());
+    return;
+  }
+  plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
+}
+
+export function selectedLineSeries(plot) {
+  const series = plot.data?.series ?? [];
+  if (plot.source || !plot.filter) {
+    return series;
+  }
+  // Preserve sample coordinates, typed IDs and the original series order.
+  const selected = new Set(plot.filter.itemIdsInFilter.state.itemIds);
+  return series.filter(profile => selected.has(profile.itemId));
+}
+
+export function lineColourDomain(plot) {
+  const property = plot.layout.cSet ?? plot.source?.config?.cProperty;
+  if (Array.isArray(property)) {
+    return property;
+  }
+  const dataset = plot.source?.dataset;
+  if (dataset && property) {
+    return dataset.categoricalUniqueValues?.[property]
+      ?? [...new Set(dataset.data.map(row => row[property]))];
+  }
+  if (plot.source?.data?.series) {
+    return [...new Set(plot.source.data.series.map(row => row.cKey).filter(key => key !== undefined))];
+  }
+  const filter = plot.filter ?? plot.highlightFilter;
+  const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
+  if (domain || plot.source || !plot.filter) {
+    return domain;
+  }
+  // A plot can first mount while the filter excludes some colour keys.
+  const keys = (plot.data?.series ?? []).map(row => row.cKey).filter(key => key !== undefined);
+  return [...new Set(keys)];
+}
+
 export class Component extends SvgPlotBase {
   static componentType = type;
 
@@ -601,6 +727,9 @@ export class Component extends SvgPlotBase {
   }
 
   toSpec() {
+    if (this.itemSelection) {
+      return this.itemSelection.updateSpec(super.toSpec());
+    }
     return this.filteredSpec();
   }
 

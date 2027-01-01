@@ -8991,6 +8991,18 @@ function zoom$1() {
 
 // Convert per-item CSV responses to line series.
 
+const column = { type: "string", pattern: "\\S" };
+
+const csvFields = {
+  xProperty: column,
+  yProperty: column,
+  skipFirstLine: { type: "boolean" },
+  skipFirstNLines: { type: "integer", minimum: 0 },
+  skipCommentLines: { type: "boolean" },
+  skipCommentChar: { type: "string", minLength: 1, maxLength: 1 },
+  spaceSeparated: { type: "boolean" },
+};
+
 function lineSeriesFromCsv(rawData, itemsOnPlot = [], config = {}) {
   const series = [];
 
@@ -9124,7 +9136,7 @@ async function triMeshFromComponents(rawData, config) {
   return combined.buffer;
 }
 
-// Register transforms for the fetchPlotData context while preserving direct calls.
+// Register data transforms for named sources and direct JavaScript callers.
 
 function lineTransform(transform) {
   return (payload, context, config = {}) => {
@@ -9167,6 +9179,43 @@ function getDataFilterFunc(dataFilterType) {
   if (Object.hasOwn(transforms, dataFilterType)) {
     return transforms[dataFilterType];
   }
+}
+
+const cProperty = { type: "string", pattern: "\\S" };
+const sourceTransforms = {
+  lineSeriesFromLines: { type: "lineSeries", input: "json", fields: { cProperty } },
+  lineSeriesFromCsv: { type: "lineSeries", input: "text", fields: { cProperty, ...csvFields } },
+  lineSeriesFromDerivedData: {
+    type: "lineSeries", input: "derived", fields: { joinSegments: { type: "boolean" } },
+  },
+};
+
+function sourceTransform({ type, transform, derivedDataName }) {
+  const derived = derivedDataName !== undefined;
+  const name = transform ?? (derived ? "lineSeriesFromDerivedData" : "lineSeriesFromLines");
+  const entry = Object.hasOwn(sourceTransforms, name) && sourceTransforms[name];
+  if (!entry || entry.type !== type || (entry.input === "derived") !== derived) {
+    throw new TypeError(`Unsupported ${type} transform "${name}".`);
+  }
+  return {
+    apply(payload, context) {
+      // Removing a mesh cut publishes an empty row for that case.
+      if (derived) {
+        payload = payload.filter(row => row.data.length !== 0);
+      }
+      const result = transforms[name](payload, context);
+      if (context.itemsOnPlot && result.series.length !== context.itemsOnPlot.length) {
+        throw new TypeError("Expected one profile per requested case.");
+      }
+      // Direct transforms can use the numeric case ID as a fallback label.
+      for (const profile of result.series) {
+        profile.label = String(profile.label);
+      }
+      return result;
+    },
+    input: entry.input,
+    config: { type: "object", additionalProperties: false, properties: entry.fields },
+  };
 }
 
 var xhtml = "http://www.w3.org/1999/xhtml";
@@ -17673,7 +17722,29 @@ var faXmark = {
   icon: [384, 512, [128473, 10005, 10006, 10060, 215, "close", "multiply", "remove", "times"], "f00d", "M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"]
 };
 
-// Resolve declarative plot data sources and apply the selected transform.
+// Read per-case results in order and adapt direct JavaScript requests.
+
+function sourceFromFetchData(settings) {
+  if (!settings || !Object.keys(settings).length) {
+    return null;
+  }
+  return {
+    fetchData: settings,
+    perItem: !!settings.urlTemplate,
+    config: settings.dataFilterConfig,
+    get dimensionNames() {
+      return settings.getUrlFromDimensions?.dimensionNames;
+    },
+    get derivedDataName() {
+      return settings.derivedDataName;
+    },
+    // Indexed JavaScript requests have always followed slider previews.
+    updateDuringBrushing: !!settings.getUrlFromDimensions,
+    read(query) {
+      return readRequest(settings, query);
+    },
+  };
+}
 
 async function readData(url, { csv, text, buffer, signal }) {
   const response = await fetch(url, { signal });
@@ -17725,7 +17796,51 @@ function resolveDimensionUrl(settings, dimensions) {
   return url;
 }
 
-async function fetchPlotData(fetchData, derivedData, dimensions, requestState = {}) {
+// A direct request and a named source use the same ordered snapshot.
+function itemConfig(config, dataset, ids) {
+  if (!dataset) {
+    if (!config) {
+      return config;
+    }
+    const result = { ...config };
+    for (const field of ["itemLabels", "cPropertyValues"]) {
+      if (config[field]) {
+        result[field] = config[field].slice(0, ids.length);
+      }
+    }
+    return result;
+  }
+
+  const byId = new Map(dataset.data.map(row => [row.itemId, row]));
+  const rows = ids.map(id => byId.get(id));
+  const result = { ...config, itemLabels: rows.map(row => row?.label) };
+  if (config?.cProperty) {
+    result.cPropertyValues = rows.map(row => row?.[config.cProperty]);
+  }
+  return result;
+}
+
+async function readItems({ urlTemplate, ids, dataset, config, read, encodeIds = false }) {
+  const snapshot = itemConfig(config, dataset, ids);
+  const urls = ids.map(id => encodeIds
+    ? urlTemplate.replaceAll("${itemId}", () => encodeURIComponent(id))
+    : urlTemplate.replace("${itemId}", () => id));
+  let payload;
+  if (read) {
+    payload = await Promise.all(urls.map(url => read(url)));
+  } else {
+    payload = urls.length === 1 ? { url: urls[0], itemId: ids[0] } : { urls, itemIds: ids.slice() };
+  }
+  return { payload, config: snapshot };
+}
+
+async function readRequest(settings, query) {
+  const { dataset, derivedData, dimensions, requestState = {} } = query;
+  const signal = query.signal ?? settings.signal;
+  if (settings.resolve) {
+    return settings.resolve(signal);
+  }
+  const fetchData = { ...settings, signal };
   const callback = fetchData.formatDataFunc || fetchData.dataFilterFunc;
   const transform = callback || getDataFilterFunc(fetchData.dataFilterType);
   const urlOnly = fetchData.dataMode === "url";
@@ -17738,38 +17853,28 @@ async function fetchPlotData(fetchData, derivedData, dimensions, requestState = 
     const url = fetchData.url;
     payload = urlOnly ? { url } : await readData(url, fetchData);
   } else if (fetchData.urlTemplate !== undefined) {
-    if (!fetchData.itemIds) {
+    const ids = query.itemIds ?? fetchData.itemIds;
+    if (!ids) {
       return null;
     }
 
     // Snapshot the same prefix of IDs, labels and colour keys before starting any reads.
-    const limit = Math.max(0, fetchData.maxItems ?? fetchData.itemIds.length);
-    itemsOnPlot = fetchData.itemIds.slice(0, limit);
-    if (config) {
-      config = { ...config };
-      if (config.itemLabels) {
-        config.itemLabels = config.itemLabels.slice(0, limit);
-      }
-      if (config.cPropertyValues) {
-        config.cPropertyValues = config.cPropertyValues.slice(0, limit);
-      }
-    }
-
-    const urls = itemsOnPlot.map((itemId) => fetchData.urlTemplate.replace("${itemId}", itemId));
-    if (urlOnly) {
-      payload = urls.length === 1
-        ? { url: urls[0], itemId: itemsOnPlot[0] }
-        : { urls, itemIds: itemsOnPlot.slice() };
-    } else {
-      // Promise.all keeps each response at the position of its source item.
-      payload = await Promise.all(urls.map((url) => readData(url, fetchData)));
-    }
+    const limit = Math.max(0, fetchData.maxItems ?? ids.length);
+    itemsOnPlot = ids.slice(0, limit);
+    const results = await readItems({
+      urlTemplate: fetchData.urlTemplate,
+      ids: itemsOnPlot,
+      dataset,
+      config,
+      read: urlOnly ? null : url => readData(url, fetchData),
+    });
+    payload = results.payload;
+    config = results.config;
   } else if (fetchData.derivedDataName !== undefined) {
-    const store = derivedData?.find((entry) => entry.name === fetchData.derivedDataName);
-    if (!store) {
+    if (!derivedData) {
       return null;
     }
-    payload = store.data;
+    payload = derivedData;
   } else if (fetchData.getUrlFromDimensions !== undefined) {
     dimensionUrl = resolveDimensionUrl(fetchData.getUrlFromDimensions, dimensions);
     if (dimensionUrl === undefined) {
@@ -17865,6 +17970,9 @@ function plotSpec(plot, data) {
   if (plot.fetchData || (!plot.spec && plot.ctrl)) {
     throw new TypeError("Use the trusted board format to save custom requests and controllers.");
   }
+  if (!plot.spec && plot.source) {
+    throw new TypeError("Saving a source requires a session declaration.");
+  }
   const { title, icons, filterId } = plot.layout;
   const spec = plot.spec ? { ...plot.spec } : {
     type: plot.componentType,
@@ -17888,7 +17996,7 @@ class Plot extends Component$9 {
     super(options);
 
     this.spec = options.spec;
-    this.itemId = options.itemId ?? this.spec?.data?.itemId ?? null;
+    this.itemId = options.itemId ?? this.spec?.data?.itemId ?? options.data?.itemId ?? null;
     this.layout = options.layout ?? {};
     this.layout.icons ??= [];
     this.layout.margin ??= { top: 0, right: 0, bottom: 0, left: 0 };
@@ -17898,13 +18006,12 @@ class Plot extends Component$9 {
 
     this.data = options.data ?? {};
 
-    // Some board descriptions use an empty object for a plot with no source.
-    const source = options.fetchData;
-    const hasSource = source && Object.keys(source).length > 0;
-    this.fetchData = hasSource ? source : null;
+    this.source = options.source ?? sourceFromFetchData(options.fetchData);
+    this.checkData = options.checkData;
+    this.updateDuringBrushing = options.updateDuringBrushing ?? this.source?.updateDuringBrushing;
 
     // A fetch replaces this.data. Retain the original input for board export.
-    this.declaredData = this.fetchData ? options.data ?? null : null;
+    this.declaredData = this.source ? options.data ?? null : null;
 
     this.newData = true;
     this.fetchDataNow = true;
@@ -17933,6 +18040,15 @@ class Plot extends Component$9 {
     this.removed = false;
 
     this.setCommonIcons();
+  }
+
+  // Direct JavaScript callers can still inspect or replace their request settings.
+  get fetchData() {
+    return this.source?.fetchData ?? null;
+  }
+
+  set fetchData(settings) {
+    this.source = sourceFromFetchData(settings);
   }
 
   // Lifecycle
@@ -17973,13 +18089,13 @@ class Plot extends Component$9 {
     const updateId = ++this._updateId;
     const isCurrentUpdate = () => !this.removed && updateId === this._updateId;
 
-    if (this.fetchData && this.fetchDataNow) {
+    if (this.source && this.fetchDataNow) {
       const ready = await this.getData();
       if (!ready || !isCurrentUpdate()) {
         return;
       }
     }
-    if (this.fetchData && this.lastData === null) {
+    if (this.source && this.lastData === null) {
       return;
     }
 
@@ -18037,9 +18153,16 @@ class Plot extends Component$9 {
   createPlotArea() {}
 
   initBindings() {
-    const source = this.fetchData;
-    if (source?.getUrlFromDimensions) {
-      this.bindDimensions({ names: source.getUrlFromDimensions.dimensionNames });
+    const source = this.source;
+    if (source?.dimensionNames) {
+      this.bindDimensions({
+        names: source.dimensionNames,
+        onChange(name, { brushing }) {
+          if (!brushing || this.updateDuringBrushing) {
+            this.requestDataUpdate();
+          }
+        },
+      });
     }
     if (source?.derivedDataName) {
       this.bindDerivedData({ name: source.derivedDataName });
@@ -18051,7 +18174,7 @@ class Plot extends Component$9 {
   // Data requests
 
   async getData() {
-    if (this.removed || !this.fetchData || !this.fetchDataNow) {
+    if (this.removed || !this.source || !this.fetchDataNow) {
       return false;
     }
 
@@ -18071,22 +18194,19 @@ class Plot extends Component$9 {
     const isCurrentRequest = () => !request.signal.aborted && !this.fetchDataNow && !this.removed;
 
     try {
-      const { derivedData, dimensions } = this.contextState ?? {};
       const selection = this.itemSelection;
-      const useSelection = selection?.source === this.fetchData;
-      const source = useSelection ? selection.snapshot() : this.fetchData;
-      const options = { ...source, signal: request.signal };
-      if (this.derivedDataStore) {
-        options.derivedDataName = this.derivedDataStore.name;
-      }
-
       // Keep the resolved URL local until the plot accepts the result.
       const requestState = { ...this.requestState };
-      // Generated session children read assets through their host. They share
-      // the same cancellation, stale result and error handling as board requests.
-      const result = options.resolve
-        ? await options.resolve(request.signal)
-        : await fetchPlotData(options, derivedData, dimensions, requestState);
+      const result = await this.source.read({
+        itemId: this.itemId,
+        itemIds: selection?.itemIds,
+        maxItems: this.declaredData?.maxItems,
+        dataset: selection?.dataset,
+        dimensions: this.contextState?.dimensions,
+        derivedData: this.derivedDataStore?.data,
+        signal: request.signal,
+        requestState,
+      });
       if (!isCurrentRequest()) {
         return false;
       }
@@ -18097,15 +18217,14 @@ class Plot extends Component$9 {
         return false;
       }
 
-      this.setFetchError(null);
-      if (result.__noUpdate) {
-        return true;
+      if (!result.__noUpdate) {
+        this.checkData?.(result);
+        this.requestState = requestState;
+        this.data = result;
+        this.lastData = result;
+        this.newData = true;
       }
-
-      this.requestState = requestState;
-      this.data = result;
-      this.lastData = result;
-      this.newData = true;
+      this.setFetchError(null);
       return true;
     } catch (error) {
       if (isCurrentRequest()) {
@@ -18166,6 +18285,9 @@ class Plot extends Component$9 {
   }
 
   toJson() {
+    if (this.source && !this.fetchData) {
+      throw new TypeError("Use toSpec() to save a named source.");
+    }
     if (typeof this.componentType !== "string" || !this.componentType.trim()) {
       throw new TypeError("Cannot save a plot without a componentType.");
     }
@@ -18330,6 +18452,9 @@ class Plot extends Component$9 {
   bindDerivedData({ name, onChange = this.requestDataUpdate }) {
     if (this.removed) {
       return;
+    }
+    if (this.source?.id && this.source.derivedDataName && this.source.derivedDataName !== name) {
+      throw new TypeError("Choose a different named source to change the derived store.");
     }
 
     const previousStore = this.derivedDataStore;
@@ -20586,6 +20711,8 @@ const itemId = {
   ],
 };
 
+const itemIds = { type: "array", items: itemId, uniqueItems: true };
+
 const property = { ...nonblank, not: { const: "itemId" } };
 const category = { type: ["number", "string"] };
 
@@ -20636,6 +20763,429 @@ const seriesSchema = {
   },
 };
 
+// Dataset columns and source dimensions become keys on ordinary objects.
+function propertyNameSchema() {
+  return {
+    ...nonblank,
+    not: { enum: [...Object.getOwnPropertyNames(Object.prototype), "prototype"] },
+  };
+}
+const propertyName = /* @__PURE__ */ propertyNameSchema();
+
+// Resolve a named result within its dataset and read the requested cases.
+
+const dimension = {
+  type: "object",
+  required: ["min", "max", "step"],
+  additionalProperties: false,
+  properties: {
+    min: { type: "number" },
+    max: { type: "number" },
+    step: { type: "number", exclusiveMinimum: 0 },
+    offset: { type: "number" },
+    multiplier: { type: "number", not: { const: 0 } },
+  },
+};
+const sourceSchema = {
+  type: "object",
+  required: ["id", "type"],
+  additionalProperties: false,
+  description: "Supply one of url, urlTemplate, data or derivedDataName.",
+  oneOf: ["url", "urlTemplate", "data", "derivedDataName"].map(key => ({ required: [key] })),
+  if: { anyOf: [{ required: ["data"] }, { required: ["derivedDataName"] }] },
+  then: { properties: { type: { const: "lineSeries" }, dimensions: false } },
+  properties: {
+    id: nonblank,
+    title: nonblank,
+    type: { enum: ["lineSeries", "triMesh", "gltf", "tiles"] },
+    url: nonblank,
+    urlTemplate: nonblank,
+    data: {
+      type: "object",
+      required: ["series"],
+      additionalProperties: false,
+      properties: { series: seriesSchema },
+    },
+    derivedDataName: nonblank,
+    updateDuringBrushing: { type: "boolean" },
+    transform: nonblank,
+    config: { type: "object" },
+    dimensions: { type: "object", propertyNames: propertyName, additionalProperties: dimension },
+  },
+};
+
+function checkSourceItems(dataset, ids) {
+  checkSchema(ids, itemIds, "data.itemIds");
+  const rows = dataset.items ?? dataset.data;
+  if (!rows || !ids.length) {
+    return;
+  }
+  const population = new Set(rows.map(row => row.itemId));
+  for (const id of ids) {
+    if (!population.has(id)) {
+      throw new TypeError(`Unknown itemId "${id}" on dataset "${dataset.id}".`);
+    }
+  }
+}
+
+// Look up references before the dataset's rows or the board's host reader are required.
+function lookupSource(binding, resources, selection = binding) {
+  const { sourceId } = binding;
+  const { filterId, datasetId, itemId, itemIds } = selection;
+  const filter = filterId && resources.getFilter(filterId);
+  if (filterId && !filter) {
+    throw new TypeError(`Unknown filter "${filterId}".`);
+  }
+  const id = filter?.datasetId ?? datasetId;
+  const dataset = resources.getDataset(id);
+  if (!dataset) {
+    throw new TypeError(`Unknown dataset "${id}" for source "${sourceId}".`);
+  }
+  const source = dataset.sources?.find(entry => entry.id === sourceId);
+  if (!source) {
+    throw new TypeError(`Unknown source "${sourceId}" on dataset "${id}".`);
+  }
+  if (itemIds || itemId != null) {
+    checkSourceItems(dataset, itemIds ?? [itemId]);
+  }
+  checkBinding(source, binding.dimensions, resources);
+  return { dataset, source };
+}
+
+// A local dimension must occur in the template and have exactly one binding.
+// Only string bindings refer to shared state. A fixed value can be zero.
+function checkBinding(source, bindings = {}, resources) {
+  if (source.url || source.urlTemplate) {
+    checkTemplate(source);
+  }
+  const declared = source.dimensions ?? {};
+  for (const name of Object.keys(bindings)) {
+    if (!Object.hasOwn(declared, name)) {
+      throw new TypeError(`Unknown dimension "${name}" on source "${source.id}".`);
+    }
+  }
+  for (const name of Object.keys(declared)) {
+    if (!Object.hasOwn(bindings, name)) {
+      throw new TypeError(`Missing binding for dimension "${name}" on source "${source.id}".`);
+    }
+    const binding = bindings[name];
+    if (typeof binding !== "string" && !Number.isFinite(binding)) {
+      throw new TypeError(`Expected a live name or fixed number for dimension "${name}".`);
+    }
+    if (typeof binding === "string" && resources?.getDimension && !resources.getDimension(binding)) {
+      throw new TypeError(`Unknown Context dimension "${binding}" for source "${source.id}".`);
+    }
+  }
+}
+
+function checkTemplate({ id, urlTemplate, dimensions = {} }) {
+  const token = "${itemId}";
+  if (!urlTemplate?.includes(token)) {
+    throw new TypeError(`Source "${id}" requires a per-case urlTemplate containing ${token}.`);
+  }
+  const unused = new Set(Object.keys(dimensions));
+  for (const part of urlTemplate.split("${").slice(1)) {
+    const name = part.slice(0, part.indexOf("}"));
+    if (!part.includes("}") || (name !== "itemId" && !Object.hasOwn(dimensions, name))) {
+      throw new TypeError(`Unknown placeholder in source "${id}" urlTemplate.`);
+    }
+    if (name !== "itemId") {
+      unused.delete(name);
+    }
+  }
+  if (unused.size) {
+    throw new TypeError(`Unused dimension "${[...unused][0]}" in source "${id}" urlTemplate.`);
+  }
+}
+
+// Offsets use physical units. Available files form a grid starting at min.
+// Correct decimal noise at midpoints (0.15 / 0.1) and at grid boundaries.
+function cleanDecimal(number) {
+  return Number.isInteger(number) ? number : Number(number.toPrecision(15));
+}
+
+function sampleValue(value, { min, max, step, offset = 0, multiplier = 1 }) {
+  const index = cleanDecimal(((value + offset) * multiplier - min) / step);
+  const last = Math.floor(cleanDecimal((max - min) / step));
+  const sample = Math.max(0, Math.min(last, Math.round(index)));
+  const result = min + sample * step;
+  return Math.abs(result) <= Math.abs(min) * Number.EPSILON ? 0 : cleanDecimal(result);
+}
+
+class Source$1 {
+  static schema = sourceSchema;
+
+  static checkSpec(spec, path = "source") {
+    if (spec.data && (spec.transform || spec.config)) {
+      throw new TypeError(`Inline data at ${path} already contains resolved samples.`);
+    }
+    for (const [name, { min, max, step }] of Object.entries(spec.dimensions ?? {})) {
+      if (min > max) {
+        throw new TypeError(`Expected min <= max at ${path}.dimensions.${name}.`);
+      }
+      if ((max - min) / step > Number.MAX_SAFE_INTEGER) {
+        throw new TypeError(`Too many sample positions at ${path}.dimensions.${name}.`);
+      }
+    }
+  }
+
+  static resolve(binding, resources, expectedType, loadData) {
+    const { dataset, source } = lookupSource(binding, resources);
+    if (expectedType && source.type !== expectedType) {
+      throw new TypeError(`Expected a ${expectedType} source at "${source.id}", got "${source.type}".`);
+    }
+    if (!dataset.data) {
+      throw new TypeError(`Missing table for source "${source.id}".`);
+    }
+    return new Source$1(source, {
+      dataset, readAsset: resources.readAsset, dimensions: binding.dimensions, loadData,
+    });
+  }
+
+  constructor(spec, { dataset, readAsset, dimensions = {}, loadData } = {}) {
+    // A session has already checked the catalogue and its case membership.
+    if (!dataset?.spec || !dataset.sources?.includes(spec)) {
+      checkJson(spec, "source");
+      checkSchema(spec, Source$1.schema, "source");
+      Source$1.checkSpec(spec);
+      if (spec.data) {
+        const ids = checkItemIds(spec.data.series, "source.data.series");
+        if (dataset) {
+          checkSourceItems(dataset, [...ids]);
+        }
+      }
+    }
+
+    checkBinding(spec, dimensions);
+    this.id = spec.id;
+    this.type = spec.type;
+    this.dataset = dataset;
+    this.perItem = true;
+    this.updateDuringBrushing = spec.updateDuringBrushing ?? !spec.urlTemplate;
+    if (spec.data) {
+      this.data = spec.data;
+      this.byId = new Map(spec.data.series.map(row => [row.itemId, row]));
+      return;
+    }
+
+    if (!spec.derivedDataName) {
+      if (typeof readAsset !== "function") {
+        throw new TypeError(`Source "${spec.id}" requires a host readAsset function.`);
+      }
+      this.urlTemplate = spec.urlTemplate;
+      this.readAsset = readAsset;
+    }
+    if (loadData) {
+      if (spec.transform || spec.config) {
+        throw new TypeError(`Source "${spec.id}" uses its plot loader and cannot specify a transform or config.`);
+      }
+      this.loadData = loadData;
+      this.dimensions = spec.dimensions;
+      this.bindings = { ...dimensions };
+      this.dimensionNames = Object.values(dimensions).filter(value => typeof value === "string");
+      return;
+    }
+
+    if (Object.keys(dimensions).length) {
+      throw new TypeError(`Source "${spec.id}" needs a single-item loader for dimension bindings.`);
+    }
+    const transform = sourceTransform(spec);
+    const config = spec.config ?? {};
+    checkSchema(config, transform.config, `source "${spec.id}".config`);
+    if (config.cProperty && !dataset?.data?.every(row => Object.hasOwn(row, config.cProperty))) {
+      throw new TypeError(`Unknown colour property "${config.cProperty}" for source "${spec.id}".`);
+    }
+    this.transform = transform.apply;
+    this.config = { ...config };
+    this.derivedDataName = spec.derivedDataName;
+    this.input = transform.input;
+  }
+
+  async read(query = {}) {
+    const { itemIds, maxItems, derivedData, signal } = query;
+    signal?.throwIfAborted();
+    if (this.loadData) {
+      return this.readItem(query);
+    }
+    const ids = itemIds?.slice(0, maxItems);
+    if (this.data) {
+      return ids ? { series: ids.map(id => this.byId.get(id)).filter(Boolean) } : this.data;
+    }
+    if (this.derivedDataName) {
+      if (!derivedData) {
+        return null;
+      }
+      const rows = ids ? selectRows(derivedData, ids) : derivedData;
+      return this.transform(rows, { config: this.config });
+    }
+    if (!ids) {
+      throw new TypeError(`Source "${this.id}" needs itemIds.`);
+    }
+
+    const { payload, config } = await readItems({
+      urlTemplate: this.urlTemplate,
+      ids,
+      dataset: this.dataset,
+      config: this.config,
+      encodeIds: true,
+      read: url => this.readFile(url, signal),
+    });
+    return this.transform(payload, { itemsOnPlot: ids, config });
+  }
+
+  async readItem({ itemId, dimensions, signal, requestState = {} }) {
+    if (itemId == null) {
+      throw new TypeError(`Source "${this.id}" needs an itemId.`);
+    }
+    let url = this.urlTemplate.replaceAll("${itemId}", () => encodeURIComponent(itemId));
+    for (const [name, binding] of Object.entries(this.bindings)) {
+      const value = typeof binding === "number"
+        ? binding
+        : dimensions?.find(entry => entry.name === binding)?.state.value;
+      if (!Number.isFinite(value)) {
+        return null;
+      }
+      url = url.replaceAll("${" + name + "}", String(sampleValue(value, this.dimensions[name])));
+    }
+    if (url === requestState.lastUrl) {
+      return { __noUpdate: true };
+    }
+    const result = await this.loadData({ url }, this.readAsset, signal);
+    signal?.throwIfAborted();
+    requestState.lastUrl = url;
+    return result;
+  }
+
+  async readFile(url, signal) {
+    let value = await this.readAsset(url, signal);
+    signal?.throwIfAborted();
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+      value = new TextDecoder().decode(value);
+    }
+    return this.input === "json" && typeof value === "string" ? JSON.parse(value) : value;
+  }
+}
+
+function selectRows(rows, ids) {
+  const byId = new Map(rows.map(row => [row.itemId, row]));
+  return ids.map(id => byId.get(id)).filter(Boolean);
+}
+
+// Keep the live membership of a line plot or viewer group separate from its specification.
+
+class ItemSelection {
+  constructor(plot, binding, onChange) {
+    this.plot = plot;
+    this.binding = binding;
+    this.onChange = onChange;
+    this.selectionChanged = false;
+
+    const sourceFilterId = binding.filterId ?? plot.layout.filterId ?? plot.ctrl?.layout?.filterId;
+    const filter = plot.getFilterById(sourceFilterId);
+    this.datasetId = binding.datasetId ?? filter?.datasetId;
+    this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? binding.filterId;
+
+    // On a named source, a filterId in the data binding selects cases.
+    // Direct fetchData settings can also use that field for hover alone.
+    const follow = plot.source?.id ? binding.filterId != null : binding.getItemIdsFromFilter;
+    if (follow && filter) {
+      this.select({ filter }, true);
+    } else {
+      this.select({ itemIds: binding.itemIds }, true);
+    }
+  }
+
+  select({ filter, itemIds: explicitIds }, initial = false) {
+    if (this.plot.removed) {
+      return;
+    }
+
+    const selectedIds = filter ? filter.itemIdsInFilter.state.itemIds : explicitIds;
+    if (!initial && !filter && this.binding.sourceId) {
+      checkSourceItems(this.dataset, selectedIds);
+    }
+
+    // By default, line plots follow the initial filter and groups take its IDs once.
+    // Selecting a filter later always follows it. Explicit IDs keep only the highlight.
+    const followMembership = !initial || (this.binding.autoFetchOnFilterChange ?? !this.plot.ctrl);
+    const highlightFilterId = filter && !initial ? filter.id : this.highlightFilterId;
+    this.plot.bindFilter({
+      filterId: filter?.id,
+      highlightFilterId,
+      onChange: followMembership ? (change) => this.membershipChanged(change) : null,
+    });
+
+    this.highlightFilterId = highlightFilterId;
+    this.datasetId = filter?.datasetId ?? this.datasetId;
+    this.itemIds = selectedIds?.slice() ?? [];
+    if (!initial) {
+      this.selectionChanged = true;
+      this.onChange(this.itemIds);
+    }
+  }
+
+  membershipChanged({ itemIds, brushing }) {
+    if (!brushing || this.plot.updateDuringBrushing) {
+      this.itemIds = itemIds.slice();
+      this.onChange(this.itemIds);
+    }
+  }
+
+  /** Keep the source declaration when a user changes or pins the selection. */
+  updateSpec(spec) {
+    if (!this.selectionChanged) {
+      return spec;
+    }
+    const { filter } = this.plot;
+    const data = spec.data;
+    if (filter) {
+      data.filterId = filter.id;
+      delete data.itemIds;
+      delete data.datasetId;
+    } else {
+      delete data.filterId;
+      data.itemIds = this.itemIds.slice();
+      if (this.binding.sourceId) {
+        data.datasetId = this.datasetId;
+      }
+    }
+    // Pinned cases still share hover with their original filter.
+    if (this.highlightFilterId != null &&
+      (spec.layout?.filterId !== undefined || this.highlightFilterId !== data.filterId)) {
+      spec.layout = { ...spec.layout, filterId: this.highlightFilterId };
+    }
+    return spec;
+  }
+
+  /** Save a deliberate change of source in the legacy board format. */
+  saveTo(description) {
+    if (!this.selectionChanged) {
+      return;
+    }
+
+    const binding = { ...this.binding, datasetId: this.datasetId };
+    const filter = this.plot.filter;
+    if (filter) {
+      binding.filterId = filter.id;
+      binding.getItemIdsFromFilter = true;
+      binding.autoFetchOnFilterChange = true;
+      delete binding.itemIds;
+    } else {
+      binding.filterId = this.highlightFilterId;
+      binding.getItemIdsFromFilter = false;
+      binding.itemIds = this.itemIds.slice();
+      delete binding.autoFetchOnFilterChange;
+    }
+
+    description.layout = { ...description.layout, filterId: this.highlightFilterId };
+    description.fetchData = binding;
+  }
+
+  get dataset() {
+    return this.plot.contextState?.datasets?.find(entry => entry.id === this.datasetId);
+  }
+}
+
 // Share JSON Schema fragments for fields with the same meaning across plots.
 
 const spacing = { type: "number", minimum: 0 };
@@ -20652,11 +21202,32 @@ const commonLayout = {
 };
 
 const emptyState = { type: "object", additionalProperties: false, properties: {} };
-const itemUrlTemplate = {
+const modelSource = {
+  sourceId: nonblank,
+  dimensions: {
+    type: "object",
+    additionalProperties: { oneOf: [nonblank, { type: "number" }] },
+  },
+};
+
+// A single viewer identifies its own case. A template inherits the case
+// and dataset from its group, so it cannot also supply them here.
+const modelData = {
   type: "object",
   additionalProperties: false,
-  required: ["url"],
-  properties: { url: { type: "string", pattern: "\\$\\{itemId\\}" } },
+  properties: { url: nonblank, itemId, datasetId: nonblank, ...modelSource },
+  if: { required: ["sourceId"] },
+  then: { required: ["datasetId", "itemId"], properties: { url: false } },
+  else: { required: ["url"], properties: { datasetId: false, dimensions: false } },
+};
+
+const modelTemplate = {
+  type: "object",
+  additionalProperties: false,
+  properties: { url: { type: "string", pattern: "\\$\\{itemId\\}" }, ...modelSource },
+  if: { required: ["sourceId"] },
+  then: { properties: { url: false } },
+  else: { required: ["url"], properties: { dimensions: false } },
 };
 const colour = { type: "string", pattern: "^#[a-fA-F0-9]{6}$" };
 const colourMap = { type: "array", minItems: 1, items: colour };
@@ -20775,10 +21346,25 @@ const lineLayout = {
 const lineData = {
   type: "object",
   additionalProperties: false,
-  anyOf: [{ required: ["series"] }, { required: ["filterId"] }],
+  if: { required: ["sourceId"] },
+  then: {
+    description: "Choose a filterId or pin itemIds on a datasetId for this source.",
+    oneOf: [{ required: ["filterId"] }, { required: ["datasetId", "itemIds"] }],
+    not: { required: ["series"] },
+  },
+  else: { anyOf: [{ required: ["series"] }, { required: ["filterId"] }] },
+  dependentRequired: {
+    datasetId: ["sourceId", "itemIds"],
+    itemIds: ["sourceId", "datasetId"],
+    maxItems: ["sourceId"],
+  },
   properties: {
     filterId: nonblank,
     series: seriesSchema,
+    sourceId: nonblank,
+    datasetId: nonblank,
+    itemIds,
+    maxItems: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
 };
 
@@ -20801,198 +21387,6 @@ function validateLineData(data, layout = {}) {
   }
 }
 
-// Keep the live membership of a line plot or viewer group separate from its specification.
-
-class ItemSelection {
-  constructor(plot, source, onChange) {
-    this.plot = plot;
-    this.source = source;
-    this.onChange = onChange;
-    this.selectionChanged = false;
-
-    const sourceFilterId = source.filterId ?? plot.layout.filterId ?? plot.ctrl?.layout?.filterId;
-    const filter = plot.getFilterById(sourceFilterId);
-    this.datasetId = source.datasetId ?? filter?.datasetId;
-    this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? source.filterId;
-
-    if (source.getItemIdsFromFilter && filter) {
-      this.select({ filter }, true);
-    } else {
-      this.select({ itemIds: source.itemIds }, true);
-    }
-  }
-
-  select({ filter, itemIds: explicitIds }, initial = false) {
-    if (this.plot.removed) {
-      return;
-    }
-
-    let selectedIds = explicitIds;
-    if (filter) {
-      this.datasetId = filter.datasetId ?? this.source.datasetId;
-      if (!initial) {
-        this.highlightFilterId = filter.id;
-      }
-      selectedIds = filter.itemIdsInFilter.state.itemIds;
-    }
-
-    // By default, line plots follow the initial filter and groups take its IDs once.
-    // Selecting a filter later always follows it. Explicit IDs keep only the highlight.
-    const followMembership = !initial || (this.source.autoFetchOnFilterChange ?? !this.plot.ctrl);
-    this.plot.bindFilter({
-      filterId: filter?.id,
-      highlightFilterId: this.highlightFilterId,
-      onChange: followMembership ? (change) => this.membershipChanged(change) : null,
-    });
-
-    this.itemIds = selectedIds?.slice() ?? [];
-    if (!initial) {
-      this.selectionChanged = true;
-      this.onChange(this.itemIds);
-    }
-  }
-
-  membershipChanged({ itemIds, brushing }) {
-    if (!brushing) {
-      this.itemIds = itemIds.slice();
-      this.onChange(this.itemIds);
-    }
-  }
-
-  /** Save a deliberate change of source. Ordinary filter updates only affect requests. */
-  saveTo(description) {
-    if (!this.selectionChanged) {
-      return;
-    }
-
-    const source = { ...this.source, datasetId: this.datasetId };
-    const filter = this.plot.filter;
-    if (filter) {
-      source.filterId = filter.id;
-      source.getItemIdsFromFilter = true;
-      source.autoFetchOnFilterChange = true;
-      delete source.itemIds;
-    } else {
-      source.filterId = this.highlightFilterId;
-      source.getItemIdsFromFilter = false;
-      source.itemIds = this.itemIds.slice();
-      delete source.autoFetchOnFilterChange;
-    }
-
-    description.layout = { ...description.layout, filterId: this.highlightFilterId };
-    description.fetchData = source;
-  }
-
-  snapshot() {
-    const itemIds = this.itemIds.slice();
-    const request = { ...this.source, itemIds };
-    const dataset = this.plot.contextState?.datasets?.find((entry) => entry.id === this.datasetId);
-    if (!dataset) {
-      return request;
-    }
-
-    // Keep a slot for a missing row so later labels and colours still match their URLs.
-    const rowsById = new Map(dataset.data.map((row) => [row.itemId, row]));
-    const selectedRows = itemIds.map((itemId) => rowsById.get(itemId));
-    const config = { ...this.source.dataFilterConfig };
-    config.itemLabels = selectedRows.map((row) => row?.label);
-    if (config.cProperty) {
-      config.cPropertyValues = selectedRows.map((row) => row?.[config.cProperty]);
-    }
-    request.dataFilterConfig = config;
-    return request;
-  }
-}
-
-/** Resolve samples for the whole population, independent of the current selection. */
-function prepareLineInputs(type, inputs, resources) {
-  const { data, layout } = inputs;
-  if (!resources || !data.filterId) {
-    validateLineData(data, layout);
-    return resources ? { ...inputs, spec: { type, ...inputs } } : inputs;
-  }
-
-  const filter = resources.getFilter(data.filterId);
-  if (!filter) {
-    throw new TypeError(`Unknown filter "${data.filterId}".`);
-  }
-  const dataset = resources.getDataset(filter.datasetId);
-  if (!dataset?.data) {
-    throw new TypeError(`Missing dataset for filter "${data.filterId}".`);
-  }
-  const series = data.series ?? dataset.series;
-  if (!series) {
-    throw new TypeError(`Missing series for ${type} on dataset "${dataset.id}".`);
-  }
-
-  // A programmatically registered table may never have passed a schema check.
-  if (!data.series && !dataset.spec) {
-    checkJson(series, "data.series");
-    checkSchema(series, seriesSchema, "data.series");
-  }
-  // Dataset already checked membership of its own declared profiles.
-  if (data.series || !dataset.spec) {
-    const ids = new Set(dataset.data.map(row => row.itemId));
-    for (const { itemId } of series) {
-      if (!ids.has(itemId)) {
-        throw new TypeError(`Unknown profile itemId "${itemId}" on dataset "${dataset.id}".`);
-      }
-    }
-  }
-
-  const resolved = { ...data, series };
-  validateLineData(resolved, layout);
-  return { ...inputs, data: resolved, filter, spec: { type, ...inputs } };
-}
-
-function canBindLineFilter(plot, filter) {
-  // A request can fetch fresh samples. A membership change on in-memory profiles
-  // can only select from the dataset that supplied the existing samples.
-  if (plot.fetchData) {
-    return true;
-  }
-  const datasetId = plot.profileDatasetId ?? plot.filter?.datasetId;
-  return datasetId == null || filter.datasetId === datasetId;
-}
-
-function initLineSelection(plot) {
-  if (plot.fetchData?.urlTemplate) {
-    plot.itemSelection = new ItemSelection(plot, plot.fetchData, () => plot.requestDataUpdate());
-    return;
-  }
-  if (!plot.fetchData) {
-    plot.bindFilterFromData();
-    plot.profileDatasetId = plot.filter?.datasetId;
-    return;
-  }
-  plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
-}
-
-function selectedLineSeries(plot) {
-  const series = plot.data?.series ?? [];
-  if (plot.fetchData || !plot.filter) {
-    return series;
-  }
-  // Preserve sample coordinates, typed IDs and the original series order.
-  const selected = new Set(plot.filter.itemIdsInFilter.state.itemIds);
-  return series.filter(profile => selected.has(profile.itemId));
-}
-
-function lineColourDomain(plot) {
-  const property = plot.layout.cSet ?? plot.fetchData?.dataFilterConfig?.cProperty;
-  if (Array.isArray(property)) {
-    return property;
-  }
-  const filter = plot.filter ?? plot.highlightFilter;
-  const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
-  if (domain || plot.fetchData || !plot.filter) {
-    return domain;
-  }
-  // A plot can first mount while the filter excludes some colour keys.
-  const keys = (plot.data?.series ?? []).map(row => row.cKey).filter(key => key !== undefined);
-  return [...new Set(keys)];
-}
-
 // Coordinate the child plots and shared camera inside a scrollable box.
 
 const type$a = "PlotGroup";
@@ -21004,7 +21398,8 @@ const schema$a = {
     additionalProperties: false,
     properties: {
       filterId: nonblank,
-      itemIds: { type: "array", items: itemId, uniqueItems: true },
+      datasetId: nonblank,
+      itemIds,
     },
   },
   layout: {
@@ -21015,7 +21410,7 @@ const schema$a = {
   state: emptyState,
 };
 
-function prepareInputs$a(inputs, resources) {
+function prepareInputs$a(inputs, resources, template) {
   const { data = {}, plots = [], ctrl } = inputs;
   const follows = data.filterId !== undefined;
   const pinned = data.itemIds !== undefined;
@@ -21025,38 +21420,55 @@ function prepareInputs$a(inputs, resources) {
   if (!ctrl && (follows || pinned)) {
     throw new TypeError("A group needs a ctrl template to select cases.");
   }
+  const needsDataset = pinned && ctrl?.data.sourceId != null;
+  if (needsDataset !== (data.datasetId != null)) {
+    throw new TypeError("Only a group pinning cases for a named source needs data.datasetId.");
+  }
   const placed = plots.filter(child => child.position?.x !== undefined);
   if (placed.length && (placed.length !== plots.length || ctrl)) {
     throw new TypeError("Cannot mix fixed positions with automatically arranged children.");
   }
-  return resources ? { ...inputs, autoLayout: !placed.length } : inputs;
+  if (!resources) {
+    return inputs;
+  }
+  const prepared = { ...inputs, autoLayout: !placed.length };
+  if (ctrl) {
+    prepared.controller = prepareController(ctrl, data, resources, template);
+  }
+  return prepared;
 }
 
-// A controller supplies the membership source and a deferred request for each new child.
-function prepareController(ctrl, data, loadItem) {
-  if (ctrl.fetchData) {
-    // Direct JavaScript and older board descriptions carry membership in fetchData.
-    const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } =
-      ctrl.fetchData;
-    return {
-      source: ctrl.fetchData,
-      position: ctrl.layout,
-      request: id => ({ ...request, url: urlTemplate.replace("${itemId}", () => id) }),
-    };
+// The template definition prepares one source. Each child supplies its own
+// item ID, subscriptions, cancellation and record of the last successful read.
+function prepareController(ctrl, data, resources, template) {
+  const { readAsset } = resources;
+  if (!readAsset) {
+    throw new TypeError(`A host readAsset function is required for ${ctrl.type}.`);
   }
-  const { filterId, itemIds } = data;
+  const binding = { ...data, getItemIdsFromFilter: data.filterId != null, autoFetchOnFilterChange: true };
+  if (ctrl.data.sourceId) {
+    const inputs = { ...ctrl, data: { ...data, ...ctrl.data } };
+    const { source } = template.prepareInputs(inputs, resources);
+    binding.sourceId = source.id;
+    return { binding, position: ctrl.position, source, inputs: () => ({ source }) };
+  }
   return {
-    source: {
-      filterId,
-      itemIds,
-      getItemIdsFromFilter: filterId != null,
-      autoFetchOnFilterChange: true,
-    },
+    binding,
     position: ctrl.position,
-    request(id) {
+    inputs(id) {
       const url = ctrl.data.url.replaceAll("${itemId}", () => encodeURIComponent(id));
-      return { resolve: signal => loadItem({ url }, signal) };
+      return { fetchData: { resolve: signal => template.loadData({ url }, readAsset, signal) } };
     },
+  };
+}
+
+// Direct JavaScript and older board descriptions carry membership in fetchData.
+function directController({ fetchData, layout }) {
+  const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } = fetchData;
+  return {
+    binding: fetchData,
+    position: layout,
+    inputs: id => ({ fetchData: { ...request, url: urlTemplate.replace("${itemId}", () => id) } }),
   };
 }
 
@@ -21067,9 +21479,12 @@ class PlotGroup$1 extends Plot {
     super(options);
     this.ctrl = options.ctrl || null;
     this.autoLayout = options.autoLayout;
-    if (this.ctrl) {
-      this.controller = prepareController(this.ctrl, this.data, options.loadItem);
-    }
+    this.controller = options.controller ?? (this.ctrl && directController(this.ctrl));
+  }
+
+  canBindFilter(filter) {
+    const dataset = this.controller?.source?.dataset;
+    return !dataset || filter.datasetId === dataset.id;
   }
 
   toSpec() {
@@ -21077,13 +21492,8 @@ class PlotGroup$1 extends Plot {
     if (!this.itemSelection?.selectionChanged) {
       return spec;
     }
-    const { highlightFilterId, itemIds } = this.itemSelection;
-    spec.data = this.filter ? { filterId: this.filter.id } : { itemIds: itemIds.slice() };
-    // Pinning cases stops membership updates but keeps their highlight source.
-    if (highlightFilterId != null &&
-      (spec.layout?.filterId !== undefined || highlightFilterId !== spec.data.filterId)) {
-      spec.layout = { ...spec.layout, filterId: highlightFilterId };
-    }
+    this.itemSelection.updateSpec(spec);
+    const { highlightFilterId } = this.itemSelection;
     if (spec.ctrl.layout?.filterId && highlightFilterId !== undefined) {
       spec.ctrl.layout.filterId = highlightFilterId;
     }
@@ -21107,7 +21517,7 @@ class PlotGroup$1 extends Plot {
     this.boxState.sharedCamera ??= { position: null, quaternion: null, zoom: null };
 
     if (this.controller) {
-      this.itemSelection = new ItemSelection(this, this.controller.source, () => {
+      this.itemSelection = new ItemSelection(this, this.controller.binding, () => {
         this.requestUpdate();
       });
     }
@@ -21152,9 +21562,9 @@ class PlotGroup$1 extends Plot {
       if (layout.title) {
         layout.title = layout.title.replaceAll("${itemId}", () => itemId);
       }
-      const fetchData = this.controller.request(itemId);
+      const inputs = this.controller.inputs(itemId);
       return this.boardServices.createItemBox(
-        this.ctrl.type, { itemId, layout, fetchData }, this.controller.position
+        this.ctrl.type, { itemId, layout, ...inputs }, this.controller.position
       );
     });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };
@@ -63080,12 +63490,7 @@ const surface$8 = "webgl";
 const flag = { type: "boolean" };
 const ticks = { type: "integer", minimum: 1, maximum: 50 };
 const schema$9 = {
-  data: {
-    type: "object",
-    additionalProperties: false,
-    required: ["url"],
-    properties: { url: nonblank, itemId },
-  },
+  data: modelData,
   layout: {
     type: "object",
     additionalProperties: false,
@@ -63125,11 +63530,14 @@ const schema$9 = {
   state: emptyState,
 };
 
-function prepareInputs$9(inputs) {
+function prepareInputs$9(inputs, resources) {
   const cuts = inputs.layout?.cuts ?? [];
   const names = new Set(cuts.map(cut => cut.dimensionName ?? "dim1"));
   if (names.size !== cuts.length) {
     throw new TypeError("Expected distinct dimension names in layout.cuts.");
+  }
+  if (resources && inputs.data.sourceId) {
+    return { ...inputs, source: Source$1.resolve(inputs.data, resources, "triMesh", loadData$2) };
   }
   return inputs;
 }
@@ -63719,8 +64127,18 @@ class Component$8 extends WebGLPlotBase {
 
     const wasPlanar = Boolean(this.camera?.isOrthographicCamera);
     const projectionChanged = this.camera && wasPlanar !== this.twoD;
-    if (projectionChanged || (this.twoD && !previousBounds?.equals(this.bounds))) {
+    if (projectionChanged || (wasPlanar && !previousBounds)) {
       this.releaseCamera();
+    } else if (wasPlanar && !previousBounds.equals(this.bounds)) {
+      // Follow the new section centre without losing the pan, zoom or reset view.
+      const shift = this.bounds.getCenter(new Vector3());
+      shift.sub(previousBounds.getCenter(new Vector3()));
+      this.camera.position.add(shift);
+      this.controls?.target.add(shift);
+      this.controls?.position0.add(shift);
+      this.controls?.target0.add(shift);
+      this.resizeCamera();
+      this.camera.updateMatrixWorld();
     }
     this.ensureCamera();
     this.ensureControls();
@@ -63896,7 +64314,7 @@ var TriMesh3D = /*#__PURE__*/Object.freeze({
   readTM3: readTM3,
   Renderer: Renderer$6,
   Component: Component$8,
-  templateSchema: itemUrlTemplate
+  templateSchema: modelTemplate
 });
 
 /**
@@ -68920,12 +69338,7 @@ const vector$1 = {
   items: { type: "number" },
 };
 const schema$8 = {
-  data: {
-    type: "object",
-    additionalProperties: false,
-    required: ["url"],
-    properties: { url: nonblank, itemId },
-  },
+  data: modelData,
   layout: {
     type: "object",
     additionalProperties: false,
@@ -68941,7 +69354,7 @@ const schema$8 = {
   state: emptyState,
 };
 
-function prepareInputs$8(inputs) {
+function prepareInputs$8(inputs, resources) {
   const { layout = {} } = inputs;
   const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
   for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
@@ -68955,6 +69368,9 @@ function prepareInputs$8(inputs) {
   const [u, v, w] = cameraUp;
   if (Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) === 0) {
     throw new TypeError("The camera direction and up vector must not be parallel.");
+  }
+  if (resources && inputs.data.sourceId) {
+    return { ...inputs, source: Source$1.resolve(inputs.data, resources, "gltf", loadData$1) };
   }
   return inputs;
 }
@@ -69126,7 +69542,7 @@ class Component$7 extends WebGLPlotBase {
     this.modelRenderer = null;
     this._lastSource = null;
     this._pendingModel = null;
-    this._fitOnResize = false;
+    this._autoFit = false;
   }
 
   get modelRoot() {
@@ -69148,14 +69564,14 @@ class Component$7 extends WebGLPlotBase {
   }
 
   onControlsChange() {
-    // Keep a user-selected or synchronised view when a pane changes width.
-    this._fitOnResize = false;
+    // Keep a user-selected or synchronised view across resizes and model changes.
+    this._autoFit = false;
   }
 
   resizeCamera() {
     const aspect = this.camera?.aspect;
     super.resizeCamera();
-    if (this._fitOnResize && aspect !== this.camera?.aspect) {
+    if (this._autoFit && aspect !== this.camera?.aspect) {
       this.fitCamera();
     }
   }
@@ -69163,7 +69579,7 @@ class Component$7 extends WebGLPlotBase {
   fitCamera() {
     frameGLTF(this.camera, this.controls, this.modelRoot, this.layout.cameraDirection);
     // Framing can fire a controls change. Resume fitting after that event.
-    this._fitOnResize = true;
+    this._autoFit = true;
   }
 
   resetView() {
@@ -69172,6 +69588,13 @@ class Component$7 extends WebGLPlotBase {
     }
     this.fitCamera();
     this.requestRender();
+  }
+
+  requestDataUpdate() {
+    // A parse can outlive its file read. Retire it as soon as a replacement
+    // is requested, even while the previous bytes are still in this.data.
+    this._pendingModel = null;
+    super.requestDataUpdate();
   }
 
   async updateContent() {
@@ -69217,7 +69640,8 @@ class Component$7 extends WebGLPlotBase {
 
       this.modelRenderer ??= new Renderer$5({ scene: this.scene });
       this.modelRenderer.update({ gltf });
-      if (!this.layout.cameraSync || !this.plotGroupState?.sharedCamera?.position) {
+      const shared = this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position;
+      if (!shared && (!this._lastSource || this._autoFit)) {
         this.fitCamera();
       }
       this._lastSource = source;
@@ -69253,7 +69677,7 @@ var GLTFViewer = /*#__PURE__*/Object.freeze({
   disposeGLTF: disposeGLTF,
   frameGLTF: frameGLTF,
   Component: Component$7,
-  templateSchema: itemUrlTemplate
+  templateSchema: modelTemplate
 });
 
 // D3 brush and zoom attach temporary listeners to the window during a drag.
@@ -69497,8 +69921,78 @@ const schema$7 = {
 };
 
 function prepareInputs$7(inputs, resources) {
-  const prepared = prepareLineInputs(type$7, inputs, resources);
-  const { data, layout = {} } = prepared;
+  return prepareLineInputs(type$7, inputs, resources);
+}
+
+// Both surfaces accept the same profiles. A source supplies selected samples
+// on demand, while inline samples retain their full population.
+function prepareLineInputs(type, inputs, resources) {
+  const { data, layout } = inputs;
+  function checkProfiles(resolved) {
+    validateLineData(resolved, layout);
+    checkMean(resolved, layout);
+  }
+  if (!resources) {
+    checkProfiles(data);
+    return inputs;
+  }
+
+  const prepared = { ...inputs, spec: { type, ...inputs } };
+  if (data.sourceId) {
+    const source = Source$1.resolve(data, resources, "lineSeries");
+    // Check resident profiles once, including cases outside the current brush.
+    checkProfiles(source.data ?? data);
+    prepared.source = source;
+    if (!source.data) {
+      prepared.checkData = result => {
+        if (result.series.length) {
+          checkJson(result.series, "data.series");
+          checkSchema(result.series, seriesSchema, "data.series");
+          checkProfiles(result);
+        }
+      };
+    }
+    return prepared;
+  }
+  if (!data.filterId) {
+    checkProfiles(data);
+    return prepared;
+  }
+
+  const filter = resources.getFilter(data.filterId);
+  if (!filter) {
+    throw new TypeError(`Unknown filter "${data.filterId}".`);
+  }
+  const dataset = resources.getDataset(filter.datasetId);
+  if (!dataset?.data) {
+    throw new TypeError(`Missing dataset for filter "${data.filterId}".`);
+  }
+  const series = data.series ?? dataset.series;
+  if (!series) {
+    throw new TypeError(`Missing series for ${type} on dataset "${dataset.id}".`);
+  }
+
+  // A programmatically registered table may never have passed a schema check.
+  if (!data.series && !dataset.spec) {
+    checkJson(series, "data.series");
+    checkSchema(series, seriesSchema, "data.series");
+  }
+  // Dataset already checked membership of its own declared profiles.
+  if (data.series || !dataset.spec) {
+    const ids = new Set(dataset.data.map(row => row.itemId));
+    for (const { itemId } of series) {
+      if (!ids.has(itemId)) {
+        throw new TypeError(`Unknown profile itemId "${itemId}" on dataset "${dataset.id}".`);
+      }
+    }
+  }
+
+  const resolved = { ...data, series };
+  checkProfiles(resolved);
+  return { ...prepared, data: resolved, filter };
+}
+
+function checkMean(data, layout = {}) {
   if (layout.xAxisMean && layout.yAxisMean) {
     throw new TypeError("Choose either layout.xAxisMean or layout.yAxisMean.");
   }
@@ -69513,7 +70007,6 @@ function prepareInputs$7(inputs, resources) {
       counts.set(cKey, samples.length);
     }
   }
-  return prepared;
 }
 
 let nextClipId$1 = 0;
@@ -70039,6 +70532,60 @@ function meanBands(series, axis) {
   return bands;
 }
 
+function canBindLineFilter(plot, filter) {
+  const datasetId = plot.source
+    ? plot.source.dataset?.id
+    : plot.profileDatasetId ?? plot.filter?.datasetId;
+  return datasetId == null || filter.datasetId === datasetId;
+}
+
+function initLineSelection(plot) {
+  if (!plot.source) {
+    plot.bindFilterFromData();
+    plot.profileDatasetId = plot.filter?.datasetId;
+    return;
+  }
+  const binding = plot.fetchData ?? plot.declaredData;
+  if (plot.source.perItem && binding) {
+    plot.itemSelection = new ItemSelection(plot, binding, () => plot.requestDataUpdate());
+    return;
+  }
+  plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
+}
+
+function selectedLineSeries(plot) {
+  const series = plot.data?.series ?? [];
+  if (plot.source || !plot.filter) {
+    return series;
+  }
+  // Preserve sample coordinates, typed IDs and the original series order.
+  const selected = new Set(plot.filter.itemIdsInFilter.state.itemIds);
+  return series.filter(profile => selected.has(profile.itemId));
+}
+
+function lineColourDomain(plot) {
+  const property = plot.layout.cSet ?? plot.source?.config?.cProperty;
+  if (Array.isArray(property)) {
+    return property;
+  }
+  const dataset = plot.source?.dataset;
+  if (dataset && property) {
+    return dataset.categoricalUniqueValues?.[property]
+      ?? [...new Set(dataset.data.map(row => row[property]))];
+  }
+  if (plot.source?.data?.series) {
+    return [...new Set(plot.source.data.series.map(row => row.cKey).filter(key => key !== undefined))];
+  }
+  const filter = plot.filter ?? plot.highlightFilter;
+  const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
+  if (domain || plot.source || !plot.filter) {
+    return domain;
+  }
+  // A plot can first mount while the filter excludes some colour keys.
+  const keys = (plot.data?.series ?? []).map(row => row.cKey).filter(key => key !== undefined);
+  return [...new Set(keys)];
+}
+
 class Component$6 extends SvgPlotBase {
   static componentType = type$7;
 
@@ -70061,6 +70608,9 @@ class Component$6 extends SvgPlotBase {
   }
 
   toSpec() {
+    if (this.itemSelection) {
+      return this.itemSelection.updateSpec(super.toSpec());
+    }
     return this.filteredSpec();
   }
 
@@ -70137,7 +70687,12 @@ var LineSeries = /*#__PURE__*/Object.freeze({
   surface: surface$6,
   schema: schema$7,
   prepareInputs: prepareInputs$7,
+  prepareLineInputs: prepareLineInputs,
   Renderer: Renderer$4,
+  canBindLineFilter: canBindLineFilter,
+  initLineSelection: initLineSelection,
+  selectedLineSeries: selectedLineSeries,
+  lineColourDomain: lineColourDomain,
   Component: Component$6
 });
 
@@ -70516,6 +71071,9 @@ class Component$5 extends WebGLPlotBase {
   }
 
   toSpec() {
+    if (this.itemSelection) {
+      return this.itemSelection.updateSpec(super.toSpec());
+    }
     return this.filteredSpec();
   }
 
@@ -73130,11 +73688,6 @@ class Filter {
 
 // Prepare metadata rows for plots and linked filters.
 
-// Dataset stores extents and categories in objects keyed by column name.
-const propertyName = {
-  ...nonblank,
-  not: { enum: [...Object.getOwnPropertyNames(Object.prototype), "prototype"] },
-};
 const propertyList = { type: "array", items: propertyName, uniqueItems: true };
 const rows = {
   type: "array",
@@ -73147,33 +73700,18 @@ const rows = {
     additionalProperties: category,
   },
 };
-const dimension = {
-  type: "object",
-  required: ["min", "max", "step"],
-  additionalProperties: false,
-  properties: {
-    min: { type: "number" },
-    max: { type: "number" },
-    step: { type: "number", exclusiveMinimum: 0 },
-  },
-};
-const source = {
-  type: "object",
-  required: ["id", "type"],
-  additionalProperties: false,
-  description: "Supply one of url or urlTemplate.",
-  oneOf: [{ required: ["url"] }, { required: ["urlTemplate"] }],
-  properties: {
-    id: nonblank,
-    title: nonblank,
-    type: { enum: ["lineSeries", "triMesh", "gltf", "tiles"] },
-    url: nonblank,
-    urlTemplate: nonblank,
-    transform: nonblank,
-    config: { type: "object" },
-    dimensions: { type: "object", propertyNames: propertyName, additionalProperties: dimension },
-  },
-};
+
+function checkSources(sources = []) {
+  const ids = new Set();
+  for (const [i, source] of sources.entries()) {
+    const path = `dataset.sources[${i}]`;
+    if (ids.has(source.id)) {
+      throw new TypeError(`Duplicate source ID "${source.id}" at ${path}.`);
+    }
+    ids.add(source.id);
+    Source$1.checkSpec(source, path);
+  }
+}
 
 function headerProperties(header = {}) {
   return {
@@ -73232,7 +73770,7 @@ function tableProperties(spec, { items, header } = spec) {
   return inferProperties(values);
 }
 
-function checkTable({ items, series }, { categorical, continuous }) {
+function checkTable({ items, series }, { categorical, continuous }, sources = []) {
   const ids = checkItemIds(items, "dataset.items");
   for (const [i, row] of items.entries()) {
     for (const name of categorical) {
@@ -73250,13 +73788,21 @@ function checkTable({ items, series }, { categorical, continuous }) {
       }
     }
   }
-  if (series !== undefined) {
-    checkItemIds(series, "data.series");
+  function checkProfiles(profiles, path) {
+    checkItemIds(profiles, path);
     // A subset of cases may have profiles. Each profile needs its own case.
-    for (const [i, profile] of series.entries()) {
+    for (const [i, profile] of profiles.entries()) {
       if (!ids.has(profile.itemId)) {
-        throw new TypeError(`Unknown itemId at dataset.series[${i}].itemId.`);
+        throw new TypeError(`Unknown itemId at ${path}[${i}].itemId.`);
       }
+    }
+  }
+  if (series) {
+    checkProfiles(series, "dataset.series");
+  }
+  for (const [i, source] of sources.entries()) {
+    if (source.data) {
+      checkProfiles(source.data.series, `dataset.sources[${i}].data.series`);
     }
   }
 }
@@ -73285,7 +73831,7 @@ class Dataset {
       series: seriesSchema,
       categoricalProperties: propertyList,
       continuousProperties: propertyList,
-      sources: { type: "array", items: source },
+      sources: { type: "array", items: Source$1.schema },
     },
   };
 
@@ -73298,21 +73844,9 @@ class Dataset {
 
   /** Check relationships in a schema-checked declaration without building a live table. */
   static checkSpec(spec) {
-    const ids = new Set();
-    for (const [i, source] of (spec.sources ?? []).entries()) {
-      const path = `dataset.sources[${i}]`;
-      if (ids.has(source.id)) {
-        throw new TypeError(`Duplicate source ID "${source.id}" at ${path}.`);
-      }
-      ids.add(source.id);
-      for (const [name, { min, max }] of Object.entries(source.dimensions ?? {})) {
-        if (min > max) {
-          throw new TypeError(`Expected min <= max at ${path}.dimensions.${name}.`);
-        }
-      }
-    }
+    checkSources(spec.sources);
     if (spec.items) {
-      checkTable(spec, tableProperties(spec));
+      checkTable(spec, tableProperties(spec), spec.sources);
     }
   }
 
@@ -73359,6 +73893,13 @@ class Dataset {
     this.itemIdRoot = options.itemIdRoot ?? "item";
     this.itemIdFormat = options.itemIdFormat ?? "04";
     this.availablePlots = options.availablePlots ?? [];
+    this.sources = [];
+    if (options.sources !== undefined) {
+      checkJson(options.sources, "dataset.sources");
+      checkSchema(options.sources, Dataset.schema.properties.sources, "dataset.sources");
+      checkSources(options.sources);
+      this.sources = structuredClone(options.sources);
+    }
     this.header = null;
   }
 
@@ -73379,7 +73920,7 @@ class Dataset {
       checkSchema(table.series, seriesSchema, "dataset.series");
     }
     const properties = tableProperties(this.spec, table);
-    checkTable(table, properties);
+    checkTable(table, properties, this.sources);
     setTable(this, table, properties);
     return this;
   }
@@ -73396,6 +73937,9 @@ class Dataset {
     const spec = { id, items: data, categoricalProperties, continuousProperties };
     if (series) {
       spec.series = series;
+    }
+    if (this.sources.length) {
+      spec.sources = this.sources;
     }
     return structuredClone(spec);
   }
@@ -76902,36 +77446,35 @@ class BoardAssets {
 
 // Assemble a checked plot and its persistent children before publishing the board.
 
-async function createSessionBox(plot, resources, assets, collectSelection) {
-  assets.signal.throwIfAborted();
+async function createSessionBox(plot, resources, collectSelection) {
+  const { readAsset, signal } = resources;
+  signal.throwIfAborted();
   const { type, position, ...inputs } = plot;
   const { plots, ...declaration } = inputs;
   const definition = getPlotDefinition(type);
-  const prepared = definition.prepareInputs?.(inputs, resources) ?? inputs;
+  const template = inputs.ctrl && getPlotDefinition(inputs.ctrl.type);
+  const prepared = definition.prepareInputs?.(inputs, resources, template) ?? inputs;
   const selection = definition.filterSelection?.(inputs);
   if (selection) {
     collectSelection(prepared.filter, selection);
   }
 
-  // Resolve the child loader once. The group supplies the per-item request
-  // later, when it knows which cases are visible.
-  const template = inputs.ctrl && getPlotDefinition(inputs.ctrl.type);
-  if ((definition.loadData || template) && !assets.read) {
-    throw new TypeError(`A host readAsset function is required for ${template?.type ?? type}.`);
+  // Static assets are ready on opening. Sources read on demand after mount.
+  if (definition.loadData && !readAsset) {
+    throw new TypeError(`A host readAsset function is required for ${type}.`);
   }
-  const data = definition.loadData
-    ? await definition.loadData(prepared.data, assets.read, assets.signal)
+  const data = definition.loadData && !prepared.source
+    ? await definition.loadData(prepared.data, readAsset, signal)
     : prepared.data;
   const component = new definition.Component({
     ...prepared,
     data,
     layout: structuredClone(prepared.layout),
     spec: { type, ...declaration },
-    loadItem: template && ((data, signal) => template.loadData(data, assets.read, signal)),
   });
   const box = Box.fromSpec({ position, plots }, component);
   for (const child of plots ?? []) {
-    box.addBox(await createSessionBox(child, resources, assets, collectSelection));
+    box.addBox(await createSessionBox(child, resources, collectSelection));
   }
   return box;
 }
@@ -76986,9 +77529,10 @@ async function prepareSession(session, lookups, options) {
   try {
     for (const spec of session.boards) {
       assets = new BoardAssets(options);
+      const boardResources = { ...resources, readAsset: assets.read, signal: assets.signal };
       const boxes = [];
       for (const plot of spec.plots) {
-        boxes.push(await createSessionBox(plot, resources, assets, collectSelection));
+        boxes.push(await createSessionBox(plot, boardResources, collectSelection));
       }
       boards.push(Board.fromSpec(spec, boxes, { assets, embedded: options.embedded }));
       assets = undefined; // The board now owns these reads.
@@ -77034,12 +77578,10 @@ const plots = list({ $ref: "#/$defs/plot" });
 
 function plotSchema(definitions) {
   const template = {
-    $ref: "#/$defs/plot",
-    properties: { position: record(dimensions) },
     oneOf: definitions.filter(definition => definition.templateSchema)
-      .map(({ type, templateSchema }) => ({
-        properties: { type: { const: type }, data: templateSchema },
-      })),
+      .map(({ type, schema, templateSchema }) => record({
+        type: { const: type }, position: record(dimensions), ...schema, data: templateSchema,
+      }, ["type", "data"])),
   };
   // Select the branch by name so an invalid axis is diagnosed on the right plot.
   const variants = definitions.map(({ type, schema, container }) => {
@@ -77085,7 +77627,7 @@ const sessionSchema = {
 
 // Read a complete session or collect the declarations from a document.
 
-const resources = ["datasets", "filters", "dimensions"];
+const resourceKeys = ["datasets", "filters", "dimensions"];
 
 function collect(input) {
   const session = { version: 1, datasets: [], filters: [], dimensions: [], boards: [] };
@@ -77100,7 +77642,7 @@ function collect(input) {
     if (type !== undefined && type !== "Board" && type !== "Context") {
       throw new TypeError(`Unknown block type "${type}".`);
     }
-    for (const key of resources) {
+    for (const key of resourceKeys) {
       if (Object.hasOwn(fields, key)) {
         if (!Array.isArray(fields[key])) {
           throw new TypeError(`Expected an array at ${key}.`);
@@ -77142,36 +77684,39 @@ function collect(input) {
   return session;
 }
 
-function uniqueIds(entries, kind, field = "id") {
-  const ids = new Set();
+function indexById(entries, kind, field = "id") {
+  const ids = new Map();
   for (const entry of entries) {
     const id = entry[field];
     if (ids.has(id)) {
       throw new TypeError(`Duplicate ${kind} ID "${id}".`);
     }
-    ids.add(id);
+    ids.set(id, entry);
   }
   return ids;
 }
 
-function checkPlot(plot, hasFilter, path) {
+function checkPlot(plot, resources, path, parentData) {
   const { type, position, ...inputs } = plot;
   const { data, layout, plots = [], ctrl } = inputs;
   for (const id of [data?.filterId, layout?.filterId]) {
-    if (id !== undefined && !hasFilter(id)) {
+    if (id !== undefined && !resources.getFilter(id)) {
       throw new TypeError(`Unknown filter "${id}" at ${path}.`);
     }
   }
   try {
+    if (data?.sourceId) {
+      lookupSource(data, resources, parentData);
+    }
     getPlotDefinition(type).prepareInputs?.(inputs);
   } catch (error) {
     throw new TypeError(`${path} (${type}) — ${error.message}`);
   }
   if (ctrl) {
-    checkPlot(ctrl, hasFilter, path + ".ctrl");
+    checkPlot(ctrl, resources, path + ".ctrl", data);
   }
   for (const [i, child] of plots.entries()) {
-    checkPlot(child, hasFilter, `${path}.plots[${i}]`);
+    checkPlot(child, resources, `${path}.plots[${i}]`);
   }
 }
 
@@ -77189,23 +77734,27 @@ function readSessionSpec(input, lookups) {
 function checkSession(session, lookups) {
   checkSchema(session, sessionSchema, "session");
 
-  const datasets = uniqueIds(session.datasets, "dataset");
-  const filters = uniqueIds(session.filters, "filter");
-  uniqueIds(session.dimensions, "dimension", "name");
-  uniqueIds(session.boards, "board");
+  const datasets = indexById(session.datasets, "dataset");
+  const filters = indexById(session.filters, "filter");
+  const dimensions = indexById(session.dimensions, "dimension", "name");
+  indexById(session.boards, "board");
+  const resources = {
+    getDataset: id => datasets.get(id) ?? lookups?.getDataset(id),
+    getFilter: id => filters.get(id) ?? lookups?.getFilter(id),
+    getDimension: name => dimensions.get(name) ?? lookups?.getDimension?.(name),
+  };
   for (const dataset of session.datasets) {
     Dataset.checkSpec(dataset);
   }
   for (const filter of session.filters) {
-    if (!datasets.has(filter.datasetId) && !lookups?.getDataset(filter.datasetId)) {
+    if (!resources.getDataset(filter.datasetId)) {
       throw new TypeError(`Unknown dataset "${filter.datasetId}" for filter "${filter.id}".`);
     }
     Filter.checkState(filter.state);
   }
-  const hasFilter = id => filters.has(id) || lookups?.getFilter(id) !== undefined;
   for (const board of session.boards) {
     for (const [i, plot] of board.plots.entries()) {
-      checkPlot(plot, hasFilter, `Board "${board.id}".plots[${i}]`);
+      checkPlot(plot, resources, `Board "${board.id}".plots[${i}]`);
     }
   }
 }
@@ -77640,10 +78189,14 @@ class Context extends Context$1 {
     store.newData.state = true;
   }
 
+  getDimension(name) {
+    return this.sharedState.state.dimensions.find(entry => entry.name === name);
+  }
+
   createDimension(data) {
     this._assertActive();
     const dimensions = this.sharedState.state.dimensions;
-    const existing = dimensions.find((entry) => entry.name === data.name);
+    const existing = this.getDimension(data.name);
     if (existing) {
       // Keep the current value and brushing state unless given a value, including zero.
       if (data.value !== null && data.value !== undefined) {
@@ -77662,8 +78215,7 @@ class Context extends Context$1 {
 
   setDimension(data) {
     this._assertActive();
-    const dimensions = this.sharedState.state.dimensions;
-    const dimension = dimensions.find((entry) => entry.name === data.name);
+    const dimension = this.getDimension(data.name);
     if (dimension) {
       dimension.state = data.dimensionState;
     }
@@ -77675,7 +78227,7 @@ class Context extends Context$1 {
     signal = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
     signal.throwIfAborted();
     const { getDataset, getFilter } = this.sharedState.services;
-    const lookups = { getDataset, getFilter };
+    const lookups = { getDataset, getFilter, getDimension: name => this.getDimension(name) };
     const session = readSessionSpec(input, lookups);
     for (const { id } of session.boards) {
       this._checkBoardId(id);
@@ -77841,4 +78393,4 @@ async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = 
   });
 }
 
-export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$1 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$4 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup$1 as PlotGroup, Renderer$2 as ScatterRenderer, TriMesh3D, WebGLManager, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validatePlot };
+export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$1 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$4 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup$1 as PlotGroup, Renderer$2 as ScatterRenderer, Source$1 as Source, TriMesh3D, WebGLManager, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validatePlot };

@@ -49017,6 +49017,24 @@ const commonLayout = {
 };
 
 const emptyState = { type: "object", additionalProperties: false, properties: {} };
+const modelSource = {
+  sourceId: nonblank,
+  dimensions: {
+    type: "object",
+    additionalProperties: { oneOf: [nonblank, { type: "number" }] },
+  },
+};
+
+// A single viewer identifies its own case. A template inherits the case
+// and dataset from its group, so it cannot also supply them here.
+const modelData = {
+  type: "object",
+  additionalProperties: false,
+  properties: { url: nonblank, itemId, datasetId: nonblank, ...modelSource },
+  if: { required: ["sourceId"] },
+  then: { required: ["datasetId", "itemId"], properties: { url: false } },
+  else: { required: ["url"], properties: { datasetId: false, dimensions: false } },
+};
 
 // Display one glTF model on a standalone or shared WebGL canvas.
 
@@ -49027,12 +49045,7 @@ const vector$1 = {
   items: { type: "number" },
 };
 ({
-  data: {
-    type: "object",
-    additionalProperties: false,
-    required: ["url"],
-    properties: { url: nonblank, itemId },
-  },
+  data: modelData,
   layout: {
     type: "object",
     additionalProperties: false,
@@ -50731,12 +50744,7 @@ class Line2 extends LineSegments2 {
 const flag = { type: "boolean" };
 const ticks = { type: "integer", minimum: 1, maximum: 50 };
 ({
-  data: {
-    type: "object",
-    additionalProperties: false,
-    required: ["url"],
-    properties: { url: nonblank, itemId },
-  },
+  data: modelData,
   layout: {
     type: "object",
     additionalProperties: false,

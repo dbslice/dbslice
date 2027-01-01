@@ -7,13 +7,16 @@ import { Component } from "board-box";
 import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
 import { faXmark, faFilter, faPlus } from "@fortawesome/free-solid-svg-icons";
-import { fetchPlotData } from "../core/model/fetchPlotData.js";
+import { sourceFromFetchData } from "../core/model/fetchPlotData.js";
 import { savePlotInputs } from "../core/composition/plotInputs.js";
 
 // A session keeps authored inputs separately from resolved samples and renderer defaults.
 function plotSpec(plot, data) {
   if (plot.fetchData || (!plot.spec && plot.ctrl)) {
     throw new TypeError("Use the trusted board format to save custom requests and controllers.");
+  }
+  if (!plot.spec && plot.source) {
+    throw new TypeError("Saving a source requires a session declaration.");
   }
   const { title, icons, filterId } = plot.layout;
   const spec = plot.spec ? { ...plot.spec } : {
@@ -38,7 +41,7 @@ class Plot extends Component {
     super(options);
 
     this.spec = options.spec;
-    this.itemId = options.itemId ?? this.spec?.data?.itemId ?? null;
+    this.itemId = options.itemId ?? this.spec?.data?.itemId ?? options.data?.itemId ?? null;
     this.layout = options.layout ?? {};
     this.layout.icons ??= [];
     this.layout.margin ??= { top: 0, right: 0, bottom: 0, left: 0 };
@@ -48,13 +51,12 @@ class Plot extends Component {
 
     this.data = options.data ?? {};
 
-    // Some board descriptions use an empty object for a plot with no source.
-    const source = options.fetchData;
-    const hasSource = source && Object.keys(source).length > 0;
-    this.fetchData = hasSource ? source : null;
+    this.source = options.source ?? sourceFromFetchData(options.fetchData);
+    this.checkData = options.checkData;
+    this.updateDuringBrushing = options.updateDuringBrushing ?? this.source?.updateDuringBrushing;
 
     // A fetch replaces this.data. Retain the original input for board export.
-    this.declaredData = this.fetchData ? options.data ?? null : null;
+    this.declaredData = this.source ? options.data ?? null : null;
 
     this.newData = true;
     this.fetchDataNow = true;
@@ -83,6 +85,15 @@ class Plot extends Component {
     this.removed = false;
 
     this.setCommonIcons();
+  }
+
+  // Direct JavaScript callers can still inspect or replace their request settings.
+  get fetchData() {
+    return this.source?.fetchData ?? null;
+  }
+
+  set fetchData(settings) {
+    this.source = sourceFromFetchData(settings);
   }
 
   // Lifecycle
@@ -123,13 +134,13 @@ class Plot extends Component {
     const updateId = ++this._updateId;
     const isCurrentUpdate = () => !this.removed && updateId === this._updateId;
 
-    if (this.fetchData && this.fetchDataNow) {
+    if (this.source && this.fetchDataNow) {
       const ready = await this.getData();
       if (!ready || !isCurrentUpdate()) {
         return;
       }
     }
-    if (this.fetchData && this.lastData === null) {
+    if (this.source && this.lastData === null) {
       return;
     }
 
@@ -187,9 +198,16 @@ class Plot extends Component {
   createPlotArea() {}
 
   initBindings() {
-    const source = this.fetchData;
-    if (source?.getUrlFromDimensions) {
-      this.bindDimensions({ names: source.getUrlFromDimensions.dimensionNames });
+    const source = this.source;
+    if (source?.dimensionNames) {
+      this.bindDimensions({
+        names: source.dimensionNames,
+        onChange(name, { brushing }) {
+          if (!brushing || this.updateDuringBrushing) {
+            this.requestDataUpdate();
+          }
+        },
+      });
     }
     if (source?.derivedDataName) {
       this.bindDerivedData({ name: source.derivedDataName });
@@ -201,7 +219,7 @@ class Plot extends Component {
   // Data requests
 
   async getData() {
-    if (this.removed || !this.fetchData || !this.fetchDataNow) {
+    if (this.removed || !this.source || !this.fetchDataNow) {
       return false;
     }
 
@@ -221,22 +239,19 @@ class Plot extends Component {
     const isCurrentRequest = () => !request.signal.aborted && !this.fetchDataNow && !this.removed;
 
     try {
-      const { derivedData, dimensions } = this.contextState ?? {};
       const selection = this.itemSelection;
-      const useSelection = selection?.source === this.fetchData;
-      const source = useSelection ? selection.snapshot() : this.fetchData;
-      const options = { ...source, signal: request.signal };
-      if (this.derivedDataStore) {
-        options.derivedDataName = this.derivedDataStore.name;
-      }
-
       // Keep the resolved URL local until the plot accepts the result.
       const requestState = { ...this.requestState };
-      // Generated session children read assets through their host. They share
-      // the same cancellation, stale result and error handling as board requests.
-      const result = options.resolve
-        ? await options.resolve(request.signal)
-        : await fetchPlotData(options, derivedData, dimensions, requestState);
+      const result = await this.source.read({
+        itemId: this.itemId,
+        itemIds: selection?.itemIds,
+        maxItems: this.declaredData?.maxItems,
+        dataset: selection?.dataset,
+        dimensions: this.contextState?.dimensions,
+        derivedData: this.derivedDataStore?.data,
+        signal: request.signal,
+        requestState,
+      });
       if (!isCurrentRequest()) {
         return false;
       }
@@ -247,15 +262,14 @@ class Plot extends Component {
         return false;
       }
 
-      this.setFetchError(null);
-      if (result.__noUpdate) {
-        return true;
+      if (!result.__noUpdate) {
+        this.checkData?.(result);
+        this.requestState = requestState;
+        this.data = result;
+        this.lastData = result;
+        this.newData = true;
       }
-
-      this.requestState = requestState;
-      this.data = result;
-      this.lastData = result;
-      this.newData = true;
+      this.setFetchError(null);
       return true;
     } catch (error) {
       if (isCurrentRequest()) {
@@ -316,6 +330,9 @@ class Plot extends Component {
   }
 
   toJson() {
+    if (this.source && !this.fetchData) {
+      throw new TypeError("Use toSpec() to save a named source.");
+    }
     if (typeof this.componentType !== "string" || !this.componentType.trim()) {
       throw new TypeError("Cannot save a plot without a componentType.");
     }
@@ -480,6 +497,9 @@ class Plot extends Component {
   bindDerivedData({ name, onChange = this.requestDataUpdate }) {
     if (this.removed) {
       return;
+    }
+    if (this.source?.id && this.source.derivedDataName && this.source.derivedDataName !== name) {
+      throw new TypeError("Choose a different named source to change the derived store.");
     }
 
     const previousStore = this.derivedDataStore;

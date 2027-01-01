@@ -14,7 +14,7 @@ import { bindLineCuts } from "./bindLineCuts.js";
 import { disposeMesh } from "./disposeMesh.js";
 import {
   canBindLineFilter, initLineSelection, lineColourDomain, prepareLineInputs, selectedLineSeries,
-} from "./ItemSelection.js";
+} from "./LineSeries.js";
 import { emptyState, lineData, lineLayout } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
@@ -391,6 +391,9 @@ export class Component extends WebGLPlotBase {
   }
 
   toSpec() {
+    if (this.itemSelection) {
+      return this.itemSelection.updateSpec(super.toSpec());
+    }
     return this.filteredSpec();
   }
 
