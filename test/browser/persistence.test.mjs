@@ -7,11 +7,11 @@ import { json } from "node:stream/consumers";
 import { test } from "node:test";
 import { openBoard, waitForModels } from "./fixtures.mjs";
 
-const toolbarIcon = ".board-icons-container .plot-icon";
+const downloadButton = page => page.getByRole("button", { name: "Download board JSON" });
 
 async function downloadBoard(page) {
   const pending = page.waitForEvent("download");
-  await page.locator(toolbarIcon).click();
+  await downloadButton(page).click();
   const download = await pending;
   assert.equal(download.suggestedFilename(), "board.json");
   return json(await download.createReadStream());
@@ -168,7 +168,7 @@ test("static children keep their data and layout beside a nested controller", as
 
   await reopen(page, saved);
   await waitForModels(page, 1);
-  assert.equal(await page.locator(toolbarIcon).count(), 0);
+  assert.equal(await downloadButton(page).count(), 0);
   const path = page.locator('[series-name="Reference"] path.line');
   assert.equal(await path.evaluate((node) => getComputedStyle(node).strokeWidth), "4px");
   assert.deepEqual(await snapshot(), saved);

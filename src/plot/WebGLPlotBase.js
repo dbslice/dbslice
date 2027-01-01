@@ -24,7 +24,6 @@ export class WebGLPlotBase extends Plot {
     this.renderer = null;
     this.overlay = null;
     this.renderObserverId = null;
-    this.stencilRects = [];
   }
 
   createPlotArea() {
@@ -315,7 +314,6 @@ export class WebGLPlotBase extends Plot {
     super.remove();
     this.renderObserverId = null;
 
-    this.clearStencilRects();
     this.releaseCamera();
     this.overlay?.remove();
     this.overlay = null;
@@ -338,10 +336,7 @@ export class WebGLPlotBase extends Plot {
     // DOM rectangles use CSS pixels measured from the top left of the browser viewport.
     const plotRect = plotArea.node().getBoundingClientRect();
     const canvasRect = renderer.domElement.getBoundingClientRect();
-    let visibleLeft = Math.max(plotRect.left, canvasRect.left);
-    let visibleRight = Math.min(plotRect.right, canvasRect.right);
-    let visibleTop = Math.max(plotRect.top, canvasRect.top);
-    let visibleBottom = Math.min(plotRect.bottom, canvasRect.bottom);
+    const visible = intersection(plotRect, canvasRect);
 
     // A window-wide canvas sits outside the plot's scrolling ancestors.
     // Clip to each scrollport's inner bounds, excluding borders and scrollbars.
@@ -361,20 +356,19 @@ export class WebGLPlotBase extends Plot {
       const rect = parent.getBoundingClientRect();
       if (clipX) {
         const left = rect.left + parent.clientLeft;
-        visibleLeft = Math.max(visibleLeft, left);
-        visibleRight = Math.min(visibleRight, left + parent.clientWidth);
+        visible.left = Math.max(visible.left, left);
+        visible.right = Math.min(visible.right, left + parent.clientWidth);
       }
       if (clipY) {
         const top = rect.top + parent.clientTop;
-        visibleTop = Math.max(visibleTop, top);
-        visibleBottom = Math.min(visibleBottom, top + parent.clientHeight);
+        visible.top = Math.max(visible.top, top);
+        visible.bottom = Math.min(visible.bottom, top + parent.clientHeight);
       }
     }
-    if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) {
+    if (visible.right <= visible.left || visible.bottom <= visible.top) {
       return;
     }
 
-    this.refreshStencilRects(plotRect);
     renderer.setScissorTest(true);
 
     // Three.js takes CSS pixels from the canvas's bottom left and applies the
@@ -385,144 +379,76 @@ export class WebGLPlotBase extends Plot {
       plotRect.width,
       plotRect.height
     );
-
-    // The scissor limits both clearing and drawing to the visible part of the plot.
-    renderer.setScissor(
-      visibleLeft - canvasRect.left,
-      canvasRect.bottom - visibleBottom,
-      visibleRight - visibleLeft,
-      visibleBottom - visibleTop
-    );
-    renderer.clear(true, true, true);
+    setScissor(renderer, canvasRect, visible);
+    renderer.clear();
     renderer.render(this.scene, this.camera);
+
+    // The shared canvas sits above the board. Clear both the scene background
+    // and its geometry wherever a later box covers this plot. Foreground WebGL
+    // plots draw their own scenes afterwards in the board's DOM order.
+    if (this.layout.useStencil !== false) {
+      this.clearCoveredPixels(visible, canvasRect);
+    }
   }
 
-  clearStencilRects() {
-    this.stencilRects.forEach((uuid) => {
-      const oldRect = this.scene.getObjectByProperty("uuid", uuid);
-      if (!oldRect) {
-        return;
+  clearCoveredPixels(visible, canvasRect) {
+    const renderer = this.renderer;
+    const doc = this.ownerDocument;
+    const board = doc.getElementById(this.boardId);
+    const box = doc.getElementById(this.boxId);
+    let cleared = false;
+    for (const sibling of foregroundBoxes(box, board)) {
+      const overlap = intersection(visible, sibling.getBoundingClientRect());
+      if (overlap.right <= overlap.left || overlap.bottom <= overlap.top) {
+        continue;
       }
-      oldRect.geometry?.dispose?.();
-      oldRect.material?.dispose?.();
-      this.scene.remove(oldRect);
-    });
-    this.stencilRects = [];
-  }
+      if (doc.defaultView.getComputedStyle(sibling).visibility !== "visible") {
+        continue;
+      }
 
-  refreshStencilRects(plotRect) {
-    this.clearStencilRects();
-    if (this.layout?.useStencil === false) {
-      return;
+      if (!cleared) {
+        // Preserve the optional red mask used when diagnosing box order.
+        const debug = this.layout.showStencilRects;
+        renderer.setClearColor(debug ? 0xff0000 : 0x000000, debug ? 1 : 0);
+        cleared = true;
+      }
+      setScissor(renderer, canvasRect, overlap);
+      renderer.clearColor();
     }
-
-    const overlaps = this.getOverlappingBoxesInClipSpace(plotRect);
-    if (!overlaps.length) {
-      return;
+    if (cleared) {
+      renderer.setClearColor(0x000000, 0);
+      setScissor(renderer, canvasRect, visible);
     }
-
-    // The scissored clear resets stencil to zero. Only nearer boxes need a mask.
-    // Unproject their corners using the latest controls position before the draw.
-    this.camera.updateMatrixWorld();
-    overlaps.forEach((rect) => {
-      // In the [-1, 1] range, 0.02 extends the mask by 1% of the plot dimension.
-      const margin = { left: 0.0, right: 0.02, top: 0.0, bottom: 0.02 };
-      this.addStencilRect(
-        {
-          left: rect.left - margin.left,
-          right: rect.right + margin.right,
-          top: rect.top + margin.top,
-          bottom: rect.bottom - margin.bottom,
-        },
-        1,
-        !!this.layout?.showStencilRects
-      );
-    });
   }
+}
 
-  addStencilRect(rectClip, ref, colorWrite) {
-    const geometry = new THREE.BufferGeometry();
-
-    // The mask only writes to the stencil by default. All four corners can
-    // share a normalised depth of 0.5 because depth testing is disabled.
-    const cornersNdc = [
-      new THREE.Vector3(rectClip.left, rectClip.top, 0.5),
-      new THREE.Vector3(rectClip.right, rectClip.top, 0.5),
-      new THREE.Vector3(rectClip.right, rectClip.bottom, 0.5),
-      new THREE.Vector3(rectClip.left, rectClip.bottom, 0.5),
-    ];
-    const worldCorners = cornersNdc.map((corner) => corner.unproject(this.camera));
-    const vertices = new Float32Array([
-      worldCorners[0].x, worldCorners[0].y, worldCorners[0].z,
-      worldCorners[1].x, worldCorners[1].y, worldCorners[1].z,
-      worldCorners[2].x, worldCorners[2].y, worldCorners[2].z,
-      worldCorners[3].x, worldCorners[3].y, worldCorners[3].z,
-    ]);
-    const indices = new Uint32Array([0, 2, 1, 0, 3, 2]);
-    geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
-    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-
-    const material = new THREE.MeshBasicMaterial({ color: "red", wireframe: false });
-    material.colorWrite = colorWrite;
-    material.depthWrite = false;
-    material.depthTest = false;
-    material.stencilWrite = true;
-    material.stencilRef = ref;
-    material.stencilFunc = THREE.AlwaysStencilFunc;
-    material.stencilZPass = THREE.ReplaceStencilOp;
-
-    // Draw the mask before plot materials test the stencil.
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.renderOrder = -1;
-    this.stencilRects.push(mesh.uuid);
-    this.scene.add(mesh);
-  }
-
-  getOverlappingBoxesInClipSpace(currentRect) {
-    const currentBoxId = this.boxId;
-    const idParts = (currentBoxId || "").split("-");
-    const allBoxNodes = d3.select(this.ownerDocument.getElementById(this.boardId)).selectAll(".board-box").nodes();
-    const allBoxIds = allBoxNodes.map((box) => box.id);
-
-    // Each level adds "-box-<number>" to the parent ID. Collect the current
-    // box and its ancestors so the containing boxes never mask their own plot.
-    const pathIds = new Set();
-    for (let length = idParts.length; length > 1; length -= 2) {
-      pathIds.add(idParts.slice(0, length).join("-"));
+// A group clips its children. At each level only later siblings can occlude
+// this branch, and the group's own rectangle already covers its descendants.
+function* foregroundBoxes(box, board) {
+  while (box && board.contains(box)) {
+    for (let node = box.nextElementSibling; node; node = node.nextElementSibling) {
+      if (node.classList.contains("board-box")) {
+        yield node;
+      }
     }
-
-    const siblingIds = new Set();
-    for (let length = idParts.length; length > 1; length -= 2) {
-      const parentPrefix = idParts.slice(0, length - 2).join("-");
-      const siblings = allBoxIds.filter(
-        (id) =>
-          id.startsWith(parentPrefix) &&
-          id.split("-").length === length &&
-          !pathIds.has(id)
-      );
-      siblings.forEach((id) => siblingIds.add(id));
-    }
-
-    // Preserve DOM order. Only boxes drawn after this plot can cover it.
-    const candidateIds = Array.from(siblingIds);
-    candidateIds.push(currentBoxId);
-    const candidates = allBoxNodes.filter((node) => candidateIds.includes(node.id));
-    const currentIndex = candidates.findIndex((node) => node.id === currentBoxId);
-    const foregroundBoxes = candidates.filter((_, index) => currentIndex < index);
-    const foregroundRects = foregroundBoxes.map((node) => node.getBoundingClientRect());
-
-    // Map CSS pixels to normalised device coordinates in the full plot.
-    // DOM y increases downwards, so measure y from the plot's bottom edge.
-    const clipRects = foregroundRects.map((rect) => {
-      const left = (rect.left - currentRect.left) / currentRect.width * 2 - 1;
-      const right = (rect.right - currentRect.left) / currentRect.width * 2 - 1;
-      const top =
-        (currentRect.top + currentRect.height - rect.top) / currentRect.height * 2 - 1;
-      const bottom =
-        (currentRect.top + currentRect.height - rect.bottom) / currentRect.height * 2 - 1;
-      const overlap = left < 1 && right > -1 && bottom < 1 && top > -1;
-      return { left, right, top, bottom, overlap };
-    });
-    return clipRects.filter((rect) => rect.overlap === true);
+    box = box.parentElement.closest(".board-box");
   }
+}
+
+function intersection(a, b) {
+  return {
+    left: Math.max(a.left, b.left),
+    right: Math.min(a.right, b.right),
+    top: Math.max(a.top, b.top),
+    bottom: Math.min(a.bottom, b.bottom),
+  };
+}
+
+function setScissor(renderer, canvas, rect) {
+  renderer.setScissor(
+    rect.left - canvas.left,
+    canvas.bottom - rect.bottom,
+    rect.right - rect.left,
+    rect.bottom - rect.top
+  );
 }

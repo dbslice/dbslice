@@ -235,7 +235,7 @@ test("WebGL plots resize, clear, restore and release their surfaces on the share
       observers: events.observers.filter((entry) => entry.data).length,
       elements: document.getElementById(board.id).querySelectorAll(".board-box").length,
       released: plots.every((p) => p.removed && !p.scene && !p.controls &&
-        !p.subscriptions.length && !p.stencilRects.length && p._pendingFrame === null),
+        !p.subscriptions.length && !p.renderer && !p.overlay && p._pendingFrame === null),
       published: mesh.contextState.derivedData.some((store) => store.name === "cut"),
     };
   });

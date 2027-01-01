@@ -33,7 +33,6 @@ export class WebGLManager {
       canvas,
       alpha: true,
       logarithmicDepthBuffer: true,
-      stencil: true,
       antialias: true,
     });
     renderer.setScissorTest(true);

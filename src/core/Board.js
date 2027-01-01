@@ -205,9 +205,7 @@ class Board extends BaseBoard {
       .on("click mousedown dblclick", event => event.stopPropagation());
     this._mount.toolbar = toolbar;
 
-    const trafficLight = toolbar.append("div")
-      .attr("class", "board-traffic-light-container plot-icons");
-    trafficLight.append("svg")
+    toolbar.append("svg")
       .attr("width", 20)
       .attr("height", 20)
       .style("display", "block")
@@ -218,11 +216,9 @@ class Board extends BaseBoard {
       .attr("r", 4)
       .attr("fill", "green");
 
-    const icons = toolbar.append("div")
-      .attr("class", "board-icons-container plot-icons");
     if (this.downloadIcon) {
-      icons.append("button")
-        .attr("class", "plot-icon dbslice-board-button")
+      toolbar.append("button")
+        .attr("class", "dbslice-board-button")
         .attr("type", "button")
         .attr("aria-label", "Download board JSON")
         .attr("title", "Download board JSON")

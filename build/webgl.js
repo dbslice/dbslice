@@ -159,7 +159,6 @@ const LinearSRGBColorSpace = 'srgb-linear';
 const LinearTransfer = 'linear';
 const SRGBTransfer = 'srgb';
 const KeepStencilOp = 7680;
-const NotEqualStencilFunc = 517;
 const AlwaysStencilFunc = 519;
 
 const NeverCompare = 512;
@@ -51042,9 +51041,6 @@ class Renderer$1 {
       const materialOptions = {
         side: DoubleSide,
         map: this.textureLUT,
-        stencilWrite: true,
-        stencilRef: 1,
-        stencilFunc: NotEqualStencilFunc,
       };
       let material;
       if (bounds.min.x === bounds.max.x) {
@@ -51153,9 +51149,6 @@ class Renderer$1 {
       color: cut.brushing ? 0x42d4f5 : 0xd0d5db,
       linewidth: 3,
       depthTest: false,
-      stencilWrite: true,
-      stencilRef: 1,
-      stencilFunc: NotEqualStencilFunc,
     });
     material.resolution.set(width, height);
 
@@ -51249,9 +51242,6 @@ function createLine(positions, width, height, colour, lineWidth) {
     color: colour,
     linewidth: lineWidth,
     resolution: new Vector2(width, height),
-    stencilWrite: true,
-    stencilRef: 1,
-    stencilFunc: NotEqualStencilFunc,
   });
   return new Line2(geometry, material);
 }

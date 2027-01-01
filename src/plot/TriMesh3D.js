@@ -338,9 +338,6 @@ export class Renderer {
       const materialOptions = {
         side: THREE.DoubleSide,
         map: this.textureLUT,
-        stencilWrite: true,
-        stencilRef: 1,
-        stencilFunc: THREE.NotEqualStencilFunc,
       };
       let material;
       if (bounds.min.x === bounds.max.x) {
@@ -449,9 +446,6 @@ export class Renderer {
       color: cut.brushing ? 0x42d4f5 : 0xd0d5db,
       linewidth: 3,
       depthTest: false,
-      stencilWrite: true,
-      stencilRef: 1,
-      stencilFunc: THREE.NotEqualStencilFunc,
     });
     material.resolution.set(width, height);
 

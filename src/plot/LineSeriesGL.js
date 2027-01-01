@@ -68,9 +68,6 @@ function createLine(positions, width, height, colour, lineWidth) {
     color: colour,
     linewidth: lineWidth,
     resolution: new THREE.Vector2(width, height),
-    stencilWrite: true,
-    stencilRef: 1,
-    stencilFunc: THREE.NotEqualStencilFunc,
   });
   return new Line2(geometry, material);
 }

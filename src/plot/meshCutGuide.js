@@ -27,9 +27,6 @@ function createGuide(type) {
     linewidth: 3,
     depthTest: false,
     depthWrite: false,
-    stencilWrite: true,
-    stencilRef: 1,
-    stencilFunc: THREE.NotEqualStencilFunc,
   });
   const guide = new Line2(geometry, material);
   guide.renderOrder = 3;

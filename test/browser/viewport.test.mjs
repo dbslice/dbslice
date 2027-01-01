@@ -1,10 +1,95 @@
-// Compare browser layout with the shared WebGL canvas before and after a group scroll.
+// Compare browser layout with the shared WebGL canvas after scrolling or raising boxes.
 //
-// Read pixels inside the render pass, while the drawing buffer is still available.
+// Read pixels before the browser can discard the current drawing buffer.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openBoard } from "./fixtures.mjs";
+import { openBoard, openPage } from "./fixtures.mjs";
+
+async function measureOverlap(nested) {
+  const { Context } = await import("/build/dbslice.js");
+  const context = new Context();
+  const position = { x: 40, y: 30, width: 650, height: 400 };
+  const linePlot = {
+    type: "LineSeriesGL",
+    position,
+    data: { series: [{ itemId: 1, data: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }] },
+  };
+  const group = {
+    type: "PlotGroup",
+    position,
+    plots: [{ ...linePlot, position: { x: 0, y: 0, width: 610, height: 360 } }],
+  };
+  const board = await context.addBoardFromSpec({
+    id: "overlap",
+    position: { width: 800, height: 500 },
+    plots: [
+      nested ? group : linePlot,
+      {
+        type: "MetaDataHistogram",
+        position: { x: 245, y: 120, width: 290, height: 210 },
+        layout: { title: "Hub loss", icons: ["remove"] },
+        data: { property: "loss", items: [{ itemId: 1, loss: 2 }, { itemId: 2, loss: 4 }] },
+      },
+    ],
+  });
+  board.make(document.querySelector("main"));
+  await Promise.all(board.getAllBoxes.map(box => box.component.update()));
+
+  const [lines, histogram] = board.boxes;
+  const node = document.getElementById(histogram.id);
+  const frame = node.getBoundingClientRect();
+  const title = node.querySelector(".plot-title").getBoundingClientRect();
+  const chart = node.querySelector(".plot-area").getBoundingClientRect();
+  const gl = context.webgl.existingRenderer.getContext();
+  const canvas = gl.canvas.getBoundingClientRect();
+  const pixel = new Uint8Array(4);
+  function alpha(x, y) {
+    // DOM coordinates start at the top left. WebGL counts device pixels from below.
+    const col = Math.floor((x - canvas.left) * devicePixelRatio);
+    const row = Math.floor((canvas.bottom - y) * devicePixelRatio);
+    gl.readPixels(col, row, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return pixel[3];
+  }
+
+  function sample() {
+    context.webgl.redraw();
+    const x = frame.left + frame.width / 2;
+    const y = chart.top + chart.height / 2;
+    return {
+      outside: alpha(frame.left - 8, y),
+      frame: alpha(frame.left + 4, y),
+      title: alpha(x, title.top + title.height / 2),
+      chart: alpha(x, y),
+    };
+  }
+
+  const covered = sample();
+  lines.raiseDiv();
+  const raised = sample();
+  histogram.raiseDiv();
+  const coveredAgain = sample();
+  histogram.component.removePlot();
+  const removed = sample();
+  context.dispose();
+  return { covered, raised, coveredAgain, removed };
+}
+
+for (const nested of [false, true]) {
+  const target = nested ? "a WebGL plot inside a group" : "a WebGL plot";
+  test(`a foreground SVG box masks ${target} beneath its frame, title and chart`, async t => {
+    const page = await openPage(t, "/build/obsidian/manifest.json", nested ? 1 : 2);
+    await page.setContent("<!doctype html><main></main>");
+    await page.addStyleTag({ path: "src/style/dbslice.css" });
+    const samples = await page.evaluate(measureOverlap, nested);
+    const masked = { outside: 255, frame: 0, title: 0, chart: 0 };
+    const opaque = { outside: 255, frame: 255, title: 255, chart: 255 };
+    assert.deepEqual(samples.covered, masked);
+    assert.deepEqual(samples.raised, opaque);
+    assert.deepEqual(samples.coveredAgain, masked);
+    assert.deepEqual(samples.removed, opaque);
+  });
+}
 
 function mountScrollableViewer() {
   const host = document.createElement("div");
