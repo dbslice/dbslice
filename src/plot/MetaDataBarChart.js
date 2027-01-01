@@ -8,13 +8,15 @@ import { BarChartRenderer as Renderer } from "./rendering/BarChartRenderer.js";
 import { selectedKeys } from "../core/model/dataSchema.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 import { barLayout, metadataData, property } from "./plotSchema.js";
-import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
+import { canBindMetadata, metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 
 export const type = "MetaDataBarChart";
 export const surface = "svg";
+export const title = "Bar chart";
+export const fields = { property: "categorical" };
 
 export const schema = {
-  data: metadataData({ property }),
+  data: metadataData({ property: { ...property, title: "Property" } }),
   layout: barLayout,
   state: {
     type: "object",
@@ -23,9 +25,13 @@ export const schema = {
   },
 };
 
+export function getTitle({ property }) {
+  return property;
+}
+
 export function prepareInputs(inputs, resources) {
   const { property } = inputs.data;
-  return prepareMetadata(inputs, resources, { category: property }, items => {
+  return prepareMetadata(inputs, resources, fields, items => {
     if (!inputs.state?.selectedKeys?.length) {
       return;
     }
@@ -63,8 +69,7 @@ export class Component extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    const { property } = this.data;
-    return !!this.fetchData || !property || filter.categoricalProperties.includes(property);
+    return canBindMetadata(this, filter, fields);
   }
 
   initBindings() {

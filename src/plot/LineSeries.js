@@ -19,6 +19,8 @@ import {
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "LineSeries";
+export const title = "Line plot · SVG";
+export const sourceType = "lineSeries";
 export const surface = "svg";
 
 export const schema = {
@@ -53,7 +55,7 @@ export function prepareLineInputs(type, inputs, resources) {
   }
   if (!resources) {
     if (data.url) {
-      Source.checkSpec({ type: "lineSeries", ...data }, "data");
+      Source.checkSpec({ type: sourceType, ...data }, "data");
     }
     checkProfiles(data);
     return inputs;
@@ -68,7 +70,7 @@ export function prepareLineInputs(type, inputs, resources) {
       }
       checkSourceItems(resources.getDataset(filter.datasetId), [data.itemId]);
     }
-    const source = Source.resolve(data, resources, "lineSeries");
+    const source = Source.resolve(data, resources, sourceType);
     // Check resident profiles once, including cases outside the current brush.
     checkProfiles(source.data ?? data);
     prepared.source = source;

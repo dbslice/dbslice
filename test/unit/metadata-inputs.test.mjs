@@ -1,4 +1,4 @@
-// Check plot preparation independently of the session reader and filter menu.
+// Check metadata choices and plot preparation independently of the session reader.
 //
 // The original declaration must survive private dimension creation, selection
 // changes and saving, including distinctions between numeric and string keys.
@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Dataset } from "../../src/core/model/Dataset.js";
+import { metadataChoices } from "../../src/plot/filterPlots.js";
 import * as Histogram from "../../src/plot/MetaDataHistogram.js";
 import * as Bars from "../../src/plot/MetaDataBarChart.js";
 import * as Scatter from "../../src/plot/MetaDataScatter.js";
@@ -16,6 +17,29 @@ const items = Object.freeze([
   Object.freeze({ itemId: 1, x: 0, y: 2, group: 7, note: "Reference case" }),
   Object.freeze({ itemId: "1", x: 1, y: 3, group: "7" }),
 ]);
+
+test("menu roles use all cases, exclude constant rank inputs and accept numeric colours", () => {
+  const dataset = Dataset.fromSpec({
+    id: "study",
+    items: [
+      { itemId: 1, x: 2, y: 3, fixed: 42, tag: "A" },
+      { itemId: 2, x: 4, y: 5, fixed: 42, tag: "B" },
+    ],
+  });
+  const filter = dataset.createFilter();
+  filter.prepareState([{ property: "x", range: [8, 9] }])();
+  const choices = metadataChoices(dataset, filter);
+  const rank = choices.find(entry => entry.definition === Rank);
+  const scatter = choices.find(entry => entry.definition === Scatter);
+  assert.deepEqual(rank.fields.map(field => field.options), [["x", "y"], ["x", "y"]]);
+  const colour = scatter.fields.find(field => field.name === "cProperty");
+  assert.equal(colour.required, false);
+  assert.deepEqual(colour.options, ["tag", "x", "y", "fixed"]);
+  assert.deepEqual(filter.itemIdsInFilter.state.itemIds, []);
+
+  const single = Dataset.fromSpec({ id: "one", items: [dataset.data[0]] });
+  assert.ok(!metadataChoices(single).some(entry => entry.definition === Rank));
+});
 
 test("private dimensions only cover the requested fields and keep sparse rows intact", () => {
   for (const [definition, fields, continuous, categorical] of [

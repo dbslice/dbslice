@@ -19,6 +19,8 @@ import { emptyState, lineData, lineLayout } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 export const type = "LineSeriesGL";
+export const title = "Line plot · WebGL";
+export { sourceType } from "./LineSeries.js";
 export const surface = "webgl";
 
 export const schema = {

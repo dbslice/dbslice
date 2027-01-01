@@ -439,6 +439,20 @@ The [editable dashboard](test/index.html) reads a [single session file](test/ses
 Select **Baseline** in the bar chart. Both the profiles and the group of GLB viewers
 follow the same two cases. Select **Baseline** again to restore all four.
 
+To explore from scratch, give a session board `plots: []` and open it in
+dashboard mode. Select **+** or click the board background to open **Add plot**.
+Choose a dataset, then **Metadata**, **Profiles** held in memory or a named
+result. The chooser lists compatible plots and filters for that dataset.
+**Plot declaration** shows the JSON that will be added. Browsing the catalogue
+leaves selections intact and reads no result files.
+
+If the dataset has no filter, adding the first linked plot creates one.
+A single file needs no filter. Choosing a per-case model adds a group of
+viewers that follows the filter. Where a model has several samples, the
+chooser uses the first sample of each dimension and shows the fixed values.
+Use `context.toSpec()` to save the new plots together with their datasets
+and filters.
+
 ```js
 import { Context } from "dbslice";
 

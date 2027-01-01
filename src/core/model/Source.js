@@ -1,6 +1,6 @@
 // Read a single file or resolve a named result within its dataset.
 //
-// lookupSource checks the binding against the dataset catalogue.
+// sourceData builds a plot binding. lookupSource checks its catalogue references.
 // Source reads the caller's current selection without owning subscriptions.
 // The host supplies file access.
 
@@ -93,13 +93,16 @@ export function lookupSource(binding, resources, selection = binding) {
   if (itemIds || itemId != null) {
     checkSourceItems(dataset, itemIds ?? [itemId]);
   }
-  checkBinding(source, binding.dimensions, resources);
+  checkDimensions(source, binding.dimensions, resources);
   return { dataset, source };
 }
 
 // A local dimension must occur in the template and have exactly one binding.
 // Only string bindings refer to shared state. A fixed value can be zero.
-function checkBinding(source, bindings = {}, resources) {
+function checkDimensions(source, bindings = {}, resources) {
+  if (source.url?.includes("${")) {
+    throw new TypeError(`Source "${source.id}" needs a urlTemplate for placeholders.`);
+  }
   if (source.urlTemplate) {
     checkTemplate(source);
   }
@@ -149,6 +152,39 @@ function cleanDecimal(number) {
   return Number.isInteger(number) ? number : Number(number.toPrecision(15));
 }
 
+/**
+ * Build the data fields a plot needs before choosing its filter or cases.
+ * Resident profiles need only a filter. A single URL carries its own transform.
+ */
+export function sourceData(source, dimensions) {
+  if (!source) {
+    return {};
+  }
+  if (source.url) {
+    const data = { url: source.url };
+    if (source.transform) {
+      data.transform = source.transform;
+    }
+    if (source.config) {
+      data.config = structuredClone(source.config);
+    }
+    return data;
+  }
+
+  const data = { sourceId: source.id };
+  if (dimensions) {
+    data.dimensions = { ...dimensions };
+  } else if (Object.keys(source.dimensions ?? {}).length) {
+    // Start at the first file sample, expressed in the plot's physical units.
+    data.dimensions = {};
+    for (const [name, axis] of Object.entries(source.dimensions)) {
+      const { min, multiplier = 1, offset = 0 } = axis;
+      data.dimensions[name] = cleanDecimal(min / multiplier - offset);
+    }
+  }
+  return data;
+}
+
 /** Apply the offset in physical units, then find the nearest available file value. */
 function sampleValue(value, { min, max, step, offset = 0, multiplier = 1 }) {
   const fileValue = (value + offset) * multiplier;
@@ -185,6 +221,26 @@ export class Source {
       if ((max - min) / step > Number.MAX_SAFE_INTEGER) {
         throw new TypeError(`Too many sample positions at ${path}.dimensions.${name}.`);
       }
+    }
+  }
+
+  /** Check a registered result without creating a reader or requesting any files. */
+  static checkBinding(spec, { dataset, dimensions = {}, loadData }) {
+    checkDimensions(spec, dimensions);
+    if (loadData) {
+      if (spec.transform || spec.config) {
+        throw new TypeError(
+          `Source "${spec.id}" uses its plot loader and cannot specify a transform or config.`
+        );
+      }
+      return;
+    }
+    if (Object.keys(dimensions).length) {
+      throw new TypeError(`Source "${spec.id}" needs a single-item loader for dimension bindings.`);
+    }
+    const property = spec.config?.cProperty;
+    if (property && !dataset?.data?.every(row => Object.hasOwn(row, property))) {
+      throw new TypeError(`Unknown colour property "${property}" for source "${spec.id}".`);
     }
   }
 
@@ -226,7 +282,7 @@ export class Source {
       }
     }
 
-    checkBinding(spec, dimensions);
+    Source.checkBinding(spec, { dataset, dimensions, loadData });
     this.id = spec.id;
     this.type = spec.type;
     this.dataset = dataset;
@@ -249,11 +305,6 @@ export class Source {
     }
 
     if (loadData) {
-      if (spec.transform || spec.config) {
-        throw new TypeError(
-          `Source "${spec.id}" uses its plot loader and cannot specify a transform or config.`
-        );
-      }
       this.loadData = loadData;
       this.dimensions = spec.dimensions;
       this.bindings = { ...dimensions };
@@ -261,18 +312,10 @@ export class Source {
       return;
     }
 
-    if (Object.keys(dimensions).length) {
-      throw new TypeError(`Source "${spec.id}" needs a single-item loader for dimension bindings.`);
-    }
-
     const transform = sourceTransform(spec);
-    const config = spec.config ?? {};
-    if (config.cProperty && !dataset?.data?.every(row => Object.hasOwn(row, config.cProperty))) {
-      throw new TypeError(`Unknown colour property "${config.cProperty}" for source "${spec.id}".`);
-    }
     this.transform = transform.apply;
     this.multiplePerItem = transform.multiplePerItem;
-    this.config = { ...config };
+    this.config = { ...spec.config };
     this.derivedDataName = spec.derivedDataName;
     this.input = transform.input;
   }

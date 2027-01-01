@@ -1,58 +1,68 @@
-// Describe the metadata plots available from the filter menu.
+// Build the filter menu from the metadata plots in the registry.
 //
-// Each entry pairs a definition with the fields and title used by the form.
-// Only the definition's stable type appears in the saved plot.
+// filterPlots combines field roles with each definition's schema.
+// createFilterPlot prepares a linked component for the chosen properties.
 
-import * as MetaDataBarChart from "./MetaDataBarChart.js";
-import * as MetaDataRankCorrBarChart from "./MetaDataRankCorrBarChart.js";
-import * as MetaDataScatter from "./MetaDataScatter.js";
-import * as MetaDataHistogram from "./MetaDataHistogram.js";
+import { plotDefinitions } from "./getComponentFromType.js";
 import { validatePlot } from "./validatePlot.js";
 
-export const filterPlots = [
-  {
-    name: "Histogram",
-    definition: MetaDataHistogram,
-    dataNeeded: [{ name: "property", type: "continuous" }],
-    getTitle: ({ property }) => property,
-  },
-  {
-    name: "Bar chart",
-    definition: MetaDataBarChart,
-    dataNeeded: [{ name: "property", type: "categorical" }],
-    getTitle: ({ property }) => property,
-  },
-  {
-    name: "Scatter plot",
-    definition: MetaDataScatter,
-    dataNeeded: [
-      { name: "xProperty", type: "continuous" },
-      { name: "yProperty", type: "continuous" },
-      { name: "cProperty", type: "categorical" },
-    ],
-    getTitle: ({ yProperty }) => yProperty,
-  },
-  {
-    name: "Rank correlation",
-    definition: MetaDataRankCorrBarChart,
-    dataNeeded: [
-      { name: "outputProperty", type: "continuous" },
-      { name: "inputProperties", type: "continuous", array: true },
-    ],
-    getTitle: ({ outputProperty }) => `Correlation for ${outputProperty}`,
-  },
-];
+function menuEntry(definition) {
+  const { properties, required } = definition.schema.data;
+  const fields = Object.entries(definition.fields).map(([name, role]) => ({
+    name,
+    role,
+    label: properties[name].title,
+    array: properties[name].type === "array",
+    required: required.includes(name),
+  }));
+  // Choose single values such as an output before selecting its inputs.
+  fields.sort((a, b) => Number(a.array) - Number(b.array));
+  return { name: definition.title, definition, fields };
+}
 
-export function createFilterPlot({ definition, getTitle }, filterId, properties, resources) {
-  const inputs = {
-    data: { filterId, ...properties },
-    layout: { title: getTitle(properties), icons: ["remove"] },
+export const filterPlots = plotDefinitions.filter(definition => definition.fields).map(menuEntry);
+
+/** Colour uses row values. Only axes and filter controls require filter dimensions. */
+export function metadataChoices(dataset, filter = dataset) {
+  const columns = {
+    continuous: filter.continuousProperties,
+    categorical: filter.categoricalProperties,
+    colour: [...new Set([...dataset.categoricalProperties, ...dataset.continuousProperties])],
   };
+  const choices = [];
+  for (const entry of filterPlots) {
+    const { acceptsProperty, distinctFields } = entry.definition;
+    const fields = entry.fields.map(field => {
+      const options = columns[field.role].filter(name =>
+        name !== "itemId" && (!acceptsProperty || acceptsProperty(dataset, name))
+      );
+      return { ...field, options };
+    });
+    const required = fields.filter(field => field.required);
+    const minimum = distinctFields ? required.length : 1;
+    if (required.every(field => field.options.length >= minimum)) {
+      choices.push({ ...entry, fields });
+    }
+  }
+  return choices;
+}
+
+export function filterPlotSpec({ definition }, filterId, properties) {
+  return {
+    type: definition.type,
+    data: { filterId, ...properties },
+    layout: { title: definition.getTitle(properties), icons: ["remove"] },
+  };
+}
+
+export function createFilterPlot(entry, filterId, properties, resources) {
+  const { definition } = entry;
+  const { type, ...inputs } = filterPlotSpec(entry, filterId, properties);
   validatePlot(definition, inputs);
   const prepared = definition.prepareInputs?.(inputs, resources) ?? inputs;
   return new definition.Component({
     ...prepared,
-    spec: { type: definition.type, ...inputs },
+    spec: { type, ...inputs },
     layout: structuredClone(prepared.layout),
   });
 }

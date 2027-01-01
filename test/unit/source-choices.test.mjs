@@ -1,0 +1,103 @@
+// Match registered results without loading a plot or reading its files.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Context, Dataset, validatePlot } from "dbslice";
+import { sourceData } from "../../src/core/model/Source.js";
+import { sourcePlots } from "../../src/plot/getComponentFromType.js";
+
+const items = [{ itemId: 0, region: "hub" }];
+const series = [{ itemId: 0, data: [{ x: 0, y: 1 }] }];
+const lines = ["LineSeries", "LineSeriesGL"];
+const field = {
+  id: "field",
+  type: "triMesh",
+  urlTemplate: "./${itemId}/${time}.tm3",
+  dimensions: { time: { min: 2, max: 8, step: 1, offset: 1, multiplier: 10 } },
+};
+
+function types(source, dataset) {
+  return sourcePlots(source, dataset).map(plot => plot.type);
+}
+
+test("single files preserve the transform in the declaration and need no case binding", () => {
+  const csv = { url: "profile.csv", transform: "lineSeriesFromCsv", config: { xProperty: "span" } };
+  const sources = [
+    { id: "reference", type: "lineSeries", ...csv },
+    { id: "model", type: "gltf", url: "model.glb" },
+    { id: "mesh", type: "triMesh", url: "field.tm3" },
+  ];
+  const dataset = Dataset.fromSpec({ id: "study", items, sources });
+  assert.deepEqual(types(undefined, dataset), []);
+  assert.deepEqual(types(sources[0], dataset), lines);
+  assert.deepEqual(types(sources[1], dataset), ["GLTFViewer"]);
+  assert.deepEqual(types(sources[2], dataset), ["TriMesh3D"]);
+  assert.deepEqual(sourceData(sources[0]), csv);
+  for (const source of dataset.sources) {
+    for (const definition of sourcePlots(source, dataset)) {
+      validatePlot(definition, { data: sourceData(source) });
+    }
+  }
+});
+
+test("resident profiles, named results and generated viewers open without case reads", async t => {
+  const sources = [
+    { id: "memory", type: "lineSeries", data: { series } },
+    { id: "cut", type: "lineSeries", derivedDataName: "slice" },
+    {
+      id: "loss",
+      type: "lineSeries",
+      urlTemplate: "./${itemId}.json",
+      config: { cProperty: "region" },
+    },
+    { id: "model", type: "gltf", urlTemplate: "./${itemId}.glb" },
+    field,
+  ];
+  const context = new Context();
+  t.after(() => context.dispose());
+  await context.addSessionFromSpec({
+    datasets: [{ id: "study", items, series, sources }],
+    filters: [{ id: "cases", datasetId: "study" }],
+  });
+  const dataset = context.getDataset("study");
+  const snapshot = context.toSpec();
+  const plots = [];
+  const results = [undefined, ...dataset.sources];
+  assert.deepEqual(results.map(source => types(source, dataset)), [
+    lines, lines, lines, lines, ["GLTFViewer"], ["TriMesh3D"],
+  ]);
+  for (const source of results) {
+    for (const definition of sourcePlots(source, dataset)) {
+      const { type, templateSchema } = definition;
+      const data = { filterId: "cases" };
+      if (templateSchema) {
+        plots.push({ type: "PlotGroup", data, ctrl: { type, data: sourceData(source) } });
+      } else {
+        plots.push({ type, data: { ...data, ...sourceData(source) } });
+      }
+    }
+  }
+  assert.deepEqual(context.toSpec(), snapshot);
+  assert.deepEqual(sourceData(field), { sourceId: "field", dimensions: { time: -0.8 } });
+  const readAsset = t.mock.fn();
+  await context.addBoardFromSpec({ id: "explore", plots }, { readAsset });
+  assert.equal(readAsset.mock.callCount(), 0);
+});
+
+test("unsupported catalogue entries have no choices even when the result type is familiar", () => {
+  const sources = [
+    { ...field, type: "lineSeries" },
+    { ...field, config: {} },
+    { ...field, urlTemplate: "fixed.tm3" },
+    { ...field, urlTemplate: "./${itemId}/${other}.tm3" },
+    { type: "lineSeries", urlTemplate: "./${itemId}.csv", config: { cProperty: "missing" } },
+    { type: "gltf", url: "model.glb", dimensions: field.dimensions },
+    { type: "gltf", url: "./${itemId}.glb" },
+    { type: "tiles", url: "tiles.json" },
+  ];
+  for (const entry of sources) {
+    const source = { id: "sample", ...entry };
+    const dataset = Dataset.fromSpec({ id: "study", items, sources: [source] });
+    assert.deepEqual(types(source, dataset), [], JSON.stringify(source));
+  }
+});

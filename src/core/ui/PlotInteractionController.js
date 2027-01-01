@@ -3,10 +3,10 @@
 // PlotInteractionController adds groups to the board and sends selected
 // items or new child boxes to the box that opened the form.
 
-import * as d3 from "d3v7";
+import { metadataFields } from "./metadataFields.js";
 import { Box } from "../Box.js";
 import { createBoxFromJson } from "../composition/createBoxFromJson.js";
-import { createFilterPlot, filterPlots } from "../../plot/filterPlots.js";
+import { createFilterPlot, metadataChoices } from "../../plot/filterPlots.js";
 import { getComponentFromType } from "../../plot/getComponentFromType.js";
 
 const PlotGroup = getComponentFromType("PlotGroup");
@@ -255,29 +255,39 @@ class PlotInteractionController {
       return;
     }
 
+    const { filters, datasets } = plot.contextState;
+    const filterId = plot.layout?.filterId ?? plot.data?.filterId ?? latestFilterId(filters);
+    const filter = filters.find(entry => entry.id === filterId);
+    const dataset = datasets.find(entry => entry.id === filter?.datasetId);
+
     this.clearModal(this.board);
     appendCancelLink(modalContent, () => this.closeModal(this.board));
-    modalContent.append("h4").html("Select plot type");
+    modalContent.append("h4").text("Select plot type");
+    if (!filter || !dataset) {
+      modalContent.append("p").text("No filter available for this group.");
+      modal.style("display", "block");
+      return;
+    }
     modalContent.append("hr");
 
     modalContent
       .append("div")
       .attr("class", "button-container")
       .selectAll(".button")
-      .data(filterPlots)
+      .data(metadataChoices(dataset, filter))
       .enter()
       .append("button")
       .attr("class", "button")
       .text(entry => entry.name)
       .on("click", (event, entry) => {
         event.stopPropagation();
-        this.openFilterPlotConfiguration(plot, entry);
+        this.openFilterPlotConfiguration(plot, entry, filterId);
       });
 
     modal.style("display", "block");
   }
 
-  openFilterPlotConfiguration(plot, entry) {
+  openFilterPlotConfiguration(plot, entry, filterId) {
     const { modal, modalContent } = this.board.ensureModal();
     if (!modal || !modalContent) {
       return;
@@ -288,86 +298,17 @@ class PlotInteractionController {
       return;
     }
 
-    const filterId =
-      plot.layout?.filterId ??
-      plot.data?.filterId ??
-      latestFilterId(plot.contextState?.filters);
-    if (!filterId) {
-      return;
-    }
-
-    const filter = (plot.contextState?.filters || []).find((entry) => entry.id === filterId);
-    if (!filter) {
-      return;
-    }
-
-    // Sort copies for display. The filter uses its original property order to index dimensions.
-    const propertyOptions = {
-      continuous: [...(filter.continuousProperties || [])].sort(),
-      categorical: [...(filter.categoricalProperties || [])].sort(),
-    };
-
-    const singleFields = entry.dataNeeded.filter(field => !field.array);
-    const multipleFields = entry.dataNeeded.filter(field => field.array);
-
-    modalContent.on("click", (event) => event.stopPropagation());
-    modalContent.append("hr");
     modalContent.select(".dropdown-container").remove();
-
     const form = modalContent.append("div").attr("class", "dropdown-container");
-    const dropdowns = form
-      .selectAll(".dropdown")
-      .data(singleFields)
-      .enter()
-      .append("div");
-
-    dropdowns.append("label").text((field) => field.name);
-    const selects = dropdowns
-      .append("select")
-      .on("click", (event) => event.stopPropagation())
-      .on("change input drag", (event) => event.stopPropagation());
-    selects.selectAll("option")
-      .data((field) => propertyOptions[field.type] || [])
-      .enter()
-      .append("option")
-      .text((property) => property);
-
-    // Property names can contain spaces and punctuation. Keep the controls scoped
-    // to their field and use the original names only as values and visible text.
-    const checkboxGroups = form.selectAll(".checkbox-group")
-      .data(multipleFields)
-      .join("div")
-      .attr("class", "checkbox-group");
-    checkboxGroups.append("p").text((field) => field.name);
-
-    const labels = checkboxGroups.selectAll(".checkbox")
-      .data((field) => propertyOptions[field.type] || [])
-      .join("div")
-      .attr("class", "checkbox")
-      .append("label");
-    labels.append("input")
-      .attr("type", "checkbox")
-      .attr("value", (property) => property);
-    labels.append("span").text((property) => ` ${property}`);
+    const readProperties = metadataFields(form.node(), entry);
 
     form
       .append("button")
       .attr("class", "button")
       .text("Make plot")
       .on("click", () => {
-        const dataProperties = {};
-        dropdowns.each(function (field, index) {
-          const selectedValue = d3.select(this).select("select").property("value");
-          dataProperties[singleFields[index].name] = selectedValue;
-        });
-
-        checkboxGroups.each(function (field) {
-          const checked = d3.select(this).selectAll("input:checked");
-          dataProperties[field.name] = checked.nodes().map((input) => input.value);
-        });
-
         try {
-          const component = createFilterPlot(entry, filterId, dataProperties, plot.contextServices);
+          const component = createFilterPlot(entry, filterId, readProperties(), plot.contextServices);
           const box = new Box({ width: 250, height: 200, component });
           updateBoxes.state = { boxesToAdd: [box], boxesToRemove: [] };
         } catch (error) {

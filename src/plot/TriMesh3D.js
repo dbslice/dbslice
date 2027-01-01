@@ -18,6 +18,8 @@ import { Source } from "../core/model/Source.js";
 import { commonLayout, emptyState, margin, modelData, nonblank } from "./plotSchema.js";
 
 export const type = "TriMesh3D";
+export const title = "3D mesh viewer";
+export const sourceType = "triMesh";
 export const surface = "webgl";
 export { modelTemplate as templateSchema } from "./plotSchema.js";
 
@@ -71,7 +73,7 @@ export function prepareInputs(inputs, resources) {
     throw new TypeError("Expected distinct dimension names in layout.cuts.");
   }
   if (resources && inputs.data.sourceId) {
-    return { ...inputs, source: Source.resolve(inputs.data, resources, "triMesh", loadData) };
+    return { ...inputs, source: Source.resolve(inputs.data, resources, sourceType, loadData) };
   }
   return inputs;
 }

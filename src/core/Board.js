@@ -6,11 +6,12 @@
 import { Board as BaseBoard } from "board-box";
 import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
-import { faDownload } from "@fortawesome/free-solid-svg-icons";
+import { faDownload, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { createItemBox } from "./composition/createItemBox.js";
 import { createCommand } from "./services/createCommand.js";
 import { Scheduler, WebGLRenderEvent } from "./services/Scheduler.js";
 import { PlotInteractionController } from "./ui/PlotInteractionController.js";
+import { openAddPlotDialog } from "./ui/addPlotDialog.js";
 
 function gridLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 } = {}) {
   if (!Number.isSafeInteger(columns) || columns < 1) {
@@ -25,13 +26,18 @@ function gridLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 
   return { columns, gap, height, minColumnWidth };
 }
 
+function gridCells(boardWidth, layout, limit) {
+  const { columns, height, gap, minColumnWidth } = gridLayout(layout);
+  const available = Math.floor((boardWidth + gap) / (minColumnWidth + gap));
+  const count = Math.max(1, Math.min(limit, columns, available));
+  const width = (boardWidth - (count - 1) * gap) / count;
+  return { count, width, height, gap };
+}
+
 // The dashboard uses this grid once to position plots without coordinates.
 // An embedded board repeats the arrangement whenever its host changes width.
 function arrangeGrid(boxes, boardWidth, layout, top = 0) {
-  const { columns, height, gap, minColumnWidth } = gridLayout(layout);
-  const available = Math.floor((boardWidth + gap) / (minColumnWidth + gap));
-  const count = Math.max(1, Math.min(boxes.length, columns, available));
-  const width = (boardWidth - (count - 1) * gap) / count;
+  const { count, width, height, gap } = gridCells(boardWidth, layout, boxes.length);
   boxes.forEach((box, index) => {
     box.width = width;
     box.height = height;
@@ -178,53 +184,62 @@ class Board extends BaseBoard {
       return;
     }
 
-    this.ensureModal();
+    if (!this.sessionAssets) {
+      this.ensureModal();
+    }
     target.on("click.dbslice", this.boardClick.bind(this));
 
     const toolbar = target.append("div")
       .attr("class", "board-top-right-container")
       .style("position", "absolute")
+      .style("z-index", "2")
       .style("top", "3px")
       .style("right", "3px")
       .style("display", "flex")
       .style("align-items", "center")
       .style("pointer-events", "auto")
-      .style("border", "1px solid lightgrey")
+      .style("border", "1px solid #ded9cf")
       .style("border-radius", "4px")
       .style("background-color", "white")
-      .style("padding", "2px");
+      .style("padding", "2px")
+      .on("click mousedown dblclick", event => event.stopPropagation());
     this._mount.toolbar = toolbar;
 
-    const icons = toolbar.append("div")
-      .attr("class", "board-icons-container plot-icons");
     const trafficLight = toolbar.append("div")
-      .attr("class", "board-traffic-light-container plot-icons")
-      .style("width", "20px")
-      .style("height", "20px");
-
-    if (this.downloadIcon) {
-      icons.append("div")
-        .attr("class", "plot-icon")
-        .style("display", "flex")
-        .style("justify-content", "center")
-        .style("align-items", "center")
-        .style("border-radius", "4px")
-        .style("background-color", "lightgrey")
-        .style("width", "20px")
-        .style("height", "20px")
-        .html(icon(faDownload).html)
-        .on("click", (event) => {
-          event.stopPropagation();
-          this.downloadJson();
-        });
-    }
-
-    trafficLight.append("svg").append("circle")
+      .attr("class", "board-traffic-light-container plot-icons");
+    trafficLight.append("svg")
+      .attr("width", 20)
+      .attr("height", 20)
+      .style("display", "block")
+      .append("circle")
       .attr("class", "board-traffic-light")
       .attr("cx", 10)
       .attr("cy", 10)
-      .attr("r", 8)
+      .attr("r", 4)
       .attr("fill", "green");
+
+    const icons = toolbar.append("div")
+      .attr("class", "board-icons-container plot-icons");
+    if (this.downloadIcon) {
+      icons.append("button")
+        .attr("class", "plot-icon dbslice-board-button")
+        .attr("type", "button")
+        .attr("aria-label", "Download board JSON")
+        .attr("title", "Download board JSON")
+        .html(icon(faDownload).html)
+        .on("click", () => this.downloadJson());
+    }
+
+    if (this.sessionAssets) {
+      toolbar.append("button")
+        .attr("class", "dbslice-board-button")
+        .attr("type", "button")
+        .attr("aria-label", "Add plot")
+        .attr("aria-haspopup", "dialog")
+        .attr("title", "Add plot")
+        .html(icon(faPlus).html)
+        .on("click", () => this.boardClick());
+    }
 
     if (this.showPlotGroupModalOnStart) {
       this.plotGroupModal();
@@ -354,6 +369,7 @@ class Board extends BaseBoard {
         target.interrupt().on(".zoom", null).property("__zoom", null);
       }
       modal?.remove();
+      this._mount.dialog?.remove();
       toolbar?.remove();
       // Editors may detach a section before teardown. In that case board-box
       // has disposed the plots but document lookups cannot remove their nodes.
@@ -391,11 +407,61 @@ class Board extends BaseBoard {
   }
 
   boardClick() {
-    if (this.plotGroupDrop) {
+    if (this.sessionAssets) {
+      if (!this._mount.dialog?.open) {
+        const mount = this._mount;
+        const dialog = openAddPlotDialog(this, mount.target.node());
+        mount.dialog = dialog;
+        dialog.addEventListener("close", () => {
+          if (mount.dialog === dialog) {
+            mount.dialog = null;
+          }
+        });
+      }
+    } else if (this.plotGroupDrop) {
       this.positionPlotGroup();
     } else {
       this.plotGroupModal();
     }
+  }
+
+  insertPlot(box) {
+    this.placePlot(box);
+    try {
+      this.sharedState.events.boxes.update.state = { boxesToAdd: [box], boxesToRemove: [] };
+    } catch (error) {
+      // board-box attaches the box before mounting its drawing surface.
+      if (this.boxes.includes(box)) {
+        this.removeBox(box.id);
+      }
+      throw error;
+    }
+  }
+
+  // Fill empty cells in the current viewport. Leave moved neighbours alone.
+  placePlot(box) {
+    const { count, width, height, gap } = gridCells(this.width, this.specLayout, Infinity);
+    const top = this._mount.toolbar.node().offsetHeight + 8;
+    box.width = width;
+    box.height = Math.min(height, Math.max(160, this.height - top));
+    for (let y = top; y + box.height <= this.height; y += box.height + gap) {
+      for (let column = 0; column < count; column++) {
+        const x = column * (box.width + gap);
+        const overlaps = this.boxes.some(other =>
+          x < other.x + other.width && x + box.width > other.x &&
+          y < other.y + other.height && y + box.height > other.y
+        );
+        if (!overlaps) {
+          box.x = x;
+          box.y = y;
+          return;
+        }
+      }
+    }
+    // Keep the new title within reach when the visible area is already full.
+    const offset = (this.boxes.length % 6) * 24;
+    box.x = Math.min(offset, this.width - box.width);
+    box.y = top + Math.min(offset, Math.max(0, this.height - top - box.height));
   }
 
   plotGroupModal() {

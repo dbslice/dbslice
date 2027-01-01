@@ -8,14 +8,16 @@ import { checkRange, range } from "../core/model/dataSchema.js";
 import { captureMouseDrag } from "./rendering/captureMouseDrag.js";
 import { drawAxes } from "./rendering/svgAxes.js";
 import { axisLayout, colour, metadataData, opacity, property } from "./plotSchema.js";
-import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
+import { canBindMetadata, metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "MetaDataHistogram";
 export const surface = "svg";
+export const title = "Histogram";
+export const fields = { property: "continuous" };
 
 export const schema = {
-  data: metadataData({ property }),
+  data: metadataData({ property: { ...property, title: "Property" } }),
   layout: {
     type: "object",
     additionalProperties: false,
@@ -28,9 +30,13 @@ export const schema = {
   },
 };
 
+export function getTitle({ property }) {
+  return property;
+}
+
 export function prepareInputs(inputs, resources) {
   checkRange(inputs.state?.range);
-  return prepareMetadata(inputs, resources, { continuous: [inputs.data.property] });
+  return prepareMetadata(inputs, resources, fields);
 }
 
 export function filterSelection({ data, state }) {
@@ -181,8 +187,7 @@ export class Component extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    const { property } = this.data;
-    return !!this.fetchData || !property || filter.continuousProperties.includes(property);
+    return canBindMetadata(this, filter, fields);
   }
 
   initBindings() {

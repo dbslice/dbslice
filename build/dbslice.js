@@ -17984,6 +17984,11 @@ api.layer;
 api.text;
 api.counter;
 
+var faTrashCan = {
+  prefix: 'fas',
+  iconName: 'trash-can',
+  icon: [448, 512, [61460, "trash-alt"], "f2ed", "M135.2 17.7C140.6 6.8 151.7 0 163.8 0H284.2c12.1 0 23.2 6.8 28.6 17.7L320 32h96c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 96 0 81.7 0 64S14.3 32 32 32h96l7.2-14.3zM32 128H416V448c0 35.3-28.7 64-64 64H96c-35.3 0-64-28.7-64-64V128zm96 64c-8.8 0-16 7.2-16 16V432c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16zm96 0c-8.8 0-16 7.2-16 16V432c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16zm96 0c-8.8 0-16 7.2-16 16V432c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16z"]
+};
 var faFilter = {
   prefix: 'fas',
   iconName: 'filter',
@@ -17998,11 +18003,6 @@ var faPlus = {
   prefix: 'fas',
   iconName: 'plus',
   icon: [448, 512, [10133, 61543, "add"], "2b", "M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32V224H48c-17.7 0-32 14.3-32 32s14.3 32 32 32H192V432c0 17.7 14.3 32 32 32s32-14.3 32-32V288H400c17.7 0 32-14.3 32-32s-14.3-32-32-32H256V80z"]
-};
-var faXmark = {
-  prefix: 'fas',
-  iconName: 'xmark',
-  icon: [384, 512, [128473, 10005, 10006, 10060, 215, "close", "multiply", "remove", "times"], "f00d", "M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"]
 };
 
 // Read per-case results in order and adapt direct JavaScript requests.
@@ -18988,7 +18988,7 @@ class Plot extends Component$9 {
       if (name === "remove") {
         icons.push({
           label: "Remove plot",
-          icon: faXmark,
+          icon: faTrashCan,
           action: () => {
             this.removePlot();
           },
@@ -21151,13 +21151,16 @@ function lookupSource(binding, resources, selection = binding) {
   if (itemIds || itemId != null) {
     checkSourceItems(dataset, itemIds ?? [itemId]);
   }
-  checkBinding(source, binding.dimensions, resources);
+  checkDimensions(source, binding.dimensions, resources);
   return { dataset, source };
 }
 
 // A local dimension must occur in the template and have exactly one binding.
 // Only string bindings refer to shared state. A fixed value can be zero.
-function checkBinding(source, bindings = {}, resources) {
+function checkDimensions(source, bindings = {}, resources) {
+  if (source.url?.includes("${")) {
+    throw new TypeError(`Source "${source.id}" needs a urlTemplate for placeholders.`);
+  }
   if (source.urlTemplate) {
     checkTemplate(source);
   }
@@ -21207,6 +21210,39 @@ function cleanDecimal(number) {
   return Number.isInteger(number) ? number : Number(number.toPrecision(15));
 }
 
+/**
+ * Build the data fields a plot needs before choosing its filter or cases.
+ * Resident profiles need only a filter. A single URL carries its own transform.
+ */
+function sourceData(source, dimensions) {
+  if (!source) {
+    return {};
+  }
+  if (source.url) {
+    const data = { url: source.url };
+    if (source.transform) {
+      data.transform = source.transform;
+    }
+    if (source.config) {
+      data.config = structuredClone(source.config);
+    }
+    return data;
+  }
+
+  const data = { sourceId: source.id };
+  if (dimensions) {
+    data.dimensions = { ...dimensions };
+  } else if (Object.keys(source.dimensions ?? {}).length) {
+    // Start at the first file sample, expressed in the plot's physical units.
+    data.dimensions = {};
+    for (const [name, axis] of Object.entries(source.dimensions)) {
+      const { min, multiplier = 1, offset = 0 } = axis;
+      data.dimensions[name] = cleanDecimal(min / multiplier - offset);
+    }
+  }
+  return data;
+}
+
 /** Apply the offset in physical units, then find the nearest available file value. */
 function sampleValue(value, { min, max, step, offset = 0, multiplier = 1 }) {
   const fileValue = (value + offset) * multiplier;
@@ -21243,6 +21279,26 @@ class Source$1 {
       if ((max - min) / step > Number.MAX_SAFE_INTEGER) {
         throw new TypeError(`Too many sample positions at ${path}.dimensions.${name}.`);
       }
+    }
+  }
+
+  /** Check a registered result without creating a reader or requesting any files. */
+  static checkBinding(spec, { dataset, dimensions = {}, loadData }) {
+    checkDimensions(spec, dimensions);
+    if (loadData) {
+      if (spec.transform || spec.config) {
+        throw new TypeError(
+          `Source "${spec.id}" uses its plot loader and cannot specify a transform or config.`
+        );
+      }
+      return;
+    }
+    if (Object.keys(dimensions).length) {
+      throw new TypeError(`Source "${spec.id}" needs a single-item loader for dimension bindings.`);
+    }
+    const property = spec.config?.cProperty;
+    if (property && !dataset?.data?.every(row => Object.hasOwn(row, property))) {
+      throw new TypeError(`Unknown colour property "${property}" for source "${spec.id}".`);
     }
   }
 
@@ -21284,7 +21340,7 @@ class Source$1 {
       }
     }
 
-    checkBinding(spec, dimensions);
+    Source$1.checkBinding(spec, { dataset, dimensions, loadData });
     this.id = spec.id;
     this.type = spec.type;
     this.dataset = dataset;
@@ -21307,11 +21363,6 @@ class Source$1 {
     }
 
     if (loadData) {
-      if (spec.transform || spec.config) {
-        throw new TypeError(
-          `Source "${spec.id}" uses its plot loader and cannot specify a transform or config.`
-        );
-      }
       this.loadData = loadData;
       this.dimensions = spec.dimensions;
       this.bindings = { ...dimensions };
@@ -21319,18 +21370,10 @@ class Source$1 {
       return;
     }
 
-    if (Object.keys(dimensions).length) {
-      throw new TypeError(`Source "${spec.id}" needs a single-item loader for dimension bindings.`);
-    }
-
     const transform = sourceTransform(spec);
-    const config = spec.config ?? {};
-    if (config.cProperty && !dataset?.data?.every(row => Object.hasOwn(row, config.cProperty))) {
-      throw new TypeError(`Unknown colour property "${config.cProperty}" for source "${spec.id}".`);
-    }
     this.transform = transform.apply;
     this.multiplePerItem = transform.multiplePerItem;
-    this.config = { ...config };
+    this.config = { ...spec.config };
     this.derivedDataName = spec.derivedDataName;
     this.input = transform.input;
   }
@@ -63907,6 +63950,8 @@ function bindMeshCutDrag(plot) {
 // Display the first timestep of a TM3 mesh in a supplied WebGL scene.
 
 const type$9 = "TriMesh3D";
+const title$7 = "3D mesh viewer";
+const sourceType$2 = "triMesh";
 const surface$8 = "webgl";
 
 const flag = { type: "boolean" };
@@ -63959,7 +64004,7 @@ function prepareInputs$9(inputs, resources) {
     throw new TypeError("Expected distinct dimension names in layout.cuts.");
   }
   if (resources && inputs.data.sourceId) {
-    return { ...inputs, source: Source$1.resolve(inputs.data, resources, "triMesh", loadData$2) };
+    return { ...inputs, source: Source$1.resolve(inputs.data, resources, sourceType$2, loadData$2) };
   }
   return inputs;
 }
@@ -64729,6 +64774,8 @@ class Component$8 extends WebGLPlotBase {
 var TriMesh3D = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$9,
+  title: title$7,
+  sourceType: sourceType$2,
   surface: surface$8,
   schema: schema$9,
   prepareInputs: prepareInputs$9,
@@ -69503,6 +69550,8 @@ function addPrimitiveAttributes( geometry, primitiveDef, parser ) {
 // Display one glTF model on a standalone or shared WebGL canvas.
 
 const type$8 = "GLTFViewer";
+const title$6 = "3D model viewer";
+const sourceType$1 = "gltf";
 const surface$7 = "webgl";
 
 const vector$1 = {
@@ -69544,7 +69593,7 @@ function prepareInputs$8(inputs, resources) {
     throw new TypeError("The camera direction and up vector must not be parallel.");
   }
   if (resources && inputs.data.sourceId) {
-    return { ...inputs, source: Source$1.resolve(inputs.data, resources, "gltf", loadData$1) };
+    return { ...inputs, source: Source$1.resolve(inputs.data, resources, sourceType$1, loadData$1) };
   }
   return inputs;
 }
@@ -69869,6 +69918,8 @@ class Component$7 extends WebGLPlotBase {
 var GLTFViewer = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$8,
+  title: title$6,
+  sourceType: sourceType$1,
   surface: surface$7,
   schema: schema$8,
   prepareInputs: prepareInputs$8,
@@ -70112,6 +70163,8 @@ class SvgPlotBase extends Plot {
 // Draw profiles, sample statistics and movable cuts.
 
 const type$7 = "LineSeries";
+const title$5 = "Line plot · SVG";
+const sourceType = "lineSeries";
 const surface$6 = "svg";
 
 const schema$7 = {
@@ -70146,7 +70199,7 @@ function prepareLineInputs(type, inputs, resources) {
   }
   if (!resources) {
     if (data.url) {
-      Source$1.checkSpec({ type: "lineSeries", ...data }, "data");
+      Source$1.checkSpec({ type: sourceType, ...data }, "data");
     }
     checkProfiles(data);
     return inputs;
@@ -70161,7 +70214,7 @@ function prepareLineInputs(type, inputs, resources) {
       }
       checkSourceItems(resources.getDataset(filter.datasetId), [data.itemId]);
     }
-    const source = Source$1.resolve(data, resources, "lineSeries");
+    const source = Source$1.resolve(data, resources, sourceType);
     // Check resident profiles once, including cases outside the current brush.
     checkProfiles(source.data ?? data);
     prepared.source = source;
@@ -70934,6 +70987,8 @@ class Component$6 extends SvgPlotBase {
 var LineSeries = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$7,
+  title: title$5,
+  sourceType: sourceType,
   surface: surface$6,
   schema: schema$7,
   prepareInputs: prepareInputs$7,
@@ -70949,6 +71004,7 @@ var LineSeries = /*#__PURE__*/Object.freeze({
 // Draw profiles and dimension cuts in data coordinates on a supplied scene.
 
 const type$6 = "LineSeriesGL";
+const title$4 = "Line plot · WebGL";
 const surface$5 = "webgl";
 
 const schema$6 = {
@@ -71407,11 +71463,13 @@ class Component$5 extends WebGLPlotBase {
 var LineSeriesGL = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$6,
+  title: title$4,
   surface: surface$5,
   schema: schema$6,
   prepareInputs: prepareInputs$6,
   Renderer: Renderer$3,
-  Component: Component$5
+  Component: Component$5,
+  sourceType: sourceType
 });
 
 // Display one range input for each configured shared dimension.
@@ -74336,9 +74394,42 @@ class Dataset {
 
 // Prepare metadata plots against a named population or a private table.
 
+// A continuous field can hold one property or a list of inputs.
+function selectedColumns(data, fields) {
+  const columns = { continuous: [] };
+  for (const [field, role] of Object.entries(fields)) {
+    const value = data[field];
+    if (value === undefined) {
+      continue;
+    }
+    if (role === "continuous") {
+      columns.continuous = columns.continuous.concat(value);
+    } else {
+      columns[role] = value;
+    }
+  }
+  return columns;
+}
+
+function missingDimension(filter, { continuous, categorical }) {
+  for (const name of continuous) {
+    if (!filter.continuousProperties.includes(name)) {
+      return `continuous property "${name}"`;
+    }
+  }
+  if (categorical && !filter.categoricalProperties.includes(categorical)) {
+    return `categorical property "${categorical}"`;
+  }
+}
+
+function canBindMetadata(plot, filter, fields) {
+  return !!plot.fetchData || !missingDimension(filter, selectedColumns(plot.data, fields));
+}
+
 function prepareMetadata(inputs, resources, fields, checkItems) {
   const { data, layout = {} } = inputs;
-  const { continuous = [], category, colour } = fields;
+  const columns = selectedColumns(data, fields);
+  const { continuous, categorical, colour } = columns;
   const { filterId } = data;
   let items = data.items;
   let filter;
@@ -74354,21 +74445,17 @@ function prepareMetadata(inputs, resources, fields, checkItems) {
     }
   }
   if (items) {
-    validateRows(items, continuous, category ?? colour, layout);
-    checkItems?.(items);
+    validateRows(items, continuous, categorical ?? colour, layout);
+    checkItems?.(items, continuous);
   }
   if (!resources) {
     return inputs;
   }
 
   if (filter) {
-    for (const name of continuous) {
-      if (!filter.continuousProperties.includes(name)) {
-        throw new TypeError(`Expected a continuous property "${name}" on filter "${filterId}".`);
-      }
-    }
-    if (category && !filter.categoricalProperties.includes(category)) {
-      throw new TypeError(`Expected a categorical property "${category}" on filter "${filterId}".`);
+    const missing = missingDimension(filter, columns);
+    if (missing) {
+      throw new TypeError(`Expected a ${missing} on filter "${filterId}".`);
     }
     return { ...inputs, filter };
   }
@@ -74377,7 +74464,7 @@ function prepareMetadata(inputs, resources, fields, checkItems) {
   const dataset = new Dataset({
     data: items,
     continuousProperties: [...new Set(continuous)],
-    categoricalProperties: category ? [category] : [],
+    categoricalProperties: categorical ? [categorical] : [],
   });
   dataset.applyOptions();
   const inlineFilter = dataset.createFilter();
@@ -74436,9 +74523,11 @@ function metadataSpec(plot, key) {
 
 const type$4 = "MetaDataBarChart";
 const surface$4 = "svg";
+const title$3 = "Bar chart";
+const fields$3 = { property: "categorical" };
 
 const schema$4 = {
-  data: metadataData({ property }),
+  data: metadataData({ property: { ...property, title: "Property" } }),
   layout: barLayout,
   state: {
     type: "object",
@@ -74447,9 +74536,13 @@ const schema$4 = {
   },
 };
 
+function getTitle$3({ property }) {
+  return property;
+}
+
 function prepareInputs$4(inputs, resources) {
   const { property } = inputs.data;
-  return prepareMetadata(inputs, resources, { category: property }, items => {
+  return prepareMetadata(inputs, resources, fields$3, items => {
     if (!inputs.state?.selectedKeys?.length) {
       return;
     }
@@ -74485,8 +74578,7 @@ class Component$4 extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    const { property } = this.data;
-    return !!this.fetchData || !property || filter.categoricalProperties.includes(property);
+    return canBindMetadata(this, filter, fields$3);
   }
 
   initBindings() {
@@ -74587,7 +74679,10 @@ var MetaDataBarChart = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$4,
   surface: surface$4,
+  title: title$3,
+  fields: fields$3,
   schema: schema$4,
+  getTitle: getTitle$3,
   prepareInputs: prepareInputs$4,
   filterSelection: filterSelection$1,
   Renderer: BarChartRenderer,
@@ -74888,23 +74983,40 @@ function rankCorrelations(rows, inputProperties, outputProperty) {
 
 const type$3 = "MetaDataRankCorrBarChart";
 const surface$3 = "svg";
+const title$2 = "Rank correlation";
+const fields$2 = { inputProperties: "continuous", outputProperty: "continuous" };
+const distinctFields = true;
 
 const schema$3 = {
   data: metadataData({
-    inputProperties: { type: "array", minItems: 1, items: property, uniqueItems: true },
-    outputProperty: property,
+    inputProperties: {
+      title: "Inputs",
+      type: "array",
+      minItems: 1,
+      items: property,
+      uniqueItems: true,
+    },
+    outputProperty: { ...property, title: "Output" },
   }),
   layout: barLayout,
   state: emptyState,
 };
+
+function getTitle$2({ outputProperty }) {
+  return `Correlation for ${outputProperty}`;
+}
+
+function acceptsProperty(dataset, name) {
+  const [min, max] = dataset.continuousExtents?.[name] ?? [];
+  return min < max;
+}
 
 function prepareInputs$3(inputs, resources) {
   const { inputProperties, outputProperty } = inputs.data;
   if (inputProperties.includes(outputProperty)) {
     throw new TypeError("Rank correlation requires distinct input and output properties.");
   }
-  const continuous = [...inputProperties, outputProperty];
-  return prepareMetadata(inputs, resources, { continuous }, items => {
+  return prepareMetadata(inputs, resources, fields$2, (items, continuous) => {
     for (const name of continuous) {
       if (items.every(row => row[name] === items[0][name])) {
         throw new TypeError(`Rank correlation requires variation in ${name}.`);
@@ -74927,10 +75039,7 @@ class Component$3 extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    const { inputProperties = [], outputProperty } = this.data;
-    return !!this.fetchData || [...inputProperties, outputProperty].every(name =>
-      !name || filter.continuousProperties.includes(name)
-    );
+    return canBindMetadata(this, filter, fields$2);
   }
 
   initBindings() {
@@ -74984,7 +75093,12 @@ var MetaDataRankCorrBarChart = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$3,
   surface: surface$3,
+  title: title$2,
+  fields: fields$2,
+  distinctFields: distinctFields,
   schema: schema$3,
+  getTitle: getTitle$2,
+  acceptsProperty: acceptsProperty,
   prepareInputs: prepareInputs$3,
   Renderer: BarChartRenderer,
   Component: Component$3
@@ -74994,11 +75108,17 @@ var MetaDataRankCorrBarChart = /*#__PURE__*/Object.freeze({
 
 const type$2 = "MetaDataScatter";
 const surface$2 = "svg";
+const title$1 = "Scatter plot";
+const fields$1 = { xProperty: "continuous", yProperty: "continuous", cProperty: "colour" };
 
-const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
+const columnNames = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
 const schema$2 = {
   data: metadataData(
-    { xProperty: property, yProperty: property, cProperty: property },
+    {
+      xProperty: { ...property, title: "X" },
+      yProperty: { ...property, title: "Y" },
+      cProperty: { ...property, title: "Colour by" },
+    },
     ["xProperty", "yProperty"]
   ),
   layout: {
@@ -75010,9 +75130,9 @@ const schema$2 = {
       opacity,
       fillOpacity: opacity,
       noAxesAutoScale: { type: "boolean" },
-      groupBy: fields,
+      groupBy: columnNames,
       orderBy: nonblank,
-      toolTipProperties: fields,
+      toolTipProperties: columnNames,
       toolTipXFormat: { type: "string" },
       toolTipYFormat: { type: "string" },
     },
@@ -75020,10 +75140,13 @@ const schema$2 = {
   state: emptyState,
 };
 
+function getTitle$1({ yProperty }) {
+  return yProperty;
+}
+
 function prepareInputs$2(inputs, resources) {
-  const { data, layout = {} } = inputs;
-  const fields = { continuous: [data.xProperty, data.yProperty], colour: data.cProperty };
-  return prepareMetadata(inputs, resources, fields, items => {
+  const { layout = {} } = inputs;
+  return prepareMetadata(inputs, resources, fields$1, items => {
     const columns = [...(layout.groupBy ?? []), ...(layout.toolTipProperties ?? [])];
     if (layout.orderBy) {
       columns.push(layout.orderBy);
@@ -75338,10 +75461,7 @@ class Component$2 extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    const { xProperty, yProperty } = this.data;
-    return !!this.fetchData || [xProperty, yProperty].every(name =>
-      !name || filter.continuousProperties.includes(name)
-    );
+    return canBindMetadata(this, filter, fields$1);
   }
 
   initBindings() {
@@ -75432,7 +75552,10 @@ var MetaDataScatter = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$2,
   surface: surface$2,
+  title: title$1,
+  fields: fields$1,
   schema: schema$2,
+  getTitle: getTitle$1,
   prepareInputs: prepareInputs$2,
   Renderer: Renderer$2,
   Component: Component$2
@@ -75442,9 +75565,11 @@ var MetaDataScatter = /*#__PURE__*/Object.freeze({
 
 const type$1 = "MetaDataHistogram";
 const surface$1 = "svg";
+const title = "Histogram";
+const fields = { property: "continuous" };
 
 const schema$1 = {
-  data: metadataData({ property }),
+  data: metadataData({ property: { ...property, title: "Property" } }),
   layout: {
     type: "object",
     additionalProperties: false,
@@ -75457,9 +75582,13 @@ const schema$1 = {
   },
 };
 
+function getTitle({ property }) {
+  return property;
+}
+
 function prepareInputs$1(inputs, resources) {
   checkRange(inputs.state?.range);
-  return prepareMetadata(inputs, resources, { continuous: [inputs.data.property] });
+  return prepareMetadata(inputs, resources, fields);
 }
 
 function filterSelection({ data, state }) {
@@ -75610,8 +75739,7 @@ class Component$1 extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    const { property } = this.data;
-    return !!this.fetchData || !property || filter.continuousProperties.includes(property);
+    return canBindMetadata(this, filter, fields);
   }
 
   initBindings() {
@@ -75712,7 +75840,10 @@ var MetaDataHistogram = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$1,
   surface: surface$1,
+  title: title,
+  fields: fields,
   schema: schema$1,
+  getTitle: getTitle,
   prepareInputs: prepareInputs$1,
   filterSelection: filterSelection,
   Renderer: Renderer$1,
@@ -76620,17 +76751,45 @@ var ExtractTilesViewer = /*#__PURE__*/Object.freeze({
   Component: Component
 });
 
-// Resolve saved plot types and generated children through the same definitions.
+// Resolve saved plot types, generated children and choices for a dataset.
 
 const plotDefinitions = Object.freeze([
-  Group$1, TriMesh3D, GLTFViewer, LineSeries, LineSeriesGL, Sliders, MetaDataBarChart,
-  MetaDataRankCorrBarChart, MetaDataScatter, MetaDataHistogram, ExtractTilesViewer,
+  Group$1, TriMesh3D, GLTFViewer, LineSeries, LineSeriesGL, Sliders, ExtractTilesViewer,
+  MetaDataHistogram, MetaDataBarChart, MetaDataScatter, MetaDataRankCorrBarChart,
 ]);
 
 const byType = new Map(plotDefinitions.map(definition => [definition.type, definition]));
 
 function getPlotDefinition(type) {
   return byType.get(type);
+}
+
+function sourcePlots(source, dataset) {
+  if (!source) {
+    if (!dataset.series?.length) {
+      return [];
+    }
+    return plotDefinitions.filter(plot => plot.sourceType === sourceType);
+  }
+  const { dimensions } = sourceData(source);
+  return plotDefinitions.filter(({ sourceType, loadData, templateSchema }) => {
+    if (!sourceType || sourceType !== source.type) {
+      return false;
+    }
+    // A viewer loads one file. A group must supply a case to each child.
+    if (loadData && !source.url && !templateSchema) {
+      return false;
+    }
+    try {
+      Source$1.checkBinding(source, { dataset, dimensions, loadData });
+      return true;
+    } catch (error) {
+      if (error instanceof TypeError) {
+        return false;
+      }
+      throw error;
+    }
+  });
 }
 
 function getComponentFromType(type) {
@@ -76783,6 +76942,93 @@ class Scheduler {
   }
 }
 
+// Display the same property choices for a board plot and a child of a group.
+//
+// metadataFields returns a reader for the current values. Only the designated
+// fields enter the plot declaration, even when the form has other controls.
+
+function metadataFields(parent, entry) {
+  const document = parent.ownerDocument;
+  const selects = [];
+  const lists = new Map();
+  for (const { name, label, options, required, array } of entry.fields) {
+    if (array) {
+      const group = document.createElement("fieldset");
+      const legend = document.createElement("legend");
+      legend.textContent = label;
+      group.append(legend);
+      for (const property of options) {
+        const row = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.name = name;
+        input.value = property;
+        row.append(input, " " + property);
+        group.append(row);
+      }
+      lists.set(name, group.querySelectorAll("input"));
+      parent.append(group);
+      continue;
+    }
+
+    const row = document.createElement("label");
+    row.textContent = label;
+    const select = document.createElement("select");
+    select.name = name;
+    select.required = required;
+    if (!required) {
+      const none = document.createElement("option");
+      none.textContent = "None";
+      none.value = "";
+      select.append(none);
+    }
+    for (const property of options) {
+      const option = document.createElement("option");
+      option.textContent = property;
+      option.value = property;
+      select.append(option);
+    }
+    // Default successive axes to different columns when possible.
+    if (required && options.length > selects.length) {
+      select.selectedIndex = selects.length;
+    }
+    selects.push(select);
+    row.append(select);
+    parent.append(row);
+  }
+
+  function excludeSelected() {
+    const selected = new Set(selects.map(select => select.value));
+    for (const list of lists.values()) {
+      for (const input of list) {
+        input.disabled = selected.has(input.value);
+        if (input.disabled) {
+          input.checked = false;
+        }
+      }
+    }
+  }
+  if (entry.definition.distinctFields) {
+    for (const select of selects) {
+      select.onchange = excludeSelected;
+    }
+    excludeSelected();
+  }
+
+  return function readProperties() {
+    const properties = {};
+    for (const select of selects) {
+      if (select.value) {
+        properties[select.name] = select.value;
+      }
+    }
+    for (const [name, list] of lists) {
+      properties[name] = Array.from(list).filter(input => input.checked).map(input => input.value);
+    }
+    return properties;
+  };
+}
+
 // Rebuild a static box subtree before board-box assigns its runtime IDs.
 
 function createBoxFromJson(boxJson) {
@@ -76830,52 +77076,65 @@ function validatePlot(definition, inputs) {
   return inputs;
 }
 
-// Describe the metadata plots available from the filter menu.
+// Build the filter menu from the metadata plots in the registry.
 
-const filterPlots = [
-  {
-    name: "Histogram",
-    definition: MetaDataHistogram,
-    dataNeeded: [{ name: "property", type: "continuous" }],
-    getTitle: ({ property }) => property,
-  },
-  {
-    name: "Bar chart",
-    definition: MetaDataBarChart,
-    dataNeeded: [{ name: "property", type: "categorical" }],
-    getTitle: ({ property }) => property,
-  },
-  {
-    name: "Scatter plot",
-    definition: MetaDataScatter,
-    dataNeeded: [
-      { name: "xProperty", type: "continuous" },
-      { name: "yProperty", type: "continuous" },
-      { name: "cProperty", type: "categorical" },
-    ],
-    getTitle: ({ yProperty }) => yProperty,
-  },
-  {
-    name: "Rank correlation",
-    definition: MetaDataRankCorrBarChart,
-    dataNeeded: [
-      { name: "outputProperty", type: "continuous" },
-      { name: "inputProperties", type: "continuous", array: true },
-    ],
-    getTitle: ({ outputProperty }) => `Correlation for ${outputProperty}`,
-  },
-];
+function menuEntry(definition) {
+  const { properties, required } = definition.schema.data;
+  const fields = Object.entries(definition.fields).map(([name, role]) => ({
+    name,
+    role,
+    label: properties[name].title,
+    array: properties[name].type === "array",
+    required: required.includes(name),
+  }));
+  // Choose single values such as an output before selecting its inputs.
+  fields.sort((a, b) => Number(a.array) - Number(b.array));
+  return { name: definition.title, definition, fields };
+}
 
-function createFilterPlot({ definition, getTitle }, filterId, properties, resources) {
-  const inputs = {
-    data: { filterId, ...properties },
-    layout: { title: getTitle(properties), icons: ["remove"] },
+const filterPlots = plotDefinitions.filter(definition => definition.fields).map(menuEntry);
+
+/** Colour uses row values. Only axes and filter controls require filter dimensions. */
+function metadataChoices(dataset, filter = dataset) {
+  const columns = {
+    continuous: filter.continuousProperties,
+    categorical: filter.categoricalProperties,
+    colour: [...new Set([...dataset.categoricalProperties, ...dataset.continuousProperties])],
   };
+  const choices = [];
+  for (const entry of filterPlots) {
+    const { acceptsProperty, distinctFields } = entry.definition;
+    const fields = entry.fields.map(field => {
+      const options = columns[field.role].filter(name =>
+        name !== "itemId" && (!acceptsProperty || acceptsProperty(dataset, name))
+      );
+      return { ...field, options };
+    });
+    const required = fields.filter(field => field.required);
+    const minimum = distinctFields ? required.length : 1;
+    if (required.every(field => field.options.length >= minimum)) {
+      choices.push({ ...entry, fields });
+    }
+  }
+  return choices;
+}
+
+function filterPlotSpec({ definition }, filterId, properties) {
+  return {
+    type: definition.type,
+    data: { filterId, ...properties },
+    layout: { title: definition.getTitle(properties), icons: ["remove"] },
+  };
+}
+
+function createFilterPlot(entry, filterId, properties, resources) {
+  const { definition } = entry;
+  const { type, ...inputs } = filterPlotSpec(entry, filterId, properties);
   validatePlot(definition, inputs);
   const prepared = definition.prepareInputs?.(inputs, resources) ?? inputs;
   return new definition.Component({
     ...prepared,
-    spec: { type: definition.type, ...inputs },
+    spec: { type, ...inputs },
     layout: structuredClone(prepared.layout),
   });
 }
@@ -77128,29 +77387,39 @@ class PlotInteractionController {
       return;
     }
 
+    const { filters, datasets } = plot.contextState;
+    const filterId = plot.layout?.filterId ?? plot.data?.filterId ?? latestFilterId(filters);
+    const filter = filters.find(entry => entry.id === filterId);
+    const dataset = datasets.find(entry => entry.id === filter?.datasetId);
+
     this.clearModal(this.board);
     appendCancelLink(modalContent, () => this.closeModal(this.board));
-    modalContent.append("h4").html("Select plot type");
+    modalContent.append("h4").text("Select plot type");
+    if (!filter || !dataset) {
+      modalContent.append("p").text("No filter available for this group.");
+      modal.style("display", "block");
+      return;
+    }
     modalContent.append("hr");
 
     modalContent
       .append("div")
       .attr("class", "button-container")
       .selectAll(".button")
-      .data(filterPlots)
+      .data(metadataChoices(dataset, filter))
       .enter()
       .append("button")
       .attr("class", "button")
       .text(entry => entry.name)
       .on("click", (event, entry) => {
         event.stopPropagation();
-        this.openFilterPlotConfiguration(plot, entry);
+        this.openFilterPlotConfiguration(plot, entry, filterId);
       });
 
     modal.style("display", "block");
   }
 
-  openFilterPlotConfiguration(plot, entry) {
+  openFilterPlotConfiguration(plot, entry, filterId) {
     const { modal, modalContent } = this.board.ensureModal();
     if (!modal || !modalContent) {
       return;
@@ -77161,86 +77430,17 @@ class PlotInteractionController {
       return;
     }
 
-    const filterId =
-      plot.layout?.filterId ??
-      plot.data?.filterId ??
-      latestFilterId(plot.contextState?.filters);
-    if (!filterId) {
-      return;
-    }
-
-    const filter = (plot.contextState?.filters || []).find((entry) => entry.id === filterId);
-    if (!filter) {
-      return;
-    }
-
-    // Sort copies for display. The filter uses its original property order to index dimensions.
-    const propertyOptions = {
-      continuous: [...(filter.continuousProperties || [])].sort(),
-      categorical: [...(filter.categoricalProperties || [])].sort(),
-    };
-
-    const singleFields = entry.dataNeeded.filter(field => !field.array);
-    const multipleFields = entry.dataNeeded.filter(field => field.array);
-
-    modalContent.on("click", (event) => event.stopPropagation());
-    modalContent.append("hr");
     modalContent.select(".dropdown-container").remove();
-
     const form = modalContent.append("div").attr("class", "dropdown-container");
-    const dropdowns = form
-      .selectAll(".dropdown")
-      .data(singleFields)
-      .enter()
-      .append("div");
-
-    dropdowns.append("label").text((field) => field.name);
-    const selects = dropdowns
-      .append("select")
-      .on("click", (event) => event.stopPropagation())
-      .on("change input drag", (event) => event.stopPropagation());
-    selects.selectAll("option")
-      .data((field) => propertyOptions[field.type] || [])
-      .enter()
-      .append("option")
-      .text((property) => property);
-
-    // Property names can contain spaces and punctuation. Keep the controls scoped
-    // to their field and use the original names only as values and visible text.
-    const checkboxGroups = form.selectAll(".checkbox-group")
-      .data(multipleFields)
-      .join("div")
-      .attr("class", "checkbox-group");
-    checkboxGroups.append("p").text((field) => field.name);
-
-    const labels = checkboxGroups.selectAll(".checkbox")
-      .data((field) => propertyOptions[field.type] || [])
-      .join("div")
-      .attr("class", "checkbox")
-      .append("label");
-    labels.append("input")
-      .attr("type", "checkbox")
-      .attr("value", (property) => property);
-    labels.append("span").text((property) => ` ${property}`);
+    const readProperties = metadataFields(form.node(), entry);
 
     form
       .append("button")
       .attr("class", "button")
       .text("Make plot")
       .on("click", () => {
-        const dataProperties = {};
-        dropdowns.each(function (field, index) {
-          const selectedValue = select$1(this).select("select").property("value");
-          dataProperties[singleFields[index].name] = selectedValue;
-        });
-
-        checkboxGroups.each(function (field) {
-          const checked = select$1(this).selectAll("input:checked");
-          dataProperties[field.name] = checked.nodes().map((input) => input.value);
-        });
-
         try {
-          const component = createFilterPlot(entry, filterId, dataProperties, plot.contextServices);
+          const component = createFilterPlot(entry, filterId, readProperties(), plot.contextServices);
           const box = new Box({ width: 250, height: 200, component });
           updateBoxes.state = { boxesToAdd: [box], boxesToRemove: [] };
         } catch (error) {
@@ -77253,6 +77453,272 @@ class PlotInteractionController {
         modalContent.selectAll("*").remove();
       });
   }
+}
+
+// Choose a dataset, a result and a compatible plot on an editable board.
+
+function option(menu, value, title = value) {
+  const item = menu.ownerDocument.createElement("option");
+  item.value = value;
+  item.textContent = title;
+  menu.append(item);
+}
+
+function newFilterId(dataset, filters) {
+  const base = dataset.id + "-cases";
+  let id = base;
+  let suffix = 2;
+  while (filters.some(filter => filter.id === id)) {
+    id = base + "-" + suffix++;
+  }
+  return id;
+}
+
+function describeSource(source) {
+  if (!source) {
+    return "Profiles in memory";
+  }
+  const parts = [source.type];
+  if (source.url) {
+    parts.push("Single file");
+  } else if (source.urlTemplate) {
+    parts.push("One file per case");
+  } else {
+    parts.push(source.data ? "In memory" : "Derived");
+  }
+  for (const [name, axis] of Object.entries(source.dimensions ?? {})) {
+    parts.push(`${name} ${axis.min}–${axis.max} (step ${axis.step})`);
+  }
+  return parts.join(" · ");
+}
+
+function sourcePlotSpec(definition, source, filterId) {
+  const { type, templateSchema } = definition;
+  const data = sourceData(source);
+  const title = source?.title ?? source?.id ?? definition.title;
+  const layout = { title, icons: ["remove"] };
+  if (source?.url) {
+    return { type, data, layout };
+  }
+  if (templateSchema) {
+    return {
+      type: "PlotGroup",
+      data: { filterId },
+      layout,
+      ctrl: { type, data, layout: { title: "${itemId}" } },
+    };
+  }
+  return { type, data: { filterId, ...data }, layout };
+}
+
+function openAddPlotDialog(board, host) {
+  const { state, services } = board.sharedStateByAncestorId.context;
+  const { datasets, filters } = state;
+  const dialog = board.ownerDocument.createElement("dialog");
+  dialog.className = "dbslice-add-plot";
+  dialog.setAttribute("aria-label", "Add plot");
+  dialog.innerHTML = `
+    <form>
+      <h2>Add plot</h2>
+      <div class="options">
+        <label>Dataset<select name="dataset"></select></label>
+        <label>Data<select name="result"></select></label>
+        <p class="description"></p>
+        <label>Filter<select name="filter"></select></label>
+        <p class="selection"></p>
+        <label>Plot<select name="plot"></select></label>
+        <div class="fields"></div>
+        <details><summary>Plot declaration</summary><pre></pre></details>
+        <p role="alert"></p>
+      </div>
+      <footer>
+        <button type="button">Cancel</button>
+        <button type="submit">Add plot</button>
+      </footer>
+    </form>`;
+  const form = dialog.querySelector("form");
+  const { dataset, result, filter, plot } = form.elements;
+  const options = form.querySelector(".options");
+  const description = form.querySelector(".description");
+  const selection = form.querySelector(".selection");
+  const fields = form.querySelector(".fields");
+  const details = form.querySelector("details");
+  const problem = form.querySelector('[role="alert"]');
+  const submit = form.querySelector('[type="submit"]');
+  const lifetime = new AbortController();
+  let table;
+  let source;
+  let matches;
+  let choices;
+  let readProperties;
+  let declaration;
+
+  function chooseDataset() {
+    table = datasets[dataset.selectedIndex];
+    matches = filters.filter(entry => entry.datasetId === table.id);
+    filter.replaceChildren();
+    for (const entry of matches) {
+      option(filter, entry.id);
+    }
+    if (!matches.length) {
+      const id = newFilterId(table, filters);
+      option(filter, id, `Create “${id}”`);
+    }
+
+    result.replaceChildren();
+    option(result, "metadata", "Metadata");
+    if (table.series?.length) {
+      option(result, "series", "Profiles");
+    }
+    // Source IDs can themselves be "metadata" or "series".
+    for (const entry of table.sources) {
+      option(result, "source:" + entry.id, entry.title ?? entry.id);
+    }
+    chooseResult();
+  }
+
+  function chooseResult() {
+    const metadata = result.value === "metadata";
+    source = table.sources.find(entry => "source:" + entry.id === result.value);
+    const current = matches[filter.selectedIndex];
+    const total = table.data?.length ?? 0;
+    filter.parentElement.hidden = !!source?.url;
+    selection.hidden = !!source?.url;
+    showCount();
+
+    if (!total) {
+      description.textContent = "This dataset has no loaded cases.";
+      choices = [];
+    } else if (metadata) {
+      const numeric = table.continuousProperties.length;
+      const categories = table.categoricalProperties.length;
+      description.textContent = `${numeric} continuous · ${categories} categorical`;
+      choices = metadataChoices(table, current);
+    } else if ((source?.url || source?.urlTemplate) && !board.sessionAssets.read) {
+      description.textContent = "The host has not provided a file reader.";
+      choices = [];
+    } else {
+      description.textContent = describeSource(source);
+      choices = sourcePlots(source, table).map(definition => ({ definition }));
+      const { dimensions } = sourceData(source);
+      if (choices.length && dimensions) {
+        const values = Object.entries(dimensions).map(([name, value]) => name + " = " + value);
+        description.textContent += " · Fixed at " + values.join(", ");
+      }
+    }
+
+    plot.replaceChildren();
+    for (const { definition } of choices) {
+      option(plot, definition.type, definition.title);
+    }
+    plot.disabled = !choices.length;
+    if (!choices.length) {
+      option(plot, "", "No compatible plot");
+    }
+    choosePlot();
+  }
+
+  function showCount() {
+    const total = table.data?.length ?? 0;
+    const current = matches[filter.selectedIndex];
+    const count = current?.itemIdsInFilter.state.itemIds.length ?? total;
+    selection.textContent = `${count} of ${total} cases`;
+  }
+
+  function choosePlot() {
+    const choice = choices[plot.selectedIndex];
+    fields.replaceChildren();
+    readProperties = choice?.fields ? metadataFields(fields, choice) : null;
+    for (const input of fields.querySelectorAll('input[type="checkbox"]:enabled')) {
+      input.checked = true;
+    }
+    updateDeclaration();
+  }
+
+  function updateDeclaration() {
+    const choice = choices[plot.selectedIndex];
+    problem.textContent = "";
+    details.hidden = !choice;
+    submit.disabled = !choice;
+    if (!choice) {
+      declaration = null;
+      details.querySelector("pre").textContent = "";
+      return;
+    }
+    const properties = readProperties?.();
+    const missing = choice.fields?.find(field =>
+      field.required && field.array && !properties[field.name].length
+    );
+    if (missing) {
+      problem.textContent = `Choose at least one property for ${missing.label}.`;
+      details.hidden = true;
+      submit.disabled = true;
+      declaration = null;
+      return;
+    }
+    declaration = readProperties
+      ? filterPlotSpec(choice, filter.value, properties)
+      : sourcePlotSpec(choice.definition, source, filter.value);
+    details.querySelector("pre").textContent = JSON.stringify(declaration, null, 2);
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!declaration || submit.disabled) {
+      return;
+    }
+    submit.disabled = true;
+    options.inert = true;
+    const newFilter = !source?.url && !matches.length
+      ? { id: filter.value, datasetId: table.id }
+      : null;
+    try {
+      await services.addSelectedPlot(board, declaration, newFilter, lifetime.signal);
+      dialog.close();
+    } catch (error) {
+      if (!dialog.open) {
+        return;
+      }
+      options.inert = false;
+      problem.textContent = error.message;
+      problem.scrollIntoView({ block: "nearest" });
+      submit.disabled = false;
+    }
+  };
+
+  dataset.onchange = chooseDataset;
+  result.onchange = chooseResult;
+  filter.onchange = () => {
+    showCount();
+    updateDeclaration();
+  };
+  plot.onchange = choosePlot;
+  fields.onchange = updateDeclaration;
+  form.querySelector('[type="button"]').onclick = () => {
+    lifetime.abort();
+    dialog.close();
+  };
+  dialog.oncancel = () => lifetime.abort();
+  dialog.onclose = () => {
+    lifetime.abort();
+    dialog.remove();
+  };
+  // Keep form gestures out of the underlying board's pan and zoom handlers.
+  for (const name of ["click", "mousedown", "wheel", "dblclick", "touchstart"]) {
+    dialog.addEventListener(name, event => event.stopPropagation());
+  }
+  for (const entry of datasets) {
+    option(dataset, entry.id);
+  }
+  if (datasets.length) {
+    chooseDataset();
+  } else {
+    options.textContent = "Register a dataset to add a plot.";
+    submit.disabled = true;
+  }
+  host.append(dialog);
+  dialog.showModal();
+  return dialog;
 }
 
 // Host a board-box tree and coordinate its plots on the shared renderer.
@@ -77270,13 +77736,18 @@ function gridLayout({ columns = 2, gap = 16, height = 320, minColumnWidth = 320 
   return { columns, gap, height, minColumnWidth };
 }
 
+function gridCells(boardWidth, layout, limit) {
+  const { columns, height, gap, minColumnWidth } = gridLayout(layout);
+  const available = Math.floor((boardWidth + gap) / (minColumnWidth + gap));
+  const count = Math.max(1, Math.min(limit, columns, available));
+  const width = (boardWidth - (count - 1) * gap) / count;
+  return { count, width, height, gap };
+}
+
 // The dashboard uses this grid once to position plots without coordinates.
 // An embedded board repeats the arrangement whenever its host changes width.
 function arrangeGrid(boxes, boardWidth, layout, top = 0) {
-  const { columns, height, gap, minColumnWidth } = gridLayout(layout);
-  const available = Math.floor((boardWidth + gap) / (minColumnWidth + gap));
-  const count = Math.max(1, Math.min(boxes.length, columns, available));
-  const width = (boardWidth - (count - 1) * gap) / count;
+  const { count, width, height, gap } = gridCells(boardWidth, layout, boxes.length);
   boxes.forEach((box, index) => {
     box.width = width;
     box.height = height;
@@ -77423,53 +77894,62 @@ class Board extends Board$1 {
       return;
     }
 
-    this.ensureModal();
+    if (!this.sessionAssets) {
+      this.ensureModal();
+    }
     target.on("click.dbslice", this.boardClick.bind(this));
 
     const toolbar = target.append("div")
       .attr("class", "board-top-right-container")
       .style("position", "absolute")
+      .style("z-index", "2")
       .style("top", "3px")
       .style("right", "3px")
       .style("display", "flex")
       .style("align-items", "center")
       .style("pointer-events", "auto")
-      .style("border", "1px solid lightgrey")
+      .style("border", "1px solid #ded9cf")
       .style("border-radius", "4px")
       .style("background-color", "white")
-      .style("padding", "2px");
+      .style("padding", "2px")
+      .on("click mousedown dblclick", event => event.stopPropagation());
     this._mount.toolbar = toolbar;
 
-    const icons = toolbar.append("div")
-      .attr("class", "board-icons-container plot-icons");
     const trafficLight = toolbar.append("div")
-      .attr("class", "board-traffic-light-container plot-icons")
-      .style("width", "20px")
-      .style("height", "20px");
-
-    if (this.downloadIcon) {
-      icons.append("div")
-        .attr("class", "plot-icon")
-        .style("display", "flex")
-        .style("justify-content", "center")
-        .style("align-items", "center")
-        .style("border-radius", "4px")
-        .style("background-color", "lightgrey")
-        .style("width", "20px")
-        .style("height", "20px")
-        .html(icon(faDownload).html)
-        .on("click", (event) => {
-          event.stopPropagation();
-          this.downloadJson();
-        });
-    }
-
-    trafficLight.append("svg").append("circle")
+      .attr("class", "board-traffic-light-container plot-icons");
+    trafficLight.append("svg")
+      .attr("width", 20)
+      .attr("height", 20)
+      .style("display", "block")
+      .append("circle")
       .attr("class", "board-traffic-light")
       .attr("cx", 10)
       .attr("cy", 10)
-      .attr("r", 8)
+      .attr("r", 4)
       .attr("fill", "green");
+
+    const icons = toolbar.append("div")
+      .attr("class", "board-icons-container plot-icons");
+    if (this.downloadIcon) {
+      icons.append("button")
+        .attr("class", "plot-icon dbslice-board-button")
+        .attr("type", "button")
+        .attr("aria-label", "Download board JSON")
+        .attr("title", "Download board JSON")
+        .html(icon(faDownload).html)
+        .on("click", () => this.downloadJson());
+    }
+
+    if (this.sessionAssets) {
+      toolbar.append("button")
+        .attr("class", "dbslice-board-button")
+        .attr("type", "button")
+        .attr("aria-label", "Add plot")
+        .attr("aria-haspopup", "dialog")
+        .attr("title", "Add plot")
+        .html(icon(faPlus).html)
+        .on("click", () => this.boardClick());
+    }
 
     if (this.showPlotGroupModalOnStart) {
       this.plotGroupModal();
@@ -77599,6 +78079,7 @@ class Board extends Board$1 {
         target.interrupt().on(".zoom", null).property("__zoom", null);
       }
       modal?.remove();
+      this._mount.dialog?.remove();
       toolbar?.remove();
       // Editors may detach a section before teardown. In that case board-box
       // has disposed the plots but document lookups cannot remove their nodes.
@@ -77636,11 +78117,61 @@ class Board extends Board$1 {
   }
 
   boardClick() {
-    if (this.plotGroupDrop) {
+    if (this.sessionAssets) {
+      if (!this._mount.dialog?.open) {
+        const mount = this._mount;
+        const dialog = openAddPlotDialog(this, mount.target.node());
+        mount.dialog = dialog;
+        dialog.addEventListener("close", () => {
+          if (mount.dialog === dialog) {
+            mount.dialog = null;
+          }
+        });
+      }
+    } else if (this.plotGroupDrop) {
       this.positionPlotGroup();
     } else {
       this.plotGroupModal();
     }
+  }
+
+  insertPlot(box) {
+    this.placePlot(box);
+    try {
+      this.sharedState.events.boxes.update.state = { boxesToAdd: [box], boxesToRemove: [] };
+    } catch (error) {
+      // board-box attaches the box before mounting its drawing surface.
+      if (this.boxes.includes(box)) {
+        this.removeBox(box.id);
+      }
+      throw error;
+    }
+  }
+
+  // Fill empty cells in the current viewport. Leave moved neighbours alone.
+  placePlot(box) {
+    const { count, width, height, gap } = gridCells(this.width, this.specLayout, Infinity);
+    const top = this._mount.toolbar.node().offsetHeight + 8;
+    box.width = width;
+    box.height = Math.min(height, Math.max(160, this.height - top));
+    for (let y = top; y + box.height <= this.height; y += box.height + gap) {
+      for (let column = 0; column < count; column++) {
+        const x = column * (box.width + gap);
+        const overlaps = this.boxes.some(other =>
+          x < other.x + other.width && x + box.width > other.x &&
+          y < other.y + other.height && y + box.height > other.y
+        );
+        if (!overlaps) {
+          box.x = x;
+          box.y = y;
+          return;
+        }
+      }
+    }
+    // Keep the new title within reach when the visible area is already full.
+    const offset = (this.boxes.length % 6) * 24;
+    box.x = Math.min(offset, this.width - box.width);
+    box.y = top + Math.min(offset, Math.max(0, this.height - top - box.height));
   }
 
   plotGroupModal() {
@@ -77700,34 +78231,6 @@ class Board extends Board$1 {
   }
 }
 
-// Keep host access and cancellation together for the lifetime of a board.
-// A generated viewer can cancel its own read without affecting its siblings.
-
-class BoardAssets {
-  constructor({ readAsset, signal } = {}) {
-    this.controller = new AbortController();
-    this.signal = signal
-      ? AbortSignal.any([signal, this.controller.signal])
-      : this.controller.signal;
-    if (typeof readAsset === "function") {
-      this.read = async (url, requestSignal) => {
-        const lifetime = requestSignal && requestSignal !== this.signal
-          ? AbortSignal.any([requestSignal, this.signal])
-          : this.signal;
-        lifetime.throwIfAborted();
-        const bytes = await readAsset(url, lifetime);
-        // A host may finish a read after the board or viewer has gone away.
-        lifetime.throwIfAborted();
-        return bytes;
-      };
-    }
-  }
-
-  dispose() {
-    this.controller.abort();
-  }
-}
-
 // Assemble a checked plot and its persistent children before publishing the board.
 
 async function createSessionBox(plot, resources, collectSelection) {
@@ -77761,6 +78264,34 @@ async function createSessionBox(plot, resources, collectSelection) {
     box.addBox(await createSessionBox(child, resources, collectSelection));
   }
   return box;
+}
+
+// Keep host access and cancellation together for the lifetime of a board.
+// A generated viewer can cancel its own read without affecting its siblings.
+
+class BoardAssets {
+  constructor({ readAsset, signal } = {}) {
+    this.controller = new AbortController();
+    this.signal = signal
+      ? AbortSignal.any([signal, this.controller.signal])
+      : this.controller.signal;
+    if (typeof readAsset === "function") {
+      this.read = async (url, requestSignal) => {
+        const lifetime = requestSignal && requestSignal !== this.signal
+          ? AbortSignal.any([requestSignal, this.signal])
+          : this.signal;
+        lifetime.throwIfAborted();
+        const bytes = await readAsset(url, lifetime);
+        // A host may finish a read after the board or viewer has gone away.
+        lifetime.throwIfAborted();
+        return bytes;
+      };
+    }
+  }
+
+  dispose() {
+    this.controller.abort();
+  }
 }
 
 // Build ordinary, unmounted boards. Only Context can publish them.
@@ -78308,6 +78839,7 @@ class Context extends Context$1 {
       services: {
         getDataset: id => context.getDataset(id),
         getFilter: (id, datasetId) => context.getFilter(id, datasetId),
+        addSelectedPlot: this._addSelectedPlot.bind(this),
         get existingRenderer() {
           return context.disposed ? null : context.webgl.existingRenderer;
         },
@@ -78602,6 +79134,39 @@ class Context extends Context$1 {
     const board = typeof input === "string" ? JSON.parse(input) : input;
     const [created] = await this.addSessionFromSpec({ boards: [board] }, options);
     return created;
+  }
+
+  // A chooser declaration has no opening selection. Stage its optional filter
+  // privately until the plot is ready to bind to it on the live board.
+  async _addSelectedPlot(board, plot, newFilter, signal) {
+    const assets = board.sessionAssets;
+    const lifetime = AbortSignal.any([assets.signal, signal]);
+    checkSessionBlock({ type: "Board", id: board.specId, plots: [plot] });
+    const filter = newFilter && this.getDataset(newFilter.datasetId).createFilter();
+    if (filter) {
+      filter.id = newFilter.id;
+    }
+    const resources = {
+      getDataset: id => this.getDataset(id),
+      getFilter: id => id === filter?.id ? filter : this.getFilter(id),
+      readAsset: assets.read,
+      signal: lifetime,
+    };
+    const box = await createSessionBox(plot, resources);
+    lifetime.throwIfAborted();
+    if (filter) {
+      this.addFilter(filter);
+    }
+    try {
+      board.insertPlot(box);
+    } catch (error) {
+      const filters = this.metaData.filters;
+      const index = filters.indexOf(filter);
+      if (index >= 0) {
+        filters.splice(index, 1);
+      }
+      throw error;
+    }
   }
 
   toSpec() {

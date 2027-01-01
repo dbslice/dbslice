@@ -11,6 +11,8 @@ import { commonLayout, emptyState, margin, modelData, nonblank } from "./plotSch
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
 
 export const type = "GLTFViewer";
+export const title = "3D model viewer";
+export const sourceType = "gltf";
 export const surface = "webgl";
 export { modelTemplate as templateSchema } from "./plotSchema.js";
 
@@ -53,7 +55,7 @@ export function prepareInputs(inputs, resources) {
     throw new TypeError("The camera direction and up vector must not be parallel.");
   }
   if (resources && inputs.data.sourceId) {
-    return { ...inputs, source: Source.resolve(inputs.data, resources, "gltf", loadData) };
+    return { ...inputs, source: Source.resolve(inputs.data, resources, sourceType, loadData) };
   }
   return inputs;
 }

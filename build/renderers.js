@@ -8353,7 +8353,7 @@ function metadataData(properties, required = Object.keys(properties)) {
 // Draw a histogram and link its brush to a board filter when mounted in a box.
 
 ({
-  data: metadataData({ property }),
+  data: metadataData({ property: { ...property, title: "Property" } }),
   layout: {
     type: "object",
     additionalProperties: false,
@@ -9190,10 +9190,14 @@ function meanBands(series, axis) {
 
 // Draw an SVG scatter plot with optional joining lines and linked highlights.
 
-const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
+const columnNames = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
 ({
   data: metadataData(
-    { xProperty: property, yProperty: property, cProperty: property },
+    {
+      xProperty: { ...property, title: "X" },
+      yProperty: { ...property, title: "Y" },
+      cProperty: { ...property, title: "Colour by" },
+    },
     ["xProperty", "yProperty"]
   ),
   layout: {
@@ -9205,9 +9209,9 @@ const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true 
       opacity,
       fillOpacity: opacity,
       noAxesAutoScale: { type: "boolean" },
-      groupBy: fields,
+      groupBy: columnNames,
       orderBy: nonblank,
-      toolTipProperties: fields,
+      toolTipProperties: columnNames,
       toolTipXFormat: { type: "string" },
       toolTipYFormat: { type: "string" },
     },

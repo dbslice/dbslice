@@ -7,27 +7,44 @@ import { rankCorrelations } from "../filters/rankCorrelations.js";
 import { BarChartRenderer as Renderer } from "./rendering/BarChartRenderer.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 import { barLayout, emptyState, metadataData, property } from "./plotSchema.js";
-import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
+import { canBindMetadata, metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 
 export const type = "MetaDataRankCorrBarChart";
 export const surface = "svg";
+export const title = "Rank correlation";
+export const fields = { inputProperties: "continuous", outputProperty: "continuous" };
+export const distinctFields = true;
 
 export const schema = {
   data: metadataData({
-    inputProperties: { type: "array", minItems: 1, items: property, uniqueItems: true },
-    outputProperty: property,
+    inputProperties: {
+      title: "Inputs",
+      type: "array",
+      minItems: 1,
+      items: property,
+      uniqueItems: true,
+    },
+    outputProperty: { ...property, title: "Output" },
   }),
   layout: barLayout,
   state: emptyState,
 };
+
+export function getTitle({ outputProperty }) {
+  return `Correlation for ${outputProperty}`;
+}
+
+export function acceptsProperty(dataset, name) {
+  const [min, max] = dataset.continuousExtents?.[name] ?? [];
+  return min < max;
+}
 
 export function prepareInputs(inputs, resources) {
   const { inputProperties, outputProperty } = inputs.data;
   if (inputProperties.includes(outputProperty)) {
     throw new TypeError("Rank correlation requires distinct input and output properties.");
   }
-  const continuous = [...inputProperties, outputProperty];
-  return prepareMetadata(inputs, resources, { continuous }, items => {
+  return prepareMetadata(inputs, resources, fields, (items, continuous) => {
     for (const name of continuous) {
       if (items.every(row => row[name] === items[0][name])) {
         throw new TypeError(`Rank correlation requires variation in ${name}.`);
@@ -52,10 +69,7 @@ export class Component extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    const { inputProperties = [], outputProperty } = this.data;
-    return !!this.fetchData || [...inputProperties, outputProperty].every(name =>
-      !name || filter.continuousProperties.includes(name)
-    );
+    return canBindMetadata(this, filter, fields);
   }
 
   initBindings() {

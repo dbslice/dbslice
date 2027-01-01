@@ -6,9 +6,10 @@
 import { Box, Context as BaseContext, Observable } from "board-box";
 import { Board } from "./Board.js";
 import { createBoxFromJson } from "./composition/createBoxFromJson.js";
+import { createSessionBox } from "./composition/createSessionBox.js";
 import { prepareSession } from "./composition/prepareSession.js";
 import { sessionSpec } from "./composition/saveSession.js";
-import { readSessionSpec } from "./composition/sessionSpec.js";
+import { checkSessionBlock, readSessionSpec } from "./composition/sessionSpec.js";
 import { createCommand } from "./services/createCommand.js";
 import { WebGLManager } from "./services/WebGLManager.js";
 
@@ -67,6 +68,7 @@ class Context extends BaseContext {
       services: {
         getDataset: id => context.getDataset(id),
         getFilter: (id, datasetId) => context.getFilter(id, datasetId),
+        addSelectedPlot: this._addSelectedPlot.bind(this),
         get existingRenderer() {
           return context.disposed ? null : context.webgl.existingRenderer;
         },
@@ -361,6 +363,39 @@ class Context extends BaseContext {
     const board = typeof input === "string" ? JSON.parse(input) : input;
     const [created] = await this.addSessionFromSpec({ boards: [board] }, options);
     return created;
+  }
+
+  // A chooser declaration has no opening selection. Stage its optional filter
+  // privately until the plot is ready to bind to it on the live board.
+  async _addSelectedPlot(board, plot, newFilter, signal) {
+    const assets = board.sessionAssets;
+    const lifetime = AbortSignal.any([assets.signal, signal]);
+    checkSessionBlock({ type: "Board", id: board.specId, plots: [plot] });
+    const filter = newFilter && this.getDataset(newFilter.datasetId).createFilter();
+    if (filter) {
+      filter.id = newFilter.id;
+    }
+    const resources = {
+      getDataset: id => this.getDataset(id),
+      getFilter: id => id === filter?.id ? filter : this.getFilter(id),
+      readAsset: assets.read,
+      signal: lifetime,
+    };
+    const box = await createSessionBox(plot, resources);
+    lifetime.throwIfAborted();
+    if (filter) {
+      this.addFilter(filter);
+    }
+    try {
+      board.insertPlot(box);
+    } catch (error) {
+      const filters = this.metaData.filters;
+      const index = filters.indexOf(filter);
+      if (index >= 0) {
+        filters.splice(index, 1);
+      }
+      throw error;
+    }
   }
 
   toSpec() {

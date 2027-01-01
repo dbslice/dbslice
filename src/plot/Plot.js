@@ -6,7 +6,7 @@
 import { Component } from "board-box";
 import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
-import { faXmark, faFilter, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { faTrashCan, faFilter, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { sourceFromFetchData } from "../core/model/fetchPlotData.js";
 import { savePlotInputs } from "../core/composition/plotInputs.js";
 
@@ -742,7 +742,7 @@ class Plot extends Component {
       if (name === "remove") {
         icons.push({
           label: "Remove plot",
-          icon: faXmark,
+          icon: faTrashCan,
           action: () => {
             this.removePlot();
           },

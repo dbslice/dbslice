@@ -7,9 +7,42 @@ import { Dataset } from "../core/model/Dataset.js";
 import { axisMargins } from "./rendering/svgAxes.js";
 import { validateFormats, validateRows } from "./plotSchema.js";
 
+// A continuous field can hold one property or a list of inputs.
+function selectedColumns(data, fields) {
+  const columns = { continuous: [] };
+  for (const [field, role] of Object.entries(fields)) {
+    const value = data[field];
+    if (value === undefined) {
+      continue;
+    }
+    if (role === "continuous") {
+      columns.continuous = columns.continuous.concat(value);
+    } else {
+      columns[role] = value;
+    }
+  }
+  return columns;
+}
+
+function missingDimension(filter, { continuous, categorical }) {
+  for (const name of continuous) {
+    if (!filter.continuousProperties.includes(name)) {
+      return `continuous property "${name}"`;
+    }
+  }
+  if (categorical && !filter.categoricalProperties.includes(categorical)) {
+    return `categorical property "${categorical}"`;
+  }
+}
+
+export function canBindMetadata(plot, filter, fields) {
+  return !!plot.fetchData || !missingDimension(filter, selectedColumns(plot.data, fields));
+}
+
 export function prepareMetadata(inputs, resources, fields, checkItems) {
   const { data, layout = {} } = inputs;
-  const { continuous = [], category, colour } = fields;
+  const columns = selectedColumns(data, fields);
+  const { continuous, categorical, colour } = columns;
   const { filterId } = data;
   let items = data.items;
   let filter;
@@ -25,21 +58,17 @@ export function prepareMetadata(inputs, resources, fields, checkItems) {
     }
   }
   if (items) {
-    validateRows(items, continuous, category ?? colour, layout);
-    checkItems?.(items);
+    validateRows(items, continuous, categorical ?? colour, layout);
+    checkItems?.(items, continuous);
   }
   if (!resources) {
     return inputs;
   }
 
   if (filter) {
-    for (const name of continuous) {
-      if (!filter.continuousProperties.includes(name)) {
-        throw new TypeError(`Expected a continuous property "${name}" on filter "${filterId}".`);
-      }
-    }
-    if (category && !filter.categoricalProperties.includes(category)) {
-      throw new TypeError(`Expected a categorical property "${category}" on filter "${filterId}".`);
+    const missing = missingDimension(filter, columns);
+    if (missing) {
+      throw new TypeError(`Expected a ${missing} on filter "${filterId}".`);
     }
     return { ...inputs, filter };
   }
@@ -48,7 +77,7 @@ export function prepareMetadata(inputs, resources, fields, checkItems) {
   const dataset = new Dataset({
     data: items,
     continuousProperties: [...new Set(continuous)],
-    categoricalProperties: category ? [category] : [],
+    categoricalProperties: categorical ? [categorical] : [],
   });
   dataset.applyOptions();
   const inlineFilter = dataset.createFilter();

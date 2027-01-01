@@ -11,16 +11,22 @@ import { drawColourLegend } from "./rendering/svgLegend.js";
 import {
   curveLayout, emptyState, legendLayout, metadataData, nonblank, opacity, property,
 } from "./plotSchema.js";
-import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
+import { canBindMetadata, metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "MetaDataScatter";
 export const surface = "svg";
+export const title = "Scatter plot";
+export const fields = { xProperty: "continuous", yProperty: "continuous", cProperty: "colour" };
 
-const fields = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
+const columnNames = { type: "array", minItems: 1, items: nonblank, uniqueItems: true };
 export const schema = {
   data: metadataData(
-    { xProperty: property, yProperty: property, cProperty: property },
+    {
+      xProperty: { ...property, title: "X" },
+      yProperty: { ...property, title: "Y" },
+      cProperty: { ...property, title: "Colour by" },
+    },
     ["xProperty", "yProperty"]
   ),
   layout: {
@@ -32,9 +38,9 @@ export const schema = {
       opacity,
       fillOpacity: opacity,
       noAxesAutoScale: { type: "boolean" },
-      groupBy: fields,
+      groupBy: columnNames,
       orderBy: nonblank,
-      toolTipProperties: fields,
+      toolTipProperties: columnNames,
       toolTipXFormat: { type: "string" },
       toolTipYFormat: { type: "string" },
     },
@@ -42,9 +48,12 @@ export const schema = {
   state: emptyState,
 };
 
+export function getTitle({ yProperty }) {
+  return yProperty;
+}
+
 export function prepareInputs(inputs, resources) {
-  const { data, layout = {} } = inputs;
-  const fields = { continuous: [data.xProperty, data.yProperty], colour: data.cProperty };
+  const { layout = {} } = inputs;
   return prepareMetadata(inputs, resources, fields, items => {
     const columns = [...(layout.groupBy ?? []), ...(layout.toolTipProperties ?? [])];
     if (layout.orderBy) {
@@ -360,10 +369,7 @@ export class Component extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    const { xProperty, yProperty } = this.data;
-    return !!this.fetchData || [xProperty, yProperty].every(name =>
-      !name || filter.continuousProperties.includes(name)
-    );
+    return canBindMetadata(this, filter, fields);
   }
 
   initBindings() {
