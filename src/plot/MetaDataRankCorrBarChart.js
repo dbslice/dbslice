@@ -7,7 +7,9 @@ import { rankCorrelations } from "../filters/rankCorrelations.js";
 import { BarChartRenderer as Renderer } from "./rendering/BarChartRenderer.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 import { barLayout, emptyState, metadataData, property } from "./plotSchema.js";
-import { canBindMetadata, metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
+import {
+  canBindMetadata, metadataChartOptions, metadataSpec, prepareMetadata,
+} from "./metadataInputs.js";
 
 export const type = "MetaDataRankCorrBarChart";
 export const surface = "svg";
@@ -59,7 +61,7 @@ export class Component extends SvgPlotBase {
   static componentType = type;
 
   constructor(options = {}) {
-    super(metadataOptions(type, options, { margin: { left: 24 } }));
+    super(metadataChartOptions(type, options, { margin: { left: 24 } }));
     this.dimId = null;
     this.barRenderer = null;
   }

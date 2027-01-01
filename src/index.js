@@ -17,6 +17,7 @@ export * as LineSeries from './plot/LineSeries.js';
 export * as LineSeriesGL from './plot/LineSeriesGL.js';
 export * as MetaDataScatter from './plot/MetaDataScatter.js';
 export * as MetaDataHistogram from './plot/MetaDataHistogram.js';
+export * as MetaDataTable from './plot/MetaDataTable.js';
 export * as GLTFViewer from './plot/GLTFViewer.js';
 export * as MetaDataBarChart from './plot/MetaDataBarChart.js';
 export * as MetaDataRankCorrBarChart from './plot/MetaDataRankCorrBarChart.js';

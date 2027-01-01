@@ -7,6 +7,31 @@
   box-shadow: inset 0 0 0 1px #869eaa;
 }
 
+.dbslice-metadata-table {
+  font: 14px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.dbslice-metadata-table :is(th, td) {
+  padding: 6px 10px;
+  border-bottom: 1px solid #ded9cf;
+}
+
+.dbslice-metadata-table tbody th {
+  font-weight: 400;
+}
+
+.dbslice-metadata-table .highlighted th {
+  box-shadow: inset 3px 0 #2457a6;
+}
+
+.dbslice-metadata-table caption {
+  padding: 12px 10px;
+  color: #66615a;
+  text-align: left;
+}
+
 .plot-title .plot-icon {
   display: inline-flex;
   align-items: center;

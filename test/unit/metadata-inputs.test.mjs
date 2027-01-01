@@ -11,6 +11,7 @@ import * as Histogram from "../../src/plot/MetaDataHistogram.js";
 import * as Bars from "../../src/plot/MetaDataBarChart.js";
 import * as Scatter from "../../src/plot/MetaDataScatter.js";
 import * as Rank from "../../src/plot/MetaDataRankCorrBarChart.js";
+import * as Table from "../../src/plot/MetaDataTable.js";
 import { validatePlot } from "../../src/plot/validatePlot.js";
 
 const items = Object.freeze([
@@ -29,6 +30,7 @@ test("menu roles use all cases, exclude constant rank inputs and accept numeric 
   const filter = dataset.createFilter();
   filter.prepareState([{ property: "x", range: [8, 9] }])();
   const choices = metadataChoices(dataset, filter);
+  assert.deepEqual(choices.find(entry => entry.definition === Table).fields, []);
   const rank = choices.find(entry => entry.definition === Rank);
   const scatter = choices.find(entry => entry.definition === Scatter);
   assert.deepEqual(rank.fields.map(field => field.options), [["x", "y"], ["x", "y"]]);
@@ -48,6 +50,7 @@ test("private dimensions only cover the requested fields and keep sparse rows in
     [Scatter, { xProperty: "x", yProperty: "y", cProperty: "group" }, ["x", "y"], []],
     [Scatter, { xProperty: "x", yProperty: "x" }, ["x"], []],
     [Rank, { inputProperties: ["x"], outputProperty: "y" }, ["x", "y"], []],
+    [Table, {}, [], []],
   ]) {
     const data = Object.freeze({ items, ...fields });
     const layout = Object.freeze({ title: "Study" });
@@ -105,6 +108,7 @@ test("linked metadata uses the full dataset and checks dimensions independently 
     definition.prepareInputs({ data: { filterId: filter.id, ...fields }, layout }, resources);
   const coords = { xProperty: "x", yProperty: "y", cProperty: "x" };
   assert.equal(linked(Scatter, coords).filter, filter);
+  assert.equal(linked(Table, {}).filter, filter);
   assert.equal(linked(Rank, { inputProperties: ["x"], outputProperty: "y" }).filter, filter);
   assert.throws(() => linked(Scatter, coords, { groupBy: ["note"] }), /note/);
   assert.throws(() => linked(Bars, { property: "x" }), /categorical property/);

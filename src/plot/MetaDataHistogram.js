@@ -8,7 +8,9 @@ import { checkRange, range } from "../core/model/dataSchema.js";
 import { captureMouseDrag } from "./rendering/captureMouseDrag.js";
 import { drawAxes } from "./rendering/svgAxes.js";
 import { axisLayout, colour, metadataData, opacity, property } from "./plotSchema.js";
-import { canBindMetadata, metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
+import {
+  canBindMetadata, metadataChartOptions, metadataSpec, prepareMetadata,
+} from "./metadataInputs.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "MetaDataHistogram";
@@ -175,7 +177,7 @@ export class Component extends SvgPlotBase {
   static selectionKey = "range";
 
   constructor(options = {}) {
-    super(metadataOptions(type, options, { highlightItems: true }));
+    super(metadataChartOptions(type, options, { highlightItems: true }));
     this.dimId = null;
     this.dimension = null;
     this.histogramRenderer = null;

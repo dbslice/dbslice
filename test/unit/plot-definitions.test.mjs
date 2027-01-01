@@ -9,6 +9,7 @@ import * as svg from "dbslice/renderers";
 import * as gl from "dbslice/webgl";
 import { readFigure, validateFigure } from "dbslice/figures";
 import * as MetaDataHistogram from "dbslice/plot/MetaDataHistogram.js";
+import * as MetaDataTable from "dbslice/plot/MetaDataTable.js";
 import * as GLTFViewer from "dbslice/plot/GLTFViewer.js";
 import { validatePlot } from "dbslice/plot/validatePlot.js";
 import { getComponentFromType } from "../../src/plot/getComponentFromType.js";
@@ -18,7 +19,9 @@ import { WebGLPlotBase } from "../../src/plot/WebGLPlotBase.js";
 test("the registry and the public renderer entry points use the same plot definitions", () => {
   assert.equal(dbslice.validatePlot, validatePlot);
   assert.equal(gl.readTM3, dbslice.TriMesh3D.readTM3);
+  const bases = { html: dbslice.Plot, svg: SvgPlotBase, webgl: WebGLPlotBase };
   for (const [definition, surface, Renderer] of [
+    [MetaDataTable, "html", MetaDataTable.Renderer],
     [MetaDataHistogram, "svg", svg.HistogramRenderer],
     [dbslice.MetaDataScatter, "svg", svg.ScatterRenderer],
     [dbslice.MetaDataBarChart, "svg", svg.BarChartRenderer],
@@ -29,7 +32,7 @@ test("the registry and the public renderer entry points use the same plot defini
     [dbslice.TriMesh3D, "webgl", gl.TriMesh3DRenderer],
     [dbslice.LineSeriesGL, "webgl", gl.LineSeriesGLRenderer],
   ]) {
-    const Base = surface === "svg" ? SvgPlotBase : WebGLPlotBase;
+    const Base = bases[surface];
     assert.equal(dbslice[definition.type], definition);
     assert.equal(Object.hasOwn(definition, definition.type), false);
     assert.equal(definition.surface, surface);

@@ -76,6 +76,7 @@ export function prepareMetadata(inputs, resources, fields, checkItems) {
   // Only the plotted fields need dimensions. Other fields can be sparse.
   const dataset = new Dataset({
     data: items,
+    autoDetectProperties: false,
     continuousProperties: [...new Set(continuous)],
     categoricalProperties: categorical ? [categorical] : [],
   });
@@ -84,7 +85,7 @@ export function prepareMetadata(inputs, resources, fields, checkItems) {
   return { ...inputs, filter: inlineFilter, inlineFilter };
 }
 
-export function metadataOptions(type, options, defaults = {}) {
+export function metadataOptions(type, options) {
   const { data, layout, state } = options;
   const spec = options.spec ?? { type, data };
   if (!options.spec && layout) {
@@ -93,15 +94,14 @@ export function metadataOptions(type, options, defaults = {}) {
   if (!options.spec && state) {
     spec.state = state;
   }
-  return {
-    ...options,
-    spec,
-    layout: {
-      ...defaults,
-      ...layout,
-      margin: axisMargins({ ...defaults.margin, ...layout?.margin }),
-    },
-  };
+  return { ...options, spec, layout: { ...layout } };
+}
+
+export function metadataChartOptions(type, options, defaults = {}) {
+  const inputs = metadataOptions(type, options);
+  const margin = axisMargins({ ...defaults.margin, ...inputs.layout.margin });
+  inputs.layout = { ...defaults, ...inputs.layout, margin };
+  return inputs;
 }
 
 export function metadataSpec(plot, key) {

@@ -136,7 +136,8 @@ Use `validateFigure(object)` for parsed JSON. The
 `dbslice/figure-v1.schema.json`. The reader also checks the supplied data
 against the requested columns and selections. For direct browser imports,
 serve `build/figures.js` beside `build/dbslice.js`. For standalone rendering
-without a board, use [the SVG renderers](#standalone-svg-plots) or
+without a board, use [the HTML table](#metadata-tables),
+[the SVG renderers](#standalone-svg-plots) or
 [the WebGL renderers](#standalone-webgl-models).
 
 A `GLTFViewer` block also needs a host-supplied attachment reader. Pass
@@ -202,7 +203,7 @@ without axes. Call `destroy()` to remove the renderer's own objects from the sce
 
 ## Plot definitions
 
-Each of the nine SVG and WebGL plot types has one definition in
+Each HTML, SVG and WebGL plot type has one definition in
 [`src/plot`](src/plot). The module exports `type`, `surface`, `schema`,
 `Renderer` and `Component`. A board creates a `Component`, which uses the
 same `Renderer` that an independent page can instantiate directly.
@@ -239,6 +240,39 @@ or prepares a private filter for inline rows. `histogram.toSpec()` returns
 the current binding and brush range. The session loader handles these steps
 when opening a board. The host controls access to URLs. Use `readFigure` or
 `validateFigure` for version 1 Markdown blocks and their local attachment rules.
+
+## Metadata tables
+
+On an editable board, choose **+**, **Metadata** and **Metadata table**.
+To link a table to a histogram on the same board or another board in the
+same Context, give both plots the same `filterId`.
+
+```json
+{ "type": "MetaDataTable", "data": { "filterId": "cases" } }
+```
+
+The table shows the matching rows in dataset order. Hovering highlights
+the same cases in other plots. The headings and case IDs stay visible
+while scrolling. The saved plot keeps its filter reference. A self-contained
+table can instead supply `data.items` with a unique `itemId` on each row.
+Numeric cells display their original values by default. Use a D3 format
+such as `layout.valueFormat: ".6~g"` to shorten them. Hover a formatted
+cell to see its original value.
+
+For a standalone table, supply a scrollable HTML element and load
+[dbslice.css](src/style/dbslice.css). Pass the visible rows to `update()`.
+An explicit list of properties keeps the same columns through an empty
+selection. D3 matches rows by the type and value of `itemId`.
+
+```js
+import { MetaDataTable } from "dbslice";
+
+const table = new MetaDataTable.Renderer({ element, onHighlight });
+table.update({ items: rows, properties: ["Yp_hub", "compound_lean"] });
+table.highlightItems(["run_190"]);
+// When the view closes
+table.destroy();
+```
 
 ## Standalone SVG plots
 

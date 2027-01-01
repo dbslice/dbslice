@@ -33,6 +33,7 @@ test("plots added from the filter menu reopen as the same class", () => {
     "Bar chart": { property: "tag" },
     "Scatter plot": { xProperty: "x", yProperty: "y", cProperty: "tag" },
     "Rank correlation": { inputProperties: ["x"], outputProperty: "y" },
+    "Metadata table": {},
   };
   assert.deepEqual(filterPlots.map(entry => entry.name), Object.keys(properties));
   for (const entry of filterPlots) {

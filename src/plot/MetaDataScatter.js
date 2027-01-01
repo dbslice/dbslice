@@ -11,7 +11,9 @@ import { drawColourLegend } from "./rendering/svgLegend.js";
 import {
   curveLayout, emptyState, legendLayout, metadataData, nonblank, opacity, property,
 } from "./plotSchema.js";
-import { canBindMetadata, metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
+import {
+  canBindMetadata, metadataChartOptions, metadataSpec, prepareMetadata,
+} from "./metadataInputs.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 
 export const type = "MetaDataScatter";
@@ -358,7 +360,7 @@ export class Component extends SvgPlotBase {
   static componentType = type;
 
   constructor(options = {}) {
-    super(metadataOptions(type, options, { highlightItems: true }));
+    super(metadataChartOptions(type, options, { highlightItems: true }));
     this.dimId = null;
     this.scatterRenderer = null;
     this.boundFilter = null;

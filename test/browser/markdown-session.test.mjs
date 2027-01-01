@@ -60,6 +60,45 @@ test("a Board can declare resources for earlier plots despite errors elsewhere",
   assert.equal(await page.locator("#source").inputValue(), text);
 });
 
+test("a Markdown board shares its filter with an HTML table in another block", async t => {
+  const page = await openPage(t, "/build/markdown-viewer.html");
+  const items = Array.from({ length: 20 }, (_, i) => ({ itemId: i, x: i }));
+  const table = {
+    type: "Board",
+    id: "table",
+    layout: { height: 180 },
+    plots: [{ type: "MetaDataTable", data: { filterId: "cases" } }],
+  };
+  const histogram = {
+    type: "Board",
+    id: "range",
+    datasets: [{ id: "designs", items }],
+    filters: [{ id: "cases", datasetId: "designs" }],
+    plots: [{
+      type: "MetaDataHistogram",
+      data: { filterId: "cases", property: "x" },
+      state: { range: [4, 8] },
+    }],
+  };
+  await page.getByRole("button", { name: "Edit Markdown" }).click();
+  await page.locator("#source").fill([table, histogram].map(fence).join("\n\n"));
+  await page.getByRole("button", { name: "Preview" }).click();
+  const view = page.locator('[data-board-id="table"]');
+  const ids = view.locator("tbody th");
+  await ids.first().waitFor();
+  assert.deepEqual(await ids.allTextContents(), ["4", "5", "6", "7", "8"]);
+  await page.locator('[data-board-id="range"]').getByRole("button", { name: "All cases" }).click();
+  await ids.nth(19).waitFor();
+  const pinned = await view.locator(".plot-area").evaluate(area => {
+    const heading = area.querySelector("thead th");
+    const top = heading.getBoundingClientRect().top;
+    area.scrollTop = 120;
+    return area.scrollTop > 0 && Math.abs(heading.getBoundingClientRect().top - top) < 1;
+  });
+  assert.ok(pinned);
+  assert.equal(await page.locator("canvas").count(), 0);
+});
+
 async function checkCases(page, expected) {
   for (const mark of [".plot-series", ".point"]) {
     const selector = ".dbslice-board " + mark;

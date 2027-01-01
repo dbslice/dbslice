@@ -8,7 +8,9 @@ import { BarChartRenderer as Renderer } from "./rendering/BarChartRenderer.js";
 import { selectedKeys } from "../core/model/dataSchema.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 import { barLayout, metadataData, property } from "./plotSchema.js";
-import { canBindMetadata, metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
+import {
+  canBindMetadata, metadataChartOptions, metadataSpec, prepareMetadata,
+} from "./metadataInputs.js";
 
 export const type = "MetaDataBarChart";
 export const surface = "svg";
@@ -57,7 +59,7 @@ export class Component extends SvgPlotBase {
   static selectionKey = "selectedKeys";
 
   constructor(options = {}) {
-    super(metadataOptions(type, options, { margin: { left: 24 }, highlightItems: true }));
+    super(metadataChartOptions(type, options, { margin: { left: 24 }, highlightItems: true }));
     this.groupDimension = null;
     this.group = null;
     this.inlineBars = null;
