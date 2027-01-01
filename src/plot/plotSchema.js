@@ -162,7 +162,7 @@ export const lineLayout = {
   cuts: lineCuts,
 };
 
-export const lineData = {
+const lineSelection = {
   type: "object",
   additionalProperties: false,
   if: { required: ["sourceId"] },
@@ -187,9 +187,35 @@ export const lineData = {
   },
 };
 
-export function validateLineData(data, layout = {}) {
+// A single file has no case selection. Per-case templates live on the dataset.
+export const lineData = {
+  type: "object",
+  if: { required: ["url"] },
+  then: {
+    additionalProperties: false,
+    properties: {
+      url: nonblank,
+      itemId,
+      transform: nonblank,
+      config: { type: "object" },
+    },
+  },
+  else: lineSelection,
+};
+
+export function validateLineData(data, layout = {}, multiplePerItem = false) {
   validateFormats(layout);
-  checkItemIds(data.series ?? [], "data.series");
+  if (!multiplePerItem) {
+    checkItemIds(data.series ?? [], "data.series");
+  }
+  if (data.url) {
+    if (data.url.includes("${")) {
+      throw new TypeError("Use a named source for a per-case URL template.");
+    }
+    if (layout.filterId && data.itemId == null) {
+      throw new TypeError("A single profile file needs data.itemId to share highlights.");
+    }
+  }
   if (layout.legendFormat) {
     if (Array.isArray(layout.cSet) && layout.cSet.some(key => typeof key !== "number")) {
       throw new TypeError("layout.legendFormat requires numeric keys in layout.cSet.");

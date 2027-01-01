@@ -104,11 +104,7 @@ test("SVG profiles show one sample deviation either side of each group mean", as
   ]);
 });
 
-test("the reference and metadata pages mount their plots", async (t) => {
-  const reference = await openBoard(t, "/test/index.html");
-  await waitForModels(reference, 4);
-  assert.equal(await reference.locator(".plot-series").count(), 4);
-
+test("the metadata page mounts its scatter and correlation plots", async (t) => {
   const metadata = await openBoard(t, "/test/plot-tests/meta-data/index.html");
   assert.ok(await metadata.locator(".point").count() > 0);
   assert.equal(await metadata.locator(".keyLabel").count(), 1);

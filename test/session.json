@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "datasets": [
+    {
+      "id": "simulations",
+      "url": "./metaData.json",
+      "sources": [
+        {
+          "id": "profiles",
+          "type": "lineSeries",
+          "urlTemplate": "./items/${itemId}/line.json",
+          "config": { "cProperty": "Simulation type" }
+        },
+        {
+          "id": "models",
+          "type": "gltf",
+          "urlTemplate": "./items/${itemId}/model.glb"
+        }
+      ]
+    }
+  ],
+  "filters": [
+    { "id": "cases", "datasetId": "simulations" }
+  ],
+  "boards": [
+    {
+      "id": "board-root",
+      "position": { "width": 1400, "height": 900 },
+      "plots": [
+        {
+          "type": "MetaDataHistogram",
+          "position": { "x": 0, "y": 0, "width": 300, "height": 220 },
+          "data": { "filterId": "cases", "property": "Average f" },
+          "layout": { "title": "Average f" }
+        },
+        {
+          "type": "MetaDataBarChart",
+          "position": { "x": 320, "y": 0, "width": 300, "height": 220 },
+          "data": { "filterId": "cases", "property": "Model type" },
+          "layout": { "title": "Model type" }
+        },
+        {
+          "type": "MetaDataScatter",
+          "position": { "x": 0, "y": 240, "width": 620, "height": 300 },
+          "data": {
+            "filterId": "cases",
+            "xProperty": "Average f",
+            "yProperty": "Peak f",
+            "cProperty": "Simulation type"
+          },
+          "layout": { "title": "Average vs Peak" }
+        },
+        {
+          "type": "LineSeries",
+          "position": { "x": 650, "y": 0, "width": 730, "height": 300 },
+          "data": { "filterId": "cases", "sourceId": "profiles" },
+          "layout": { "title": "Line series for current filter", "cSet": "Simulation type" }
+        },
+        {
+          "type": "PlotGroup",
+          "position": { "x": 650, "y": 320, "width": 730, "height": 560 },
+          "data": { "filterId": "cases" },
+          "layout": { "title": "GLTF viewers for current filter" },
+          "ctrl": {
+            "type": "GLTFViewer",
+            "position": { "width": 220, "height": 220 },
+            "data": { "sourceId": "models" },
+            "layout": { "title": "${itemId}", "cameraSync": false }
+          }
+        }
+      ]
+    }
+  ]
+}

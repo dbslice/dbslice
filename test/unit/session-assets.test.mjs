@@ -134,6 +134,41 @@ test("an individual viewer maps physical values, skips repeat URLs and saves its
   assert.equal(readAsset.mock.calls.at(-1).arguments[0], "A%2FB/1/0.3-1.tm3");
 });
 
+test("saving during a mesh read restores the latest clock on a fresh host", async t => {
+  const context = createContext(t);
+  const pending = Promise.withResolvers();
+  const readAsset = t.mock.fn(url => url === "A%2FB/3/0.3-3.tm3" ? mesh : pending.promise);
+  const [board] = await context.addSessionFromSpec(study(selected), { readAsset });
+  const plot = bindViewer(board);
+  assert.equal(await plot.getData(), true);
+
+  context.setDimension({ name: "clock", dimensionState: { value: 1, brushing: false } });
+  const reading = plot.getData();
+  const [url, signal] = readAsset.mock.calls[1].arguments;
+  assert.equal(url, "A%2FB/5/0.3-5.tm3");
+
+  const saved = context.toSpec();
+  const expected = study(selected);
+  expected.dimensions = [{ name: "clock", value: 1 }];
+  assert.deepEqual(saved, readSessionSpec(expected));
+  assert.equal(signal.aborted, false);
+  context.removeBoard(board.id);
+  assert.equal(signal.aborted, true);
+
+  const freshMesh = mesh.slice(0);
+  const host = { readAsset: t.mock.fn(() => freshMesh) };
+  const restored = createContext(t);
+  const [reopened] = await restored.addSessionFromSpec(JSON.stringify(saved), host);
+  const copy = bindViewer(reopened);
+  assert.equal(await copy.getData(), true);
+  assert.deepEqual(host.readAsset.mock.calls.map(call => call.arguments[0]), [url]);
+
+  pending.resolve(mesh);
+  assert.equal(await reading, false);
+  assert.equal(copy.data, freshMesh);
+  assert.deepEqual(restored.toSpec(), saved);
+});
+
 test("a viewer can preview a slider, supersede a read and retry a failed sample", async t => {
   const context = createContext(t);
   const pending = [];

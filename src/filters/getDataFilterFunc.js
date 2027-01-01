@@ -58,6 +58,12 @@ const cProperty = { type: "string", pattern: "\\S" };
 const sourceTransforms = {
   lineSeriesFromLines: { type: "lineSeries", input: "json", fields: { cProperty } },
   lineSeriesFromCsv: { type: "lineSeries", input: "text", fields: { cProperty, ...csvFields } },
+  lineSeriesFromTimeSnapshotCsv: {
+    type: "lineSeries",
+    input: "text",
+    fields: { cProperty, yProperty: csvFields.yProperty },
+    multiplePerItem: true,
+  },
   lineSeriesFromDerivedData: {
     type: "lineSeries", input: "derived", fields: { joinSegments: { type: "boolean" } },
   },
@@ -77,7 +83,16 @@ export function sourceTransform({ type, transform, derivedDataName }) {
         payload = payload.filter(row => row.data.length !== 0);
       }
       const result = transforms[name](payload, context);
-      if (context.itemsOnPlot && result.series.length !== context.itemsOnPlot.length) {
+      const ids = context.itemsOnPlot;
+      if (ids && entry.multiplePerItem) {
+        // Several steps from one case must not mask another case's empty file.
+        const represented = new Set(result.series.map(profile => profile.itemId));
+        for (const id of ids) {
+          if (!represented.has(id)) {
+            throw new TypeError(`Missing profiles for itemId "${id}".`);
+          }
+        }
+      } else if (ids && result.series.length !== ids.length) {
         throw new TypeError("Expected one profile per requested case.");
       }
       // Direct transforms can use the numeric case ID as a fallback label.
@@ -86,6 +101,7 @@ export function sourceTransform({ type, transform, derivedDataName }) {
       }
       return result;
     },
+    multiplePerItem: entry.multiplePerItem ?? false,
     input: entry.input,
     config: { type: "object", additionalProperties: false, properties: entry.fields },
   };

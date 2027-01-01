@@ -5711,6 +5711,7 @@ function dsv(delimiter) {
 var csv$2 = dsv(",");
 
 var csvParse$1 = csv$2.parse;
+var csvParseRows = csv$2.parseRows;
 
 function autoType(object) {
   for (var key in object) {
@@ -9064,30 +9065,71 @@ function lineSeriesFromCsv(rawData, itemsOnPlot = [], config = {}) {
   return { series };
 }
 
-// Expand a parsed CSV table into one line per timestep.
+// Expand a CSV table into one line per timestep.
+
+// Blank cells, null and booleans must never become measured zeroes.
+function numericValue(value) {
+  if (typeof value === "string" && value.trim()) {
+    return Number(value);
+  }
+  return typeof value === "number" ? value : NaN;
+}
 
 function lineSeriesFromTimeSnapshotCsv(rawData, itemsOnPlot = [], config = {}) {
   const series = [];
 
-  rawData.forEach((rows, index) => {
-    if (!rows || !rows.length) {
+  rawData.forEach((table, index) => {
+    // Keep raw CSV rows intact until their width has been checked. An object
+    // parser would silently discard extra cells and collapse duplicate headers.
+    const text = typeof table === "string";
+    const rows = text ? csvParseRows(table) : table;
+    const header = text ? rows.shift() : rows?.columns;
+    if (!rows?.length) {
       return;
     }
 
-    // Without an explicit Y property, take the first non-numeric header.
-    const yKey = config.yProperty || Object.keys(rows[0]).find((key) => isNaN(+key));
-    const stepKeys = Object.keys(rows[0])
-      .filter((key) => key !== yKey)
-      .sort((a, b) => (+a) - (+b));
+    const columns = header ?? Object.keys(rows[0]);
+    const yName = config.yProperty ?? columns.find(name => !Number.isFinite(numericValue(name)));
+    if (!yName?.trim() || !columns.includes(yName)) {
+      throw new TypeError("Expected a shared Y column in the time snapshot CSV.");
+    }
+    if (new Set(columns).size !== columns.length) {
+      throw new TypeError("Expected distinct column names in the time snapshot CSV.");
+    }
 
-    stepKeys.forEach((stepKey) => {
-      const line = rows.map((row) => ({
-        x: +row[stepKey],
-        y: +row[yKey],
-      }));
+    // Raw rows use column indices. Tables already parsed by the host use field names.
+    const yKey = text ? columns.indexOf(yName) : yName;
+    const steps = [];
+    for (const [i, name] of columns.entries()) {
+      if (name !== yName) {
+        steps.push({ name, key: text ? i : name, time: numericValue(name), line: [] });
+      }
+    }
+    if (!steps.length || steps.some(step => !Number.isFinite(step.time))) {
+      throw new TypeError("Expected numeric timestep columns in the time snapshot CSV.");
+    }
+    if (new Set(steps.map(step => step.time)).size !== steps.length) {
+      throw new TypeError("Expected distinct timesteps in the time snapshot CSV.");
+    }
 
-      series.push(createSeriesEntry(line, index, itemsOnPlot, config, stepKey));
-    });
+    for (const [i, row] of rows.entries()) {
+      if (text && row.length !== columns.length) {
+        throw new TypeError(`Expected ${columns.length} fields at time snapshot row ${i + 1}.`);
+      }
+      const y = numericValue(row[yKey]);
+      for (const step of steps) {
+        const x = numericValue(row[step.key]);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+          throw new TypeError(`Invalid time snapshot at row ${i + 1}, timestep ${step.name}.`);
+        }
+        step.line.push({ x, y });
+      }
+    }
+
+    steps.sort((a, b) => a.time - b.time);
+    for (const { line, name } of steps) {
+      series.push(createSeriesEntry(line, index, itemsOnPlot, config, name));
+    }
   });
 
   return { series };
@@ -9189,6 +9231,12 @@ const cProperty = { type: "string", pattern: "\\S" };
 const sourceTransforms = {
   lineSeriesFromLines: { type: "lineSeries", input: "json", fields: { cProperty } },
   lineSeriesFromCsv: { type: "lineSeries", input: "text", fields: { cProperty, ...csvFields } },
+  lineSeriesFromTimeSnapshotCsv: {
+    type: "lineSeries",
+    input: "text",
+    fields: { cProperty, yProperty: csvFields.yProperty },
+    multiplePerItem: true,
+  },
   lineSeriesFromDerivedData: {
     type: "lineSeries", input: "derived", fields: { joinSegments: { type: "boolean" } },
   },
@@ -9208,7 +9256,16 @@ function sourceTransform({ type, transform, derivedDataName }) {
         payload = payload.filter(row => row.data.length !== 0);
       }
       const result = transforms[name](payload, context);
-      if (context.itemsOnPlot && result.series.length !== context.itemsOnPlot.length) {
+      const ids = context.itemsOnPlot;
+      if (ids && entry.multiplePerItem) {
+        // Several steps from one case must not mask another case's empty file.
+        const represented = new Set(result.series.map(profile => profile.itemId));
+        for (const id of ids) {
+          if (!represented.has(id)) {
+            throw new TypeError(`Missing profiles for itemId "${id}".`);
+          }
+        }
+      } else if (ids && result.series.length !== ids.length) {
         throw new TypeError("Expected one profile per requested case.");
       }
       // Direct transforms can use the numeric case ID as a fallback label.
@@ -9217,6 +9274,7 @@ function sourceTransform({ type, transform, derivedDataName }) {
       }
       return result;
     },
+    multiplePerItem: entry.multiplePerItem ?? false,
     input: entry.input,
     config: { type: "object", additionalProperties: false, properties: entry.fields },
   };
@@ -20788,7 +20846,7 @@ function propertyNameSchema() {
 }
 const propertyName = /* @__PURE__ */ propertyNameSchema();
 
-// Resolve a named result within its dataset and read the requested cases.
+// Read a single file or resolve a named result within its dataset.
 
 const dimension = {
   type: "object",
@@ -20865,6 +20923,9 @@ function lookupSource(binding, resources, selection = binding) {
   if (!source) {
     throw new TypeError(`Unknown source "${sourceId}" on dataset "${id}".`);
   }
+  if (source.url) {
+    throw new TypeError(`Use data.url for a single file. Source "${sourceId}" needs per-case data.`);
+  }
 
   if (itemIds || itemId != null) {
     checkSourceItems(dataset, itemIds ?? [itemId]);
@@ -20876,7 +20937,7 @@ function lookupSource(binding, resources, selection = binding) {
 // A local dimension must occur in the template and have exactly one binding.
 // Only string bindings refer to shared state. A fixed value can be zero.
 function checkBinding(source, bindings = {}, resources) {
-  if (source.url || source.urlTemplate) {
+  if (source.urlTemplate) {
     checkTemplate(source);
   }
   const declared = source.dimensions ?? {};
@@ -20947,6 +21008,13 @@ class Source$1 {
     if (spec.data && (spec.transform || spec.config)) {
       throw new TypeError(`Inline data at ${path} already contains resolved samples.`);
     }
+    if (spec.type === "lineSeries" && !spec.data) {
+      const transform = sourceTransform(spec);
+      checkSchema(spec.config ?? {}, transform.config, path + ".config");
+      if (spec.url && spec.config?.cProperty) {
+        throw new TypeError(`A colour property at ${path} requires a dataset.`);
+      }
+    }
     for (const [name, { min, max, step }] of Object.entries(spec.dimensions ?? {})) {
       if (min > max) {
         throw new TypeError(`Expected min <= max at ${path}.dimensions.${name}.`);
@@ -20957,8 +21025,15 @@ class Source$1 {
     }
   }
 
-  /** Bind a catalogue entry to the loaded dataset and, for viewers, the plot's file loader. */
+  /** A single file is local to the plot. A named source uses the selected dataset. */
   static resolve(binding, resources, expectedType, loadData) {
+    if (binding.url) {
+      // Use the URL for diagnostics. The plot supplies its item ID when it reads.
+      const { itemId, ...file } = binding;
+      const spec = { id: file.url, type: expectedType, ...file };
+      return new Source$1(spec, { readAsset: resources.readAsset });
+    }
+
     const { dataset, source } = lookupSource(binding, resources);
     if (expectedType && source.type !== expectedType) {
       throw new TypeError(`Expected a ${expectedType} source at "${source.id}", got "${source.type}".`);
@@ -20992,7 +21067,7 @@ class Source$1 {
     this.id = spec.id;
     this.type = spec.type;
     this.dataset = dataset;
-    this.perItem = true;
+    this.perItem = !spec.url;
     this.updateDuringBrushing = spec.updateDuringBrushing ?? !spec.urlTemplate;
 
     if (spec.data) {
@@ -21005,6 +21080,7 @@ class Source$1 {
       if (typeof readAsset !== "function") {
         throw new TypeError(`Source "${spec.id}" requires a host readAsset function.`);
       }
+      this.url = spec.url;
       this.urlTemplate = spec.urlTemplate;
       this.readAsset = readAsset;
     }
@@ -21028,11 +21104,11 @@ class Source$1 {
 
     const transform = sourceTransform(spec);
     const config = spec.config ?? {};
-    checkSchema(config, transform.config, `source "${spec.id}".config`);
     if (config.cProperty && !dataset?.data?.every(row => Object.hasOwn(row, config.cProperty))) {
       throw new TypeError(`Unknown colour property "${config.cProperty}" for source "${spec.id}".`);
     }
     this.transform = transform.apply;
+    this.multiplePerItem = transform.multiplePerItem;
     this.config = { ...config };
     this.derivedDataName = spec.derivedDataName;
     this.input = transform.input;
@@ -21040,13 +21116,19 @@ class Source$1 {
 
   /**
    * For inline and derived profiles, omitted IDs select all rows and [] selects none.
-   * File-backed profiles require explicit IDs. A viewer reads one item at a time.
+   * Per-case files require IDs. A single file has no selection to follow.
    */
   async read(query = {}) {
     const { itemIds, maxItems, derivedData, signal } = query;
     signal?.throwIfAborted();
     if (this.loadData) {
       return this.readItem(query);
+    }
+    if (this.url) {
+      const payload = await this.readFile(this.url, signal);
+      // As in a direct JavaScript request, an unlinked profile has local index zero.
+      const itemsOnPlot = [query.itemId ?? 0];
+      return this.transform([payload], { itemsOnPlot, config: this.config });
     }
 
     // Limit the selection before looking up samples. A missing profile still uses a slot.
@@ -21408,7 +21490,7 @@ const lineLayout = {
   cuts: lineCuts,
 };
 
-const lineData = {
+const lineSelection = {
   type: "object",
   additionalProperties: false,
   if: { required: ["sourceId"] },
@@ -21433,9 +21515,35 @@ const lineData = {
   },
 };
 
-function validateLineData(data, layout = {}) {
+// A single file has no case selection. Per-case templates live on the dataset.
+const lineData = {
+  type: "object",
+  if: { required: ["url"] },
+  then: {
+    additionalProperties: false,
+    properties: {
+      url: nonblank,
+      itemId,
+      transform: nonblank,
+      config: { type: "object" },
+    },
+  },
+  else: lineSelection,
+};
+
+function validateLineData(data, layout = {}, multiplePerItem = false) {
   validateFormats(layout);
-  checkItemIds(data.series ?? [], "data.series");
+  if (!multiplePerItem) {
+    checkItemIds(data.series ?? [], "data.series");
+  }
+  if (data.url) {
+    if (data.url.includes("${")) {
+      throw new TypeError("Use a named source for a per-case URL template.");
+    }
+    if (layout.filterId && data.itemId == null) {
+      throw new TypeError("A single profile file needs data.itemId to share highlights.");
+    }
+  }
   if (layout.legendFormat) {
     if (Array.isArray(layout.cSet) && layout.cSet.some(key => typeof key !== "number")) {
       throw new TypeError("layout.legendFormat requires numeric keys in layout.cSet.");
@@ -70039,17 +70147,27 @@ function prepareInputs$7(inputs, resources) {
 // on demand, while inline samples retain their full population.
 function prepareLineInputs(type, inputs, resources) {
   const { data, layout } = inputs;
-  function checkProfiles(resolved) {
-    validateLineData(resolved, layout);
+  function checkProfiles(resolved, multiplePerItem = false) {
+    validateLineData(resolved, layout, multiplePerItem);
     checkMean(resolved, layout);
   }
   if (!resources) {
+    if (data.url) {
+      Source$1.checkSpec({ type: "lineSeries", ...data }, "data");
+    }
     checkProfiles(data);
     return inputs;
   }
 
   const prepared = { ...inputs, spec: { type, ...inputs } };
-  if (data.sourceId) {
+  if (data.sourceId || data.url) {
+    if (data.url && layout?.filterId) {
+      const filter = resources.getFilter(layout.filterId);
+      if (!filter) {
+        throw new TypeError(`Unknown filter "${layout.filterId}".`);
+      }
+      checkSourceItems(resources.getDataset(filter.datasetId), [data.itemId]);
+    }
     const source = Source$1.resolve(data, resources, "lineSeries");
     // Check resident profiles once, including cases outside the current brush.
     checkProfiles(source.data ?? data);
@@ -70059,7 +70177,7 @@ function prepareLineInputs(type, inputs, resources) {
         if (result.series.length) {
           checkJson(result.series, "data.series");
           checkSchema(result.series, seriesSchema, "data.series");
-          checkProfiles(result);
+          checkProfiles(result, source.multiplePerItem);
         }
       };
     }
@@ -70274,13 +70392,14 @@ class Renderer$4 {
     const bands = showMeans ? meanBands(profiles, meanAxis) : [];
     const visibleProfiles = showMeans ? [] : profiles;
 
-    // Keep numeric and string IDs distinct after D3 converts join keys to strings.
+    // Snapshot labels distinguish timesteps of the same case. Keep numeric and string
+    // IDs distinct even after D3 converts join keys to strings.
     const groups = this.marks.selectAll(".plot-series")
       .data(visibleProfiles, (profile, i) => {
         if (profile.itemId == null) {
           return `index:${i}`;
         }
-        return `${typeof profile.itemId}:${profile.itemId}`;
+        return JSON.stringify([profile.itemId, profile.label]);
       })
       .join(
         (enter) => {

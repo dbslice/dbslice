@@ -22,8 +22,8 @@ With Python 3 and NumPy available, `npm test` also converts temporary VTK files 
 reads the result through `TriMesh3D`. Set `PYTHON` to select a Python executable.
 The converter test reports a skip if the interpreter or NumPy is missing.
 
-Run `npm run test:browser` to exercise an existing build. To inspect the mixed board
-manually, serve the repository root over HTTP and open `/test/plot-tests/smoke-mixed/`.
+Run `npm run test:browser` to exercise an existing build. To try the dashboard
+manually, serve the repository root over HTTP and open `/test/index.html`.
 
 ## Interactive figures in Markdown
 
@@ -374,6 +374,10 @@ by serving the repository root and opening `/test/plot-tests/session-spec/`.
 Clear the histogram brush, switch layouts and select **Lower loss**.
 The scatter plot and the profiles on the second board follow the histogram.
 
+The [editable dashboard](test/index.html) reads a [single session file](test/session.json).
+Select **Baseline** in the bar chart. Both the profiles and the group of GLB viewers
+follow the same two cases. Select **Baseline** again to restore all four.
+
 ```js
 import { Context } from "dbslice";
 
@@ -457,6 +461,27 @@ other listeners. An idle board requests no animation frames.
   or TM3 surface. A tile manifest lists its GLBs in `data.tiles`.
   The loader reads selected tiles on demand.
 
+**One profile file**
+
+For a fixed reference curve, use `data.url` on `LineSeries` or `LineSeriesGL`.
+The host supplies JSON points or CSV text through `readAsset` when the plot
+first draws. Omit `transform` for a JSON array of `{ x, y }` points.
+
+```json
+{
+  "type": "LineSeries",
+  "data": {
+    "url": "./reference.csv",
+    "transform": "lineSeriesFromCsv",
+    "config": { "xProperty": "span", "yProperty": "loss" }
+  }
+}
+```
+
+The curve stays visible when a filter changes. To link its highlight to a
+case, set `data.itemId` and `layout.filterId`. For per-case files, register
+the template on the dataset and refer to it by `sourceId`.
+
 **Named profile sources**
 
 To read profiles only for selected cases, add a source to the dataset's
@@ -489,6 +514,39 @@ The default `lineSeriesFromLines` transform accepts an array of `{ x, y }`
 points or its JSON representation. For CSV text use `lineSeriesFromCsv`
 with optional `config.xProperty` and `config.yProperty` for the column names.
 Both transforms accept `config.cProperty` for a metadata colour key.
+
+**Time snapshots**
+
+Use `lineSeriesFromTimeSnapshotCsv` when a single CSV contains several
+profiles of one case. It works with a single `data.url` or a dataset source.
+
+```json
+{
+  "id": "spanwiseLoss",
+  "type": "lineSeries",
+  "urlTemplate": "./items/${itemId}/snapshots.csv",
+  "transform": "lineSeriesFromTimeSnapshotCsv",
+  "config": { "yProperty": "span", "cProperty": "Simulation type" }
+}
+```
+
+```csv
+span,10,2
+0.0,0.034,0.029
+0.5,0.026,0.021
+1.0,0.031,0.027
+```
+
+Here `span` gives the shared Y coordinates. Each other column supplies X
+values at one timestep. The plot draws steps 2 and 10 in numeric order.
+An omitted `yProperty` uses the first non-numeric header. Each timestep
+must be distinct and samples must be finite. An empty case file is an error.
+
+`maxItems` limits cases before expanding timesteps. All curves of a case
+share its ID, highlight and metadata colour. When showing mean bands,
+each profile has equal weight, so a case with more steps contributes more.
+
+**In-memory and derived profiles**
 
 The same binding works for profiles held in memory or calculated by
 another plot. Each of these is an alternative entry in `dataset.sources`.
@@ -600,6 +658,9 @@ bar chart. If the last such control was removed, the filter keeps it in
 The session saves a group template once. It keeps inline data and external
 URLs, so referenced files must accompany the JSON. Transient highlights,
 camera movements and zoom stay local to the view.
+
+You can save while a read is pending. Reopening uses the saved selection
+and dimension values to request the files again from the new host.
 
 `board.toSpec()` and a session board's download button save one board.
 Its destination context supplies the named resources. Use the trusted

@@ -569,6 +569,81 @@ test("SVG and WebGL profiles read a named source for the selected cases only", a
   await fixture.evaluate(({ context }) => context.dispose());
 });
 
+test("CSV snapshots keep distinct lines and highlight a typed case in SVG and WebGL", async t => {
+  const page = await openPage(t, "/build/obsidian/manifest.json");
+  await page.setContent("<!doctype html><main></main>");
+  const result = await page.evaluate(async () => {
+    const { Context } = await import("/build/dbslice.js");
+    const context = new Context();
+    const items = [
+      { itemId: 7, label: "Run", region: "hub", loss: 10 },
+      { itemId: "7", label: "Run", region: "tip", loss: 20 },
+    ];
+    const source = {
+      id: "snapshots",
+      type: "lineSeries",
+      urlTemplate: "${itemId}.csv",
+      transform: "lineSeriesFromTimeSnapshotCsv",
+      config: { yProperty: "span", cProperty: "region" },
+    };
+    const data = { filterId: "cases", sourceId: "snapshots" };
+    const [board] = await context.addSessionFromSpec({
+      datasets: [{ id: "study", items, sources: [source] }],
+      filters: [{ id: "cases", datasetId: "study" }],
+      boards: [{
+        id: "profiles",
+        plots: [{ type: "LineSeries", data }, { type: "LineSeriesGL", data }],
+      }],
+    }, { embedded: true, readAsset: () => "span,10,2\n0,5,3\n1,6,4" });
+    board.make(document.querySelector("main"));
+    const [svg, gl] = board.boxes.map(box => box.component);
+    const filter = context.getFilter("cases");
+    const paths = () => [...document.querySelectorAll(".plot-series .line")];
+    const draw = async (range, brushing = false) => {
+      if (range) {
+        filter.requestSetContinuousFilterRange.state = { dimId: 0, range, brushing };
+      }
+      await Promise.all([svg.update(), gl.update()]);
+      // Order the cases consistently, keeping the original step order within each case.
+      const samples = profiles => profiles.sort((a, b) => a.cKey.localeCompare(b.cKey))
+        .map(row => [row.itemId, row.cKey, row.label, row.data[0].x]);
+      return [
+        samples(paths().map(path => path.__data__)),
+        samples(gl.lineRenderer.lines.map(line => line.userData.seriesData)),
+      ];
+    };
+
+    const initial = await draw();
+    const original = paths().map(path => [path, path.__data__]);
+    const target = paths().find(path => path.__data__.itemId === 7);
+    target.dispatchEvent(new MouseEvent("mouseover"));
+    const highlighted = [
+      filter.highlightItemIds.state.itemIds,
+      paths().filter(path => path.style.strokeWidth === "4px").map(path => path.__data__.itemId),
+      gl.lineRenderer.lines.filter(line => line.material.linewidth > gl.layout.lineWidth)
+        .map(line => line.userData.seriesData.itemId),
+    ];
+    target.dispatchEvent(new MouseEvent("mouseout"));
+    const preview = await draw([10, 10], true);
+    const retained = original.every(([path, row]) => path.isConnected && path.__data__ === row);
+    const selected = await draw([10, 10]);
+    const empty = await draw([30, 40]);
+    const restored = await draw([]);
+    context.dispose();
+    return { initial, highlighted, preview, retained, selected, empty, restored };
+  });
+
+  const hub = [[7, "hub", "Run | iStep=2", 3], [7, "hub", "Run | iStep=10", 5]];
+  const all = [...hub, ["7", "tip", "Run | iStep=2", 3], ["7", "tip", "Run | iStep=10", 5]];
+  assert.deepEqual(result.initial, [all, all]);
+  assert.deepEqual(result.highlighted, [[7], [7, 7], [7, 7]]);
+  assert.deepEqual(result.preview, [all, all]);
+  assert.ok(result.retained);
+  assert.deepEqual(result.selected, [hub, hub]);
+  assert.deepEqual(result.empty, [[], []]);
+  assert.deepEqual(result.restored, [all, all]);
+});
+
 test("out-of-order boards share profiles and load static models through the host", async t => {
   const page = await openPage(t, "/build/obsidian/manifest.json");
   await page.setContent("<!doctype html><main></main><aside></aside>");

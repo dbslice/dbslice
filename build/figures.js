@@ -9406,13 +9406,14 @@ class Renderer$1 {
     const bands = showMeans ? meanBands(profiles, meanAxis) : [];
     const visibleProfiles = showMeans ? [] : profiles;
 
-    // Keep numeric and string IDs distinct after D3 converts join keys to strings.
+    // Snapshot labels distinguish timesteps of the same case. Keep numeric and string
+    // IDs distinct even after D3 converts join keys to strings.
     const groups = this.marks.selectAll(".plot-series")
       .data(visibleProfiles, (profile, i) => {
         if (profile.itemId == null) {
           return `index:${i}`;
         }
-        return `${typeof profile.itemId}:${profile.itemId}`;
+        return JSON.stringify([profile.itemId, profile.label]);
       })
       .join(
         (enter) => {

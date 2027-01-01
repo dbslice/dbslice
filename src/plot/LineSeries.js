@@ -11,7 +11,7 @@ import { drawColourLegend } from "../renderers/svgLegend.js";
 import { bindLineCuts } from "./bindLineCuts.js";
 import { checkJson, checkSchema } from "../core/model/checkJson.js";
 import { seriesSchema } from "../core/model/dataSchema.js";
-import { Source } from "../core/model/Source.js";
+import { checkSourceItems, Source } from "../core/model/Source.js";
 import { ItemSelection } from "./ItemSelection.js";
 import {
   colour, emptyState, legendLayout, lineData, lineLayout, nonblank, validateLineData,
@@ -47,17 +47,27 @@ export function prepareInputs(inputs, resources) {
 // on demand, while inline samples retain their full population.
 export function prepareLineInputs(type, inputs, resources) {
   const { data, layout } = inputs;
-  function checkProfiles(resolved) {
-    validateLineData(resolved, layout);
+  function checkProfiles(resolved, multiplePerItem = false) {
+    validateLineData(resolved, layout, multiplePerItem);
     checkMean(resolved, layout);
   }
   if (!resources) {
+    if (data.url) {
+      Source.checkSpec({ type: "lineSeries", ...data }, "data");
+    }
     checkProfiles(data);
     return inputs;
   }
 
   const prepared = { ...inputs, spec: { type, ...inputs } };
-  if (data.sourceId) {
+  if (data.sourceId || data.url) {
+    if (data.url && layout?.filterId) {
+      const filter = resources.getFilter(layout.filterId);
+      if (!filter) {
+        throw new TypeError(`Unknown filter "${layout.filterId}".`);
+      }
+      checkSourceItems(resources.getDataset(filter.datasetId), [data.itemId]);
+    }
     const source = Source.resolve(data, resources, "lineSeries");
     // Check resident profiles once, including cases outside the current brush.
     checkProfiles(source.data ?? data);
@@ -67,7 +77,7 @@ export function prepareLineInputs(type, inputs, resources) {
         if (result.series.length) {
           checkJson(result.series, "data.series");
           checkSchema(result.series, seriesSchema, "data.series");
-          checkProfiles(result);
+          checkProfiles(result, source.multiplePerItem);
         }
       };
     }
@@ -282,13 +292,14 @@ export class Renderer {
     const bands = showMeans ? meanBands(profiles, meanAxis) : [];
     const visibleProfiles = showMeans ? [] : profiles;
 
-    // Keep numeric and string IDs distinct after D3 converts join keys to strings.
+    // Snapshot labels distinguish timesteps of the same case. Keep numeric and string
+    // IDs distinct even after D3 converts join keys to strings.
     const groups = this.marks.selectAll(".plot-series")
       .data(visibleProfiles, (profile, i) => {
         if (profile.itemId == null) {
           return `index:${i}`;
         }
-        return `${typeof profile.itemId}:${profile.itemId}`;
+        return JSON.stringify([profile.itemId, profile.label]);
       })
       .join(
         (enter) => {

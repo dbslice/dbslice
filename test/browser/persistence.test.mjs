@@ -44,6 +44,42 @@ async function checkItems(page, ids) {
   assert.deepEqual(result, { series: ids, models: ids, elements: ids.length });
 }
 
+test("the dashboard reopens a selection and loads only its profiles and models", async (t) => {
+  const page = await openBoard(t, "/test/index.html");
+
+  const all = ["item_00", "item_01", "item_02", "item_03"];
+  const baseline = ["item_00", "item_02"];
+  const bar = page.locator(".bar-row", { hasText: "Baseline" }).locator("rect");
+  await checkItems(page, all);
+  await bar.click();
+  await checkItems(page, baseline);
+
+  // Start a fresh Context with the saved JSON and the page's usual asset reader.
+  const saved = await page.evaluate(() => window.testContext.toSpec());
+  assert.deepEqual(await downloadBoard(page), saved.boards[0]);
+  await page.route("**/test/session.json", route => route.fulfill({ json: saved }));
+  const reads = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/test/items/")) {
+      reads.push(path);
+    }
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.testBoard);
+  await checkItems(page, baseline);
+  assert.deepEqual(reads.sort(), [
+    "/test/items/item_00/line.json",
+    "/test/items/item_00/model.glb",
+    "/test/items/item_02/line.json",
+    "/test/items/item_02/model.glb",
+  ]);
+  assert.deepEqual(await page.evaluate(() => window.testContext.toSpec()), saved);
+
+  await bar.click();
+  await checkItems(page, all);
+});
+
 test("a toolbar download reopens with live filters and regenerates each viewer once", async (t) => {
   const page = await openBoard(t);
   const all = ["item_00", "item_01", "item_02", "item_03"];

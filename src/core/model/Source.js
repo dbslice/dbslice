@@ -1,4 +1,4 @@
-// Resolve a named result within its dataset and read the requested cases.
+// Read a single file or resolve a named result within its dataset.
 //
 // lookupSource checks the binding against the dataset catalogue.
 // Source reads the caller's current selection without owning subscriptions.
@@ -86,6 +86,9 @@ export function lookupSource(binding, resources, selection = binding) {
   if (!source) {
     throw new TypeError(`Unknown source "${sourceId}" on dataset "${id}".`);
   }
+  if (source.url) {
+    throw new TypeError(`Use data.url for a single file. Source "${sourceId}" needs per-case data.`);
+  }
 
   if (itemIds || itemId != null) {
     checkSourceItems(dataset, itemIds ?? [itemId]);
@@ -97,7 +100,7 @@ export function lookupSource(binding, resources, selection = binding) {
 // A local dimension must occur in the template and have exactly one binding.
 // Only string bindings refer to shared state. A fixed value can be zero.
 function checkBinding(source, bindings = {}, resources) {
-  if (source.url || source.urlTemplate) {
+  if (source.urlTemplate) {
     checkTemplate(source);
   }
   const declared = source.dimensions ?? {};
@@ -168,6 +171,13 @@ export class Source {
     if (spec.data && (spec.transform || spec.config)) {
       throw new TypeError(`Inline data at ${path} already contains resolved samples.`);
     }
+    if (spec.type === "lineSeries" && !spec.data) {
+      const transform = sourceTransform(spec);
+      checkSchema(spec.config ?? {}, transform.config, path + ".config");
+      if (spec.url && spec.config?.cProperty) {
+        throw new TypeError(`A colour property at ${path} requires a dataset.`);
+      }
+    }
     for (const [name, { min, max, step }] of Object.entries(spec.dimensions ?? {})) {
       if (min > max) {
         throw new TypeError(`Expected min <= max at ${path}.dimensions.${name}.`);
@@ -178,8 +188,15 @@ export class Source {
     }
   }
 
-  /** Bind a catalogue entry to the loaded dataset and, for viewers, the plot's file loader. */
+  /** A single file is local to the plot. A named source uses the selected dataset. */
   static resolve(binding, resources, expectedType, loadData) {
+    if (binding.url) {
+      // Use the URL for diagnostics. The plot supplies its item ID when it reads.
+      const { itemId, ...file } = binding;
+      const spec = { id: file.url, type: expectedType, ...file };
+      return new Source(spec, { readAsset: resources.readAsset });
+    }
+
     const { dataset, source } = lookupSource(binding, resources);
     if (expectedType && source.type !== expectedType) {
       throw new TypeError(`Expected a ${expectedType} source at "${source.id}", got "${source.type}".`);
@@ -213,7 +230,7 @@ export class Source {
     this.id = spec.id;
     this.type = spec.type;
     this.dataset = dataset;
-    this.perItem = true;
+    this.perItem = !spec.url;
     this.updateDuringBrushing = spec.updateDuringBrushing ?? !spec.urlTemplate;
 
     if (spec.data) {
@@ -226,6 +243,7 @@ export class Source {
       if (typeof readAsset !== "function") {
         throw new TypeError(`Source "${spec.id}" requires a host readAsset function.`);
       }
+      this.url = spec.url;
       this.urlTemplate = spec.urlTemplate;
       this.readAsset = readAsset;
     }
@@ -249,11 +267,11 @@ export class Source {
 
     const transform = sourceTransform(spec);
     const config = spec.config ?? {};
-    checkSchema(config, transform.config, `source "${spec.id}".config`);
     if (config.cProperty && !dataset?.data?.every(row => Object.hasOwn(row, config.cProperty))) {
       throw new TypeError(`Unknown colour property "${config.cProperty}" for source "${spec.id}".`);
     }
     this.transform = transform.apply;
+    this.multiplePerItem = transform.multiplePerItem;
     this.config = { ...config };
     this.derivedDataName = spec.derivedDataName;
     this.input = transform.input;
@@ -261,13 +279,19 @@ export class Source {
 
   /**
    * For inline and derived profiles, omitted IDs select all rows and [] selects none.
-   * File-backed profiles require explicit IDs. A viewer reads one item at a time.
+   * Per-case files require IDs. A single file has no selection to follow.
    */
   async read(query = {}) {
     const { itemIds, maxItems, derivedData, signal } = query;
     signal?.throwIfAborted();
     if (this.loadData) {
       return this.readItem(query);
+    }
+    if (this.url) {
+      const payload = await this.readFile(this.url, signal);
+      // As in a direct JavaScript request, an unlinked profile has local index zero.
+      const itemsOnPlot = [query.itemId ?? 0];
+      return this.transform([payload], { itemsOnPlot, config: this.config });
     }
 
     // Limit the selection before looking up samples. A missing profile still uses a slot.

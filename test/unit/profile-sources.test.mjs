@@ -1,4 +1,4 @@
-// Follow named profile sources from declaration through selection and saving.
+// Follow profile files and named sources from declaration through selection and saving.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Context, Dataset, LineSeries, readSessionSpec, Source } from "dbslice";
@@ -42,6 +42,138 @@ function bind(board) {
   plot.initBindings();
   return plot;
 }
+
+test("a single profile file reopens through its host without a dataset or selection", async t => {
+  const csv = {
+    url: "./span.csv",
+    itemId: "7",
+    transform: "lineSeriesFromCsv",
+    config: { xProperty: "span", yProperty: "loss" },
+  };
+  const plots = [
+    { type: "LineSeries", data: { url: "./reference.json", itemId: 0 } },
+    { type: "LineSeriesGL", data: csv },
+  ];
+  const spec = { boards: [{ id: "comparison", plots }] };
+  const context = createContext(t);
+  await assert.rejects(context.addSessionFromSpec(spec), /readAsset/);
+
+  const readAsset = t.mock.fn((url, signal) => {
+    signal.throwIfAborted();
+    if (url === "./reference.json") {
+      return JSON.stringify(samples);
+    }
+    assert.equal(url, csv.url);
+    return new TextEncoder().encode("loss,span\n1,0\n4,1");
+  });
+  const [board] = await context.addSessionFromSpec(spec, { readAsset });
+  assert.equal(readAsset.mock.callCount(), 0);
+  for (const box of board.boxes) {
+    const plot = box.component;
+    assert.equal(await plot.getData(), true);
+    assert.equal(plot.itemSelection, undefined);
+    assert.equal(plot.data.series[0].itemId, plot.spec.data.itemId);
+    assert.deepEqual(plot.data.series[0].data, samples);
+  }
+
+  const saved = context.toSpec();
+  assert.deepEqual(saved, readSessionSpec(spec));
+  const [reopened] = await createContext(t).addSessionFromSpec(saved, { readAsset });
+  assert.equal(await reopened.boxes[1].component.getData(), true);
+  assert.equal(readAsset.mock.callCount(), 3);
+});
+
+test("single files and per-case requests have distinct inputs", async t => {
+  const context = createContext(t);
+  const readAsset = t.mock.fn();
+  const file = { url: "profile.json" };
+  for (const fields of [
+    { url: " " }, { url: "${itemId}.json" }, { sourceId: "loss" }, { series: memory.data.series },
+    { filterId: "cases" }, { itemIds: ["7"] }, { maxItems: 1 }, { transform: "unknown" },
+    { config: { cProperty: "region" } }, { transform: "lineSeriesFromDerivedData" },
+  ]) {
+    const spec = session({ ...file, ...fields });
+    spec.datasets = [{ id: "study", url: "metadata.json" }];
+    assert.throws(() => readSessionSpec(spec), TypeError);
+    await assert.rejects(context.addSessionFromSpec(spec, { readAsset }), TypeError);
+  }
+  const linked = session(file);
+  linked.boards[0].plots[0].layout = { filterId: "cases" };
+  assert.throws(() => readSessionSpec(linked), /itemId/);
+  linked.datasets[0].items = [items[0]];
+  linked.boards[0].plots[0].data = { ...file, itemId: "7" };
+  await assert.rejects(context.addSessionFromSpec(linked, { readAsset }), /Unknown itemId/);
+  assert.equal(readAsset.mock.callCount(), 0);
+
+  linked.boards[0].plots[0].data.itemId = 7;
+  const [board] = await context.addSessionFromSpec(linked, { readAsset: () => samples });
+  const reference = bind(board);
+  assert.equal(reference.highlightFilter, context.getFilter("cases"));
+  assert.equal(reference.filter, null);
+  assert.equal(await reference.getData(), true);
+  assert.equal(reference.data.series[0].itemId, 7);
+  assert.deepEqual(context.toSpec(), readSessionSpec(linked));
+});
+
+test("snapshot files expand the selected cases in numeric timestep order", async t => {
+  const snapshots = {
+    ...source,
+    transform: "lineSeriesFromTimeSnapshotCsv",
+    config: { yProperty: "span", cProperty: "region" },
+    urlTemplate: "./${itemId}.csv",
+  };
+  const binding = { ...pinned, maxItems: 2 };
+  const spec = session(binding, snapshots);
+  const context = createContext(t);
+  const readAsset = t.mock.fn(() => "span,10,2\n0,6,3\n1,7,4");
+  const [board] = await context.addSessionFromSpec(spec, { readAsset });
+  const plot = bind(board);
+  assert.equal(await plot.getData(), true);
+  assert.deepEqual(readAsset.mock.calls.map(call => call.arguments[0]), ["./A%2FB.csv", "./7.csv"]);
+  const profiles = plot.data.series.map(row => [row.itemId, row.label, row.cKey, row.data[0].x]);
+  assert.deepEqual(profiles, [
+    ["A/B", "Path | iStep=2", "tip", 3],
+    ["A/B", "Path | iStep=10", "tip", 6],
+    ["7", "String | iStep=2", "tip", 3],
+    ["7", "String | iStep=10", "tip", 6],
+  ]);
+  assert.deepEqual(context.toSpec(), readSessionSpec(spec));
+});
+
+test("one case's snapshots cannot conceal an empty or malformed file for another", async t => {
+  const snapshots = { ...source, transform: "lineSeriesFromTimeSnapshotCsv" };
+  const spec = session({ ...pinned, itemIds: ["A/B", 7] }, snapshots);
+  const good = "span,10,2\n0,6,3\n1,7,4";
+  let response = good;
+  const [board] = await createContext(t).addSessionFromSpec(spec, {
+    readAsset: url => url.includes("A%2FB") ? good : response,
+  });
+  const plot = bind(board);
+  assert.equal(await plot.getData(), true);
+  const previous = plot.data;
+  for (const [invalid, expected] of [
+    ["span,10,2", /Missing profiles.*7/],
+    ["span,2,2\n0,1,2", /distinct/],
+    ["span,2,2.0\n0,1,2", /distinct/],
+    ["span,step\n0,1", /numeric timestep/],
+    ["span,2\n0,1,2", /2 fields/],
+    ["span,2\n0", /2 fields/],
+    ["span,2\n0,", /row 1/],
+    ["span,2\n0,NaN", /row 1/],
+    [[{ span: null, 2: 0 }], /row 1/],
+    [[{ span: 0, 2: false }], /row 1/],
+    [[{ span: 0, 2: [] }], /row 1/],
+  ]) {
+    response = invalid;
+    plot.requestDataUpdate();
+    assert.equal(await plot.getData(), false);
+    assert.match(plot.fetchError.message, expected);
+    assert.equal(plot.data, previous);
+  }
+  response = good;
+  assert.equal(await plot.getData(), true);
+  assert.equal(plot.fetchError, null);
+});
 
 test("two readers can select different profiles from the same resident source", async t => {
   const result = new Source(memory);
@@ -227,6 +359,49 @@ test("case edits keep the source dataset and save an explicit empty selection", 
   assert.equal(await copy.getData(), true);
   assert.deepEqual(copy.data.series.map(entry => entry.itemId), [7, "7", "A/B"]);
   assert.deepEqual(copy.toSpec().data, data);
+});
+
+test("saving during a profile read restores the latest filter on a fresh host", async t => {
+  const context = createContext(t);
+  const spec = session();
+  spec.filters[0].state = [{ property: "label", selectedKeys: ["Numeric"] }];
+  const pending = Promise.withResolvers();
+  const readAsset = t.mock.fn(url => url === "./7/7.json" ? samples : pending.promise);
+  const [board] = await context.addSessionFromSpec(spec, { readAsset });
+  const plot = bind(board);
+  assert.equal(await plot.getData(), true);
+  assert.equal(plot.data.series[0].itemId, 7);
+
+  const dimId = plot.filter.categoricalProperties.indexOf("label");
+  plot.filter.requestSetCategoricalFilter.state = {
+    dimId,
+    selectedKeys: ["Path"],
+    brushing: false,
+  };
+  const reading = plot.getData();
+  const [url, signal] = readAsset.mock.calls[1].arguments;
+  assert.equal(url, "./A%2FB/A%2FB.json");
+
+  const saved = context.toSpec();
+  const expected = session();
+  expected.filters[0].state = [{ property: "label", selectedKeys: ["Path"] }];
+  assert.deepEqual(saved, readSessionSpec(expected));
+  assert.equal(signal.aborted, false);
+  context.removeBoard(board.id);
+  assert.equal(signal.aborted, true);
+
+  const host = { readAsset: t.mock.fn(() => samples) };
+  const restored = createContext(t);
+  const [reopened] = await restored.addSessionFromSpec(JSON.stringify(saved), host);
+  const copy = bind(reopened);
+  assert.equal(await copy.getData(), true);
+  assert.deepEqual(host.readAsset.mock.calls.map(call => call.arguments[0]), [url]);
+
+  pending.resolve([{ x: 0, y: 99 }]);
+  assert.equal(await reading, false);
+  assert.deepEqual(copy.data.series.map(row => row.itemId), ["A/B"]);
+  assert.deepEqual(copy.data.series[0].data, samples);
+  assert.deepEqual(restored.toSpec(), saved);
 });
 
 test("a later board can request CSV from a programmatically registered dataset", async t => {
