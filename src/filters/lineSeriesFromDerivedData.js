@@ -18,12 +18,16 @@ function lineSeriesFromDerivedData(derivedData, _itemsOnPlot, config) {
     // the same profile coordinate but different field values remain distinct.
     const endpoints = new Set();
     data.forEach((segment) => {
-      endpoints.add(`${segment[0][0]},${segment[0][1]}`);
-      endpoints.add(`${segment[1][0]},${segment[1][1]}`);
+      const start = segment[0];
+      const end = segment[1];
+      endpoints.add(`${start[0]},${start[1]}`);
+      endpoints.add(`${end[0]},${end[1]}`);
     });
 
-    const points = Array.from(endpoints).map((key) => key.split(",").map(Number));
-    const line = points.map((point) => ({ x: point[0], y: point[1] }));
+    const line = Array.from(endpoints, (key) => {
+      const [x, y] = key.split(",").map(Number);
+      return { x, y };
+    });
     line.sort((a, b) => a.x - b.x);
     series.push({ label: itemId, data: line, itemId });
   });

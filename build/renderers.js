@@ -8585,20 +8585,31 @@ function drawColourLegend(group, { colour, title, yLabel, layout, width, height 
   // Reclaim just enough space for the count, including when the last row is full.
   while (shown < entries.length) {
     const count = "+" + (entries.length - shown);
-    const full = count + " more";
-    const box = (textWidth(full) <= width && place(full, 0)) || place(count, 0);
-    if (box || !boxes.length) {
-      const hidden = entries.slice(shown).map((entry) => entry.label).join(", ");
-      if (!box) {
-        group.append("title").text(hidden);
-        return 0;
+    const fullLabel = count + " more";
+    let box = null;
+    if (textWidth(fullLabel) <= width) {
+      box = place(fullLabel, 0);
+    }
+    if (!box) {
+      box = place(count, 0);
+    }
+
+    if (!box && boxes.length) {
+      // Removing the heading frees a slot without hiding another entry.
+      const removed = boxes.pop();
+      if (removed.entry) {
+        shown--;
       }
-      boxes.push({ ...box, hidden });
-      break;
+      continue;
     }
-    if (boxes.pop().entry) {
-      shown--;
+
+    const hidden = entries.slice(shown).map((entry) => entry.label).join(", ");
+    if (!box) {
+      group.append("title").text(hidden);
+      return 0;
     }
+    boxes.push({ ...box, hidden });
+    break;
   }
 
   for (const box of boxes) {
@@ -8786,11 +8797,13 @@ class Renderer$1 {
   bindProfiles(profiles) {
     const { xAxisMean, yAxisMean, enableTips } = this.layout;
     const showMeans = xAxisMean || yAxisMean;
-    const bands = showMeans ? meanBands(profiles, xAxisMean ? "x" : "y") : [];
+    const meanAxis = xAxisMean ? "x" : "y";
+    const bands = showMeans ? meanBands(profiles, meanAxis) : [];
+    const visibleProfiles = showMeans ? [] : profiles;
 
     // Keep numeric and string IDs distinct after D3 converts join keys to strings.
     const groups = this.marks.selectAll(".plot-series")
-      .data(showMeans ? [] : profiles, (profile, i) => {
+      .data(visibleProfiles, (profile, i) => {
         if (profile.itemId == null) {
           return `index:${i}`;
         }

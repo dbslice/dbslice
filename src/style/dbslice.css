@@ -32,7 +32,6 @@
 
 .d3-tip {
   line-height: 1;
-  /*font-weight: bold; */
   font-size: 12px;
   padding: 6px;
   background: rgba(100,149,237,0.5);
@@ -76,7 +75,7 @@
 
 /* Box-icons */
 box-icon {
-	vertical-align: middle;
+  vertical-align: middle;
 }
 
 .icon {

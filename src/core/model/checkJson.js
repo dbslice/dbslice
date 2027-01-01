@@ -62,21 +62,25 @@ export function checkSchema(value, schema, root) {
   if (!result.valid) {
     // The last error inside oneOf describes only the last alternative.
     const error = result.errors.find(entry => entry.keyword === "oneOf") ?? result.errors.at(-1);
-    const path = error.instanceLocation.replace(/^#/, root);
+    const inputPath = error.instanceLocation.replace(/^#/, root);
     let reason = error.error;
     if (error.keyword === "false") {
       reason = "Unknown field.";
     } else if (error.keyword === "oneOf") {
-      const keys = error.keywordLocation.split("/").slice(1, -1);
-      const field = keys.reduce((parent, key) => {
-        const ref = parent?.[key];
-        if (key === "$ref" && ref?.startsWith("#/")) {
-          return ref.slice(2).split("/").reduce((entry, name) => entry?.[name], schema);
+      const schemaPath = error.keywordLocation.split("/").slice(1, -1);
+      let field = schema;
+      for (const key of schemaPath) {
+        field = field?.[key];
+        if (key === "$ref" && field?.startsWith("#/")) {
+          const referencePath = field.slice(2).split("/");
+          field = schema;
+          for (const name of referencePath) {
+            field = field?.[name];
+          }
         }
-        return ref;
-      }, schema);
+      }
       reason = field?.description ?? reason;
     }
-    throw new TypeError(`${path} — ${reason}`);
+    throw new TypeError(`${inputPath} — ${reason}`);
   }
 }

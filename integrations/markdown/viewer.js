@@ -46,7 +46,9 @@ function requiredModels(text) {
 // Match filenames only within this note and keep the original Markdown intact.
 async function attachModels(files) {
   const paths = modelPaths(source.value);
-  const current = assets;
+  // Opening another note replaces assets. Only update the preview or status
+  // if the note that started this read is still open.
+  const noteAssets = assets;
   try {
     for (const model of files) {
       const url = "./assets/" + model.name;
@@ -56,18 +58,24 @@ async function attachModels(files) {
       if (model.size > MAX_GLB_BYTES) {
         throw new Error("The model exceeds 8 MiB.");
       }
-      const bytes = new Uint8Array(validateGLB(await model.arrayBuffer()));
+
+      const buffer = await model.arrayBuffer();
+      const bytes = new Uint8Array(validateGLB(buffer));
+      // Limit the number of arguments in each call to String.fromCharCode.
+      const chunkBytes = 32768;
       const chunks = [];
-      for (let i = 0; i < bytes.length; i += 32768) {
-        chunks.push(String.fromCharCode(...bytes.subarray(i, i + 32768)));
+      for (let i = 0; i < bytes.length; i += chunkBytes) {
+        const chunk = bytes.subarray(i, i + chunkBytes);
+        chunks.push(String.fromCharCode(...chunk));
       }
-      current[url] = btoa(chunks.join(""));
+      noteAssets[url] = btoa(chunks.join(""));
     }
-    if (assets === current) {
+
+    if (assets === noteAssets) {
       showPreview(source.value);
     }
   } catch (error) {
-    if (assets === current) {
+    if (assets === noteAssets) {
       status.textContent = error.message;
     }
   }

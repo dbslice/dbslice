@@ -195,15 +195,23 @@ class Filter {
           throw new TypeError(`Unknown category for "${property}" on filter "${this.id}".`);
         }
       }
+
       // A live selection, including an explicit clear, wins on a later mount.
       if (this[binding.selections][dimId] !== undefined) {
         continue;
       }
+
       const name = key + dimId;
       const previous = pending.get(name)?.values;
-      if (previous && (previous.length !== values.length ||
-        previous.some((value, i) => key === "range" ? value !== values[i] : !values.includes(value)))) {
-        throw new TypeError(`Conflicting state for "${property}" on filter "${this.id}".`);
+      if (previous) {
+        const sameLength = previous.length === values.length;
+        const sameRange = key === "range" && sameLength &&
+          previous.every((value, i) => value === values[i]);
+        const sameCategories = key === "selectedKeys" && sameLength &&
+          previous.every(value => values.includes(value));
+        if (!sameRange && !sameCategories) {
+          throw new TypeError(`Conflicting state for "${property}" on filter "${this.id}".`);
+        }
       }
       pending.set(name, { binding, dimId, key, values: values.slice() });
     }

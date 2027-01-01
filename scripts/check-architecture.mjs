@@ -1,3 +1,8 @@
+// Check the source tree against the dbslice architecture rules.
+//
+// main inspects imports, plot lifecycles and scheduling, then checks the
+// static import graph for cycles. Use --json for machine-readable findings.
+
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "acorn";
@@ -69,7 +74,11 @@ async function main() {
     if (relativePath.startsWith("src/core/composition/")) {
       walkAst(ast, node => {
         if (registeredTypes.has(getStaticText(node))) {
-          report(node, "composition-no-plot-types", "Delegate plot-specific decisions to the definition.");
+          report(
+            node,
+            "composition-no-plot-types",
+            "Delegate plot-specific decisions to the definition.",
+          );
         }
       });
     }
@@ -81,16 +90,11 @@ async function main() {
   checkImportCycles(imports);
 
   if (jsonMode) {
-    process.stdout.write(
-      JSON.stringify(
-        {
-          violations,
-          allowlisted: includeAllowlisted ? allowlisted : [],
-        },
-        null,
-        2,
-      ) + "\n",
-    );
+    const result = {
+      violations,
+      allowlisted: includeAllowlisted ? allowlisted : [],
+    };
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   } else {
     violations.forEach((finding) => {
       process.stdout.write(formatFinding(finding) + "\n");
@@ -129,9 +133,13 @@ function checkImportBoundaries(relativePath, ast, report) {
   const plotDefinition = relativePath.startsWith("src/plot/") &&
     registeredTypes.has(path.basename(relativePath, ".js"));
   walkAst(ast, (node) => {
-    if (!moduleReferences.has(node.type)) return;
+    if (!moduleReferences.has(node.type)) {
+      return;
+    }
     const source = node.source?.value;
-    if (typeof source !== "string") return;
+    if (typeof source !== "string") {
+      return;
+    }
 
     const target = source.startsWith(".")
       ? path.join(path.dirname(relativePath), source)
@@ -141,7 +149,11 @@ function checkImportBoundaries(relativePath, ast, report) {
     }
     if (target === "src/plot/getComponentFromType.js" &&
       (plotDefinition || relativePath.startsWith("src/core/services/"))) {
-      report(node.source, "no-registry-import", "Keep registry lookup outside plot definitions and services.");
+      report(
+        node.source,
+        "no-registry-import",
+        "Keep registry lookup outside plot definitions and services.",
+      );
     }
     const hostImport = target === "src/index.js" || target.startsWith("src/core/")
       || target.startsWith("src/plot/") || target.startsWith("integrations/")
@@ -186,8 +198,9 @@ function checkImportBoundaries(relativePath, ast, report) {
       );
     }
 
-    if (relativePath.startsWith("src/filters/") &&
-      (isPlotImport(source) || target.startsWith("src/renderers/") || target.startsWith("src/figures/"))) {
+    const importsView = isPlotImport(source) || target.startsWith("src/renderers/") ||
+      target.startsWith("src/figures/");
+    if (relativePath.startsWith("src/filters/") && importsView) {
       report(
         node.source,
         "filters-no-plot-import",
@@ -203,7 +216,9 @@ function checkImportCycles(imports) {
   const visited = new Set();
   const stack = [];
   function visit(file) {
-    if (visited.has(file) || !imports.has(file)) return;
+    if (visited.has(file) || !imports.has(file)) {
+      return;
+    }
     visited.add(file);
     stack.push(file);
     const { edges, report } = imports.get(file);
@@ -217,16 +232,26 @@ function checkImportCycles(imports) {
     }
     stack.pop();
   }
-  for (const file of imports.keys()) visit(file);
+  for (const file of imports.keys()) {
+    visit(file);
+  }
 }
 
 function checkAwaitRequestUpdate(relativePath, ast, report) {
-  if (!relativePath.startsWith("src/")) return;
+  if (!relativePath.startsWith("src/")) {
+    return;
+  }
   walkAst(ast, (node) => {
-    if (node.type !== "AwaitExpression") return;
+    if (node.type !== "AwaitExpression") {
+      return;
+    }
     const awaited = unwrapChain(node.argument);
-    if (!awaited || awaited.type !== "CallExpression") return;
-    if (getCalleeName(awaited.callee) !== "requestUpdate") return;
+    if (!awaited || awaited.type !== "CallExpression") {
+      return;
+    }
+    if (getCalleeName(awaited.callee) !== "requestUpdate") {
+      return;
+    }
     report(
       node,
       "no-await-request-update",
@@ -236,10 +261,16 @@ function checkAwaitRequestUpdate(relativePath, ast, report) {
 }
 
 function checkRawRequestAnimationFrame(relativePath, ast, report) {
-  if (!/^src\/(plot|renderers|figures)\//.test(relativePath)) return;
+  if (!/^src\/(plot|renderers|figures)\//.test(relativePath)) {
+    return;
+  }
   walkAst(ast, (node) => {
-    if (node.type !== "CallExpression") return;
-    if (getCalleeName(node.callee) !== "requestAnimationFrame") return;
+    if (node.type !== "CallExpression") {
+      return;
+    }
+    if (getCalleeName(node.callee) !== "requestAnimationFrame") {
+      return;
+    }
     report(
       node,
       "no-raw-raf-in-plot",
@@ -249,13 +280,21 @@ function checkRawRequestAnimationFrame(relativePath, ast, report) {
 }
 
 function checkBoardModalDom(relativePath, ast, report) {
-  if (!relativePath.startsWith("src/plot/")) return;
+  if (!relativePath.startsWith("src/plot/")) {
+    return;
+  }
   walkAst(ast, (node) => {
-    if (node.type !== "CallExpression") return;
+    if (node.type !== "CallExpression") {
+      return;
+    }
     const calleeName = getCalleeName(node.callee);
-    if (!domSelectorMethods.has(calleeName)) return;
+    if (!domSelectorMethods.has(calleeName)) {
+      return;
+    }
     const selectorText = getStaticText(node.arguments?.[0]);
-    if (!selectorText || !selectorText.includes("modal")) return;
+    if (!selectorText || !selectorText.includes("modal")) {
+      return;
+    }
     report(
       node,
       "plot-no-board-modal-dom",
@@ -265,9 +304,13 @@ function checkBoardModalDom(relativePath, ast, report) {
 }
 
 function checkPlotLifecycle(relativePath, ast, report) {
-  if (!relativePath.startsWith("src/plot/")) return;
+  if (!relativePath.startsWith("src/plot/")) {
+    return;
+  }
   walkAst(ast, (node) => {
-    if (node.type !== "ClassDeclaration" && node.type !== "ClassExpression") return;
+    if (node.type !== "ClassDeclaration" && node.type !== "ClassExpression") {
+      return;
+    }
     const parent = getIdentifierName(node.superClass);
     const families = ["SvgPlotBase", "WebGLPlotBase"];
     if (parent !== "Plot" && !families.includes(parent)) {
@@ -277,7 +320,11 @@ function checkPlotLifecycle(relativePath, ast, report) {
     for (const name of ["make", "update"]) {
       const override = getMethod(node, name);
       if (override) {
-        report(override.key, "inherit-plot-lifecycle", `Inherit Plot.${name}() for every plot family.`);
+        report(
+          override.key,
+          "inherit-plot-lifecycle",
+          `Inherit Plot.${name}() for every plot family.`,
+        );
       }
     }
     const isBase = families.includes(getIdentifierName(node.id));
@@ -310,14 +357,18 @@ function isPlotImport(source) {
 }
 
 function isConcretePlotImport(source) {
-  if (!isPlotImport(source)) return false;
+  if (!isPlotImport(source)) {
+    return false;
+  }
   const basename = source.split("/").pop();
   return !allowedCorePlotImports.has(basename);
 }
 
 function getMethod(classNode, methodName) {
   return classNode.body.body.find((entry) => {
-    if (entry.type !== "MethodDefinition") return false;
+    if (entry.type !== "MethodDefinition") {
+      return false;
+    }
     return getPropertyName(entry.key) === methodName;
   });
 }
@@ -325,11 +376,19 @@ function getMethod(classNode, methodName) {
 function hasSuperCall(node, methodName) {
   let found = false;
   walkAst(node, (child) => {
-    if (found || child.type !== "CallExpression") return;
+    if (found || child.type !== "CallExpression") {
+      return;
+    }
     const callee = unwrapChain(child.callee);
-    if (!callee || callee.type !== "MemberExpression") return;
-    if (callee.object?.type !== "Super") return;
-    if (getPropertyName(callee.property, callee.computed) !== methodName) return;
+    if (!callee || callee.type !== "MemberExpression") {
+      return;
+    }
+    if (callee.object?.type !== "Super") {
+      return;
+    }
+    if (getPropertyName(callee.property, callee.computed) !== methodName) {
+      return;
+    }
     found = true;
   });
   return found;
@@ -341,8 +400,12 @@ function unwrapChain(node) {
 
 function getCalleeName(callee) {
   const unwrapped = unwrapChain(callee);
-  if (!unwrapped) return null;
-  if (unwrapped.type === "Identifier") return unwrapped.name;
+  if (!unwrapped) {
+    return null;
+  }
+  if (unwrapped.type === "Identifier") {
+    return unwrapped.name;
+  }
   if (unwrapped.type === "MemberExpression") {
     return getPropertyName(unwrapped.property, unwrapped.computed);
   }
@@ -354,14 +417,22 @@ function getIdentifierName(node) {
 }
 
 function getPropertyName(node, computed = false) {
-  if (!node) return null;
-  if (!computed && node.type === "Identifier") return node.name;
-  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  if (!node) {
+    return null;
+  }
+  if (!computed && node.type === "Identifier") {
+    return node.name;
+  }
+  if (node.type === "Literal" && typeof node.value === "string") {
+    return node.value;
+  }
   return null;
 }
 
 function getStaticText(node) {
-  if (!node) return null;
+  if (!node) {
+    return null;
+  }
   if (node.type === "Literal" && typeof node.value === "string") {
     return node.value;
   }
@@ -372,12 +443,16 @@ function getStaticText(node) {
 }
 
 function walkAst(node, visitor) {
-  if (!node || typeof node !== "object") return;
+  if (!node || typeof node !== "object") {
+    return;
+  }
   if (typeof node.type === "string") {
     visitor(node);
   }
   for (const value of Object.values(node)) {
-    if (!value) continue;
+    if (!value) {
+      continue;
+    }
     if (Array.isArray(value)) {
       value.forEach((entry) => walkAst(entry, visitor));
       continue;

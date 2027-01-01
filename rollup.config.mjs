@@ -1,3 +1,8 @@
+// Build the board library, standalone renderers and document integrations.
+//
+// The default export lists each bundle. offlineViewer embeds the Markdown reader
+// in one HTML file. obsidianAssets copies the plugin's manifest and stylesheet.
+
 import { readFileSync } from "node:fs";
 import resolve from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
@@ -27,6 +32,17 @@ const offlineViewer = {
     const toolbar = readFileSync("integrations/markdown/toolbar.html", "utf8");
     const source = figureDocument(note, bundle["markdown.js"].code, css, { toolbar, assets });
     this.emitFile({ type: "asset", fileName: "markdown-viewer.html", source });
+  },
+};
+
+const obsidianAssets = {
+  name: "obsidian-assets",
+  buildStart() {
+    for (const fileName of ["manifest.json", "styles.css"]) {
+      const path = "integrations/obsidian/" + fileName;
+      this.addWatchFile(path);
+      this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
+    }
   },
 };
 
@@ -62,7 +78,11 @@ export default [
     input: "src/figures/index.js",
     makeAbsoluteExternalsRelative: false,
     external: [...standalone.external, "../webgl.js"],
-    output: { file: "build/figures.js", format: "esm", paths: { "../webgl.js": "./webgl.js" } },
+    output: {
+      file: "build/figures.js",
+      format: "esm",
+      paths: { "../webgl.js": "./webgl.js" },
+    },
     plugins: [resolve()],
   },
   {
@@ -80,17 +100,13 @@ export default [
   {
     input: "integrations/obsidian/main.js",
     external: ["obsidian"],
-    output: { file: "build/obsidian/main.js", format: "cjs", exports: "default", inlineDynamicImports: true },
-    plugins: [resolve(), commonjs(), {
-      name: "obsidian-assets",
-      buildStart() {
-        for (const fileName of ["manifest.json", "styles.css"]) {
-          const path = "integrations/obsidian/" + fileName;
-          this.addWatchFile(path);
-          this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
-        }
-      },
-    }],
+    output: {
+      file: "build/obsidian/main.js",
+      format: "cjs",
+      exports: "default",
+      inlineDynamicImports: true,
+    },
+    plugins: [resolve(), commonjs(), obsidianAssets],
   },
 ];
 

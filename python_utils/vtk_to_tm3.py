@@ -11,125 +11,104 @@ import numpy as np
 
 
 def read_vtp_vtu(fname, prop):
-
-    file_type = fname[-3::]
+    """Read one surface with uncompressed, appended Base64 arrays and UInt64 headers."""
+    file_type = fname[-3:]
 
     tree = ET.parse(fname)
     root = tree.getroot()
 
-    appended_data_string = root.find("./AppendedData").text.strip()[1:]
+    # Offsets count encoded characters after the leading underscore.
+    encoded = root.find("./AppendedData").text.strip()[1:]
+    data_arrays = []
+    for element in root.iter("DataArray"):
+        attributes = element.attrib
+        data_arrays.append({
+            "name": attributes["Name"],
+            "type": attributes["type"],
+            "offset": int(attributes["offset"]),
+        })
 
-    data_arrays=[]
-    for data_array in root.iter('DataArray'):
-        d = data_array.attrib
-        data_array_now = {'name':d['Name'], 'type':d['type'], 'offset':int(d['offset'])}
-        data_arrays.append(data_array_now)
+    # Skip the byte count at the start of each decoded block. TM3 uses 32-bit values.
+    header_bytes = 8
+    for index, array in enumerate(data_arrays):
+        start = array["offset"]
+        end = len(encoded)
+        if index + 1 < len(data_arrays):
+            end = data_arrays[index + 1]["offset"]
+        block = base64.b64decode(encoded[start:end])
 
-    for indx, data_array in enumerate(data_arrays):
-        offset_now = data_array['offset']
-        type_now = data_array['type']
+        if array["type"] == "Float64":
+            samples = np.frombuffer(block, dtype=np.float64, offset=header_bytes)
+            array["data"] = np.float32(samples)
+        elif array["type"] == "Int64":
+            indices = np.frombuffer(block, dtype=np.int64, offset=header_bytes)
+            array["data"] = np.int32(indices)
 
-        if ( indx == len(data_arrays)-1 ):
-            offset_nxt = len(appended_data_string)
-        else:    
-            offset_nxt = data_arrays[indx+1]['offset']
-
-        buffer = base64.b64decode(appended_data_string[offset_now:offset_nxt])
-
-        if ( type_now == 'Float64' ):
-            data = np.frombuffer( buffer, dtype=np.float64, offset=8)
-            data_array['data'] = np.float32(data)
-
-        if ( type_now == 'Int64' ):
-            data = np.frombuffer( buffer, dtype=np.int64, offset=8)
-            data_array['data'] = np.int32(data)
-
-    if ( file_type == "vtp"):
+    if file_type == "vtp":
         polys = root.find("./PolyData/Piece/Polys")
-
-    if ( file_type == "vtu"):
+    elif file_type == "vtu":
         polys = root.find("./UnstructuredGrid/Piece/Cells")
 
-    for data_array in polys.iter('DataArray'):
-        d = data_array.attrib
-        if (d['Name'] == "connectivity"):
-            polys_connectivity_offset = int(d['offset'])
-        if (d['Name'] == "offsets"):
-            polys_offsets_offset = int(d['offset'])
+    # Several sections can have arrays with these names. Match the cell section by offset.
+    for element in polys.iter("DataArray"):
+        attributes = element.attrib
+        if attributes["Name"] == "connectivity":
+            connectivity_start = int(attributes["offset"])
+        elif attributes["Name"] == "offsets":
+            offsets_start = int(attributes["offset"])
 
+    offsets = [a for a in data_arrays if a["offset"] == offsets_start][0]["data"]
+    connectivity = [a for a in data_arrays if a["offset"] == connectivity_start][0]["data"]
+
+    # Triangles, quads and pentagons form a fan about the first vertex.
+    # Other cell sizes are skipped. Keep the original winding of each face.
     indices = []
-    offsets = [ d for d in data_arrays if d['offset'] == polys_offsets_offset][0]['data']
-    connectivity = [ d for d in data_arrays if d['offset'] == polys_connectivity_offset][0]['data']
-    offset_last = 0
-    for offset_now in offsets:
-        nverts_now = offset_now - offset_last
-        if (nverts_now == 3):
-            # triangle
-            indices.append(connectivity[offset_last])
-            indices.append(connectivity[offset_last+1])
-            indices.append(connectivity[offset_last+2])
-        if (nverts_now == 4):
-            # quad - split into 2 triangles
-            indices.append(connectivity[offset_last])
-            indices.append(connectivity[offset_last+1])
-            indices.append(connectivity[offset_last+2])
-            indices.append(connectivity[offset_last])
-            indices.append(connectivity[offset_last+2])
-            indices.append(connectivity[offset_last+3])
-        if (nverts_now == 5):
-            # pent - split into 3 triangles
-            indices.append(connectivity[offset_last])
-            indices.append(connectivity[offset_last+1])
-            indices.append(connectivity[offset_last+2])
-            indices.append(connectivity[offset_last])
-            indices.append(connectivity[offset_last+2])
-            indices.append(connectivity[offset_last+3])
-            indices.append(connectivity[offset_last])
-            indices.append(connectivity[offset_last+3])
-            indices.append(connectivity[offset_last+4])
-        offset_last = offset_now
+    start = 0
+    for end in offsets:
+        face_size = end - start
+        if face_size in (3, 4, 5):
+            for corner in range(1, face_size - 1):
+                indices.append(connectivity[start])
+                indices.append(connectivity[start + corner])
+                indices.append(connectivity[start + corner + 1])
+        start = end
 
     indices = np.asarray(indices, dtype=np.int32)
-
-    if ( np.size(indices) == 0 ):
+    if indices.size == 0:
         return 0, 0, np.array([]), np.array([]), np.array([])
-    vertices = [ d for d in data_arrays if d['name'] == 'Points'][0]['data']
-    values = [ d for d in data_arrays if d['name'] == prop][0]['data']
 
-    nverts = np.int32(np.size(vertices)/3)
-    ntris = np.int32(np.size(indices)/3)
+    vertices = [a for a in data_arrays if a["name"] == "Points"][0]["data"]
+    values = [a for a in data_arrays if a["name"] == prop][0]["data"]
+    nverts = np.int32(np.size(vertices) / 3)
+    ntris = np.int32(np.size(indices) / 3)
 
     return nverts, ntris, vertices, indices, values
 
+
 def centre_vertices(vertices):
+    """Measure the radius about the mean vertex position.
 
-    xvert = vertices[0::3] 
-    yvert = vertices[1::3] 
-    zvert = vertices[2::3] 
+    The interleaved XYZ coordinates and axis bounds stay in the original frame.
+    """
+    x = vertices[0::3]
+    y = vertices[1::3]
+    z = vertices[2::3]
 
-    xmid = np.mean(xvert)
-    ymid = np.mean(yvert)
-    zmid = np.mean(zvert)
+    mean_x = np.mean(x)
+    mean_y = np.mean(y)
+    mean_z = np.mean(z)
+    distance_squared = (x - mean_x) ** 2 + (y - mean_y) ** 2 + (z - mean_z) ** 2
+    radius = np.sqrt(np.max(distance_squared))
 
-    #xvert -= xmid
-    #yvert -= ymid
-    #zvert -= zmid
+    x_range = np.float32([np.min(x), np.max(x)])
+    y_range = np.float32([np.min(y), np.max(y)])
+    z_range = np.float32([np.min(z), np.max(z)])
 
-    rmax = np.sqrt(np.max((xvert-xmid)**2 + (yvert-ymid)**2 + (zvert-zmid)**2))
-
-    xmin = np.min(xvert) 
-    xmax = np.max(xvert)
-    ymin = np.min(yvert) 
-    ymax = np.max(yvert)
-    zmin = np.min(zvert) 
-    zmax = np.max(zvert)
-  
-
-    vertices[0::3] = xvert
-    vertices[1::3] = yvert
-    vertices[2::3] = zvert
-
-    return vertices, np.float32(rmax), np.float32([xmin,xmax]), np.float32([ymin,ymax]), np.float32([zmin,zmax])
+    # Preserve the converter's in-place writes, including rejection of read-only buffers.
+    vertices[0::3] = x
+    vertices[1::3] = y
+    vertices[2::3] = z
+    return vertices, np.float32(radius), x_range, y_range, z_range
 
 
 def normalise(values):
@@ -147,18 +126,14 @@ def normalise(values):
 
 
 def read_vtm(fname):
-
+    """List the referenced pieces in order, skipping empty dataset entries."""
     tree = ET.parse(fname)
     root = tree.getroot()
 
     file_names = []
-    for data_set in root.iter('DataSet'):
-        d = data_set.attrib
-        try:
-            file_names.append(d['file'])
-        except:
-            pass
-      
+    for data_set in root.iter("DataSet"):
+        if "file" in data_set.attrib:
+            file_names.append(data_set.attrib["file"])
     return file_names
 
 

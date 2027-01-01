@@ -65,29 +65,39 @@ function bindViewer(board) {
 test("viewer templates must resolve one dataset, its cases and all dimension names", async t => {
   const context = createContext(t);
   const readAsset = t.mock.fn();
-  const ctrl = groupSpec.ctrl;
-  for (const plot of [
-    { ...groupSpec, data: { itemIds: [0] } },
-    { ...groupSpec, data: { datasetId: "cases", itemIds: ["0"] } },
-    { ...groupSpec, data: { datasetId: "cases", filterId: "visible" } },
-    { ...groupSpec, ctrl: selected },
-    { ...groupSpec, ctrl: { ...ctrl, data: { ...binding, url: "${itemId}" } } },
-    { ...groupSpec, ctrl: { ...ctrl, data: { sourceId: "field", dimensions: { time: "clock" } } } },
-    { ...groupSpec, ctrl: { ...ctrl, data: { ...binding, dimensions: { ...binding.dimensions, x: 1 } } } },
-    { ...selected, data: binding },
-    { ...selected, data: { ...selected.data, itemId: "0" } },
-    { ...selected, data: { ...selected.data, dimensions: { time: "missing", station: 0 } } },
-  ]) {
-    assert.throws(() => readSessionSpec(study(plot)), TypeError);
+  const mixedOrigins = { ...binding, url: "${itemId}" };
+  const missingStation = { ...binding, dimensions: { time: "clock" } };
+  const extraAxis = { ...binding, dimensions: { ...binding.dimensions, x: 1 } };
+  const unknownClock = { ...selected.data, dimensions: { time: "missing", station: 0 } };
+  const invalidPlots = {
+    "pinned group without dataset": { ...groupSpec, data: { itemIds: [0] } },
+    "group pins numeric ID as text": { ...groupSpec, data: { datasetId: "cases", itemIds: ["0"] } },
+    "dataset alongside filter": { ...groupSpec, data: { datasetId: "cases", filterId: "visible" } },
+    "template specifies its own case": { ...groupSpec, ctrl: selected },
+    "URL alongside source": { ...groupSpec, ctrl: { ...groupSpec.ctrl, data: mixedOrigins } },
+    "missing dimension": { ...groupSpec, ctrl: { ...groupSpec.ctrl, data: missingStation } },
+    "undeclared dimension": { ...groupSpec, ctrl: { ...groupSpec.ctrl, data: extraAxis } },
+    "individual viewer without case or dataset": { ...selected, data: binding },
+    "viewer uses numeric ID as text": { ...selected, data: { ...selected.data, itemId: "0" } },
+    "unknown live dimension": { ...selected, data: unknownClock },
+  };
+  for (const [reason, plot] of Object.entries(invalidPlots)) {
+    assert.throws(() => readSessionSpec(study(plot)), TypeError, reason);
   }
-  for (const change of [
-    { type: "gltf" }, { transform: "lineSeriesFromLines" }, { config: {} },
-    { urlTemplate: "fixed/${station}/${time}" }, { urlTemplate: "${itemId}/${station}" },
-    { urlTemplate: field.urlTemplate + "${other}" },
-  ]) {
-    await assert.rejects(context.addSessionFromSpec(study(groupSpec, { ...field, ...change }), { readAsset }),
-      TypeError);
+
+  const invalidSourceChanges = {
+    "wrong source type": { type: "gltf" },
+    "profile transform on mesh": { transform: "lineSeriesFromLines" },
+    "transform settings on mesh": { config: {} },
+    "missing case placeholder": { urlTemplate: "fixed/${station}/${time}" },
+    "missing time placeholder": { urlTemplate: "${itemId}/${station}" },
+    "undeclared placeholder": { urlTemplate: field.urlTemplate + "${other}" },
+  };
+  for (const [reason, change] of Object.entries(invalidSourceChanges)) {
+    const spec = study(groupSpec, { ...field, ...change });
+    await assert.rejects(context.addSessionFromSpec(spec, { readAsset }), TypeError, reason);
   }
+
   assert.equal(readAsset.mock.callCount(), 0);
   assert.equal(context.getDimension("clock"), undefined);
   assert.equal(context.boards.length, 0);

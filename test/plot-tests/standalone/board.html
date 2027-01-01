@@ -38,11 +38,22 @@
     const width = document.querySelector("#board-root").clientWidth;
     const stacked = width < 720;
     const panelWidth = stacked ? width : width / 2;
+    const secondColumnX = stacked ? 0 : panelWidth;
+    const chartHeight = 360;
+    const barHeight = 250;
+
+    const scatterY = stacked ? chartHeight : 0;
+    const countsY = scatterY + chartHeight;
+    const rankY = countsY + barHeight;
+    const profilesY = stacked ? rankY + barHeight : countsY;
+    const profilesHeight = stacked ? chartHeight : 2 * barHeight;
+    const height = profilesY + profilesHeight;
+
     const board = context.addBoardFromJson({
-      position: { targetId: "board-root", width, height: stacked ? 1580 : 860 },
+      position: { targetId: "board-root", width, height },
       boxes: [
         {
-          position: { x: 0, y: 0, width: panelWidth, height: 360 },
+          position: { x: 0, y: 0, width: panelWidth, height: chartHeight },
           component: {
             type: "MetaDataHistogram",
             data: { filterId: filter.id, property },
@@ -50,7 +61,7 @@
           },
         },
         {
-          position: { x: stacked ? 0 : panelWidth, y: stacked ? 360 : 0, width: panelWidth, height: 360 },
+          position: { x: secondColumnX, y: scatterY, width: panelWidth, height: chartHeight },
           component: {
             type: "MetaDataScatter",
             data: { ...axes, filterId: filter.id },
@@ -58,7 +69,7 @@
           },
         },
         {
-          position: { x: 0, y: stacked ? 720 : 360, width: panelWidth, height: 250 },
+          position: { x: 0, y: countsY, width: panelWidth, height: barHeight },
           component: {
             type: "MetaDataBarChart",
             data: { filterId: filter.id, property: "Separation" },
@@ -66,7 +77,7 @@
           },
         },
         {
-          position: { x: 0, y: stacked ? 970 : 610, width: panelWidth, height: 250 },
+          position: { x: 0, y: rankY, width: panelWidth, height: barHeight },
           component: {
             type: "MetaDataRankCorrBarChart",
             data: { filterId: filter.id, outputProperty: property, inputProperties: inputs },
@@ -74,10 +85,7 @@
           },
         },
         {
-          position: {
-            x: stacked ? 0 : panelWidth, y: stacked ? 1220 : 360,
-            width: panelWidth, height: stacked ? 360 : 500,
-          },
+          position: { x: secondColumnX, y: profilesY, width: panelWidth, height: profilesHeight },
           component: {
             type: "LineSeries",
             data: { series: profiles(rows), filterId: filter.id },

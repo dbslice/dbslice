@@ -341,13 +341,19 @@ test("generated viewers follow separate times and a shared station without losin
       { id: "model", type: "gltf", urlTemplate: "${itemId}/${time}_${station}.glb", dimensions },
     ];
     const section = time => ({
-      type: "PlotGroup", data: { filterId: "cases" },
-      ctrl: { type: "TriMesh3D", data: { sourceId: "mach", dimensions: { time, station: "station" } } },
+      type: "PlotGroup",
+      data: { filterId: "cases" },
+      ctrl: {
+        type: "TriMesh3D",
+        data: { sourceId: "mach", dimensions: { time, station: "station" } },
+      },
     });
     const reference = {
-      type: "PlotGroup", data: { datasetId: "study", itemIds: ["B"] },
+      type: "PlotGroup",
+      data: { datasetId: "study", itemIds: ["B"] },
       ctrl: {
-        type: "GLTFViewer", layout: { cameraSync: false },
+        type: "GLTFViewer",
+        layout: { cameraSync: false },
         data: { sourceId: "model", dimensions: { time: 100, station: "station" } },
       },
     };
@@ -356,10 +362,14 @@ test("generated viewers follow separate times and a shared station without losin
       datasets: [{ id: "study", items, sources }],
       filters: [{ id: "cases", datasetId: "study", state: [{ property: "loss", range: [1, 1] }] }],
       dimensions: [
-        { name: "timeA", value: 100 }, { name: "timeB", value: 250 }, { name: "station", value: 5 },
+        { name: "timeA", value: 100 },
+        { name: "timeB", value: 250 },
+        { name: "station", value: 5 },
       ],
       boards: [{
-        id: "comparison", layout: { columns: 3 }, plots: [section("timeA"), section("timeB"), reference],
+        id: "comparison",
+        layout: { columns: 3 },
+        plots: [section("timeA"), section("timeB"), reference],
       }],
     }, {
       embedded: true,
@@ -372,51 +382,68 @@ test("generated viewers follow separate times and a shared station without losin
       },
     });
     board.make(document.querySelector("main"));
-    const viewer = index => board.boxes[index].boxes[0]?.component;
-    const set = (name, value) => context.setDimension({ name, dimensionState: { value, brushing: false } });
+    const [timeA, timeB, referenceGroup] = board.boxes;
+    const groups = { timeA, timeB, reference: referenceGroup };
+    const viewer = role => groups[role].boxes[0]?.component;
+    const set = (name, value) => context.setDimension({
+      name,
+      dimensionState: { value, brushing: false },
+    });
     const select = range => {
-      context.getFilter("cases").requestSetContinuousFilterRange.state = { dimId: 0, range, brushing: false };
+      const filter = context.getFilter("cases");
+      filter.requestSetContinuousFilterRange.state = { dimId: 0, range, brushing: false };
     };
+
     // Wait for each replacement to reach its renderer, including asynchronous GLB parsing.
-    const scene = index => viewer(index)?.modelRoot ?? viewer(index)?.meshRenderer?.tm3;
-    let previous = [];
-    const changed = index => scene(index) && scene(index) !== previous[index];
-    const requests = () => {
-      previous = [0, 1, 2].map(scene);
+    const scene = role => {
+      const plot = viewer(role);
+      return plot?.modelRoot ?? plot?.meshRenderer?.tm3;
+    };
+    const previousScenes = {};
+    const changed = role => {
+      const current = scene(role);
+      return current && current !== previousScenes[role];
+    };
+    const checkpoint = () => {
+      for (const role of Object.keys(groups)) {
+        previousScenes[role] = scene(role);
+      }
       return reads.splice(0).sort();
     };
-    const cameras = () => [viewer(0).camera.zoom, viewer(2).controls.getDistance()];
-    return { context, viewer, set, select, changed, requests, cameras };
+    const cameras = () => [viewer("timeA").camera.zoom, viewer("reference").controls.getDistance()];
+    return { context, viewer, set, select, changed, checkpoint, cameras };
   });
 
-  async function checkUpdates(indices, expected) {
-    await page.waitForFunction(({ f, indices }) => indices.every(f.changed), { f: fixture, indices });
-    assert.deepEqual(await fixture.evaluate(f => f.requests()), expected.sort());
+  async function checkUpdates(roles, expected) {
+    await page.waitForFunction(({ f, roles }) => roles.every(f.changed), { f: fixture, roles });
+    const requests = await fixture.evaluate(f => f.checkpoint());
+    assert.deepEqual(requests, expected.sort());
   }
 
-  await checkUpdates([0, 1, 2], ["A/100_5.tm3", "A/250_5.tm3", "B/100_5.glb"]);
+  const allViewers = ["timeA", "timeB", "reference"];
+  await checkUpdates(allViewers, ["A/100_5.tm3", "A/250_5.tm3", "B/100_5.glb"]);
   const cameras = await fixture.evaluate(f => {
-    const mesh = f.viewer(0);
+    const mesh = f.viewer("timeA");
     mesh.camera.zoom = 2;
     mesh.camera.updateProjectionMatrix();
-    const model = f.viewer(2);
+    const model = f.viewer("reference");
     model.camera.position.lerp(model.controls.target, 0.25);
     model.controls.update();
     f.set("timeA", 120);
     return f.cameras();
   });
-  await checkUpdates([0], ["A/120_5.tm3"]);
+  await checkUpdates(["timeA"], ["A/120_5.tm3"]);
   await fixture.evaluate(f => f.set("station", 6));
-  await checkUpdates([0, 1, 2], ["A/120_6.tm3", "A/250_6.tm3", "B/100_6.glb"]);
+  await checkUpdates(allViewers, ["A/120_6.tm3", "A/250_6.tm3", "B/100_6.glb"]);
   assert.deepEqual(await fixture.evaluate(f => f.cameras()), cameras);
 
   await fixture.evaluate(f => f.select([3, 4]));
-  await page.waitForFunction(f => !f.viewer(0) && !f.viewer(1), fixture);
+  await page.waitForFunction(f => !f.viewer("timeA") && !f.viewer("timeB"), fixture);
   await fixture.evaluate(f => {
     f.set("timeB", 300);
     f.select([2, 2]);
   });
-  await checkUpdates([0, 1], ["B/120_6.tm3", "B/300_6.tm3"]);
+  await checkUpdates(["timeA", "timeB"], ["B/120_6.tm3", "B/300_6.tm3"]);
   await fixture.evaluate(f => f.context.dispose());
 });
 

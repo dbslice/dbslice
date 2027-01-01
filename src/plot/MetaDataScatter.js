@@ -401,17 +401,24 @@ export class Component extends SvgPlotBase {
       this.colourProperty = cProperty;
       this.colourDomain = filter.categoricalUniqueValues?.[cProperty];
       if (cProperty && !this.colourDomain) {
-        // A continuous coordinate can also be a colour key.
-        const rows = filter === this.inlineFilter ? this.data.items :
-          this.contextState?.datasets?.find(entry => entry.id === filter.datasetId)?.data;
-        if (rows) {
-          this.colourDomain = [...new Set(rows.map(row => row[cProperty]))];
+        // Use the full population so filtering preserves colours for a continuous key.
+        let fullRows;
+        if (filter === this.inlineFilter) {
+          fullRows = this.data.items;
+        } else {
+          const dataset = this.contextState?.datasets?.find(entry => entry.id === filter.datasetId);
+          fullRows = dataset?.data;
+        }
+        if (fullRows) {
+          const colourKeys = fullRows.map(row => row[cProperty]);
+          this.colourDomain = [...new Set(colourKeys)];
         }
       }
     }
 
+    const visibleRows = dimension?.top(Infinity) ?? [];
     this.scatterRenderer.update({
-      items: dimension?.top(Infinity) ?? [],
+      items: visibleRows,
       xProperty,
       yProperty,
       cProperty,

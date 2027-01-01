@@ -62,30 +62,52 @@ function prepareController(ctrl, data, resources, template) {
   if (!readAsset) {
     throw new TypeError(`A host readAsset function is required for ${ctrl.type}.`);
   }
-  const binding = { ...data, getItemIdsFromFilter: data.filterId != null, autoFetchOnFilterChange: true };
+  const binding = {
+    ...data,
+    getItemIdsFromFilter: data.filterId != null,
+    autoFetchOnFilterChange: true,
+  };
+
   if (ctrl.data.sourceId) {
-    const inputs = { ...ctrl, data: { ...data, ...ctrl.data } };
-    const { source } = template.prepareInputs(inputs, resources);
+    const templateInputs = { ...ctrl, data: { ...data, ...ctrl.data } };
+    const { source } = template.prepareInputs(templateInputs, resources);
     binding.sourceId = source.id;
-    return { binding, position: ctrl.position, source, inputs: () => ({ source }) };
+    return {
+      binding,
+      position: ctrl.position,
+      source,
+      inputs: () => ({ source }),
+    };
   }
+
+  // For a URL template, defer the read until the child supplies its cancellation signal.
   return {
     binding,
     position: ctrl.position,
     inputs(id) {
       const url = ctrl.data.url.replaceAll("${itemId}", () => encodeURIComponent(id));
-      return { fetchData: { resolve: signal => template.loadData({ url }, readAsset, signal) } };
+      const resolve = signal => template.loadData({ url }, readAsset, signal);
+      return { fetchData: { resolve } };
     },
   };
 }
 
 // Direct JavaScript and older board descriptions carry membership in fetchData.
 function directController({ fetchData, layout }) {
-  const { urlTemplate, itemIds, getItemIdsFromFilter, autoFetchOnFilterChange, ...request } = fetchData;
+  const {
+    urlTemplate,
+    itemIds,
+    getItemIdsFromFilter,
+    autoFetchOnFilterChange,
+    ...request
+  } = fetchData;
   return {
     binding: fetchData,
     position: layout,
-    inputs: id => ({ fetchData: { ...request, url: urlTemplate.replace("${itemId}", () => id) } }),
+    inputs(id) {
+      const url = urlTemplate.replace("${itemId}", () => id);
+      return { fetchData: { ...request, url } };
+    },
   };
 }
 
@@ -181,7 +203,9 @@ class PlotGroup extends Plot {
       }
       const inputs = this.controller.inputs(itemId);
       return this.boardServices.createItemBox(
-        this.ctrl.type, { itemId, layout, ...inputs }, this.controller.position
+        this.ctrl.type,
+        { itemId, layout, ...inputs },
+        this.controller.position
       );
     });
     this.boxEvents.boxes.update.state = { boxesToRemove, boxesToAdd };

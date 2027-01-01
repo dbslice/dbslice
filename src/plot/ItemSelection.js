@@ -19,8 +19,10 @@ class ItemSelection {
 
     // On a named source, a filterId in the data binding selects cases.
     // Direct fetchData settings can also use that field for hover alone.
-    const follow = plot.source?.id ? binding.filterId != null : binding.getItemIdsFromFilter;
-    if (follow && filter) {
+    const selectFromFilter = plot.source?.id
+      ? binding.filterId != null
+      : binding.getItemIdsFromFilter;
+    if (selectFromFilter && filter) {
       this.select({ filter }, true);
     } else {
       this.select({ itemIds: binding.itemIds }, true);
@@ -37,9 +39,11 @@ class ItemSelection {
       checkSourceItems(this.dataset, selectedIds);
     }
 
-    // By default, line plots follow the initial filter and groups take its IDs once.
-    // Selecting a filter later always follows it. Explicit IDs keep only the highlight.
+    // Line plots follow the initial filter by default. Session groups opt in explicitly.
+    // A direct group without that option takes a snapshot of the initial IDs.
     const followMembership = !initial || (this.binding.autoFetchOnFilterChange ?? !this.plot.ctrl);
+
+    // Switching filters also switches highlights. Pinning IDs keeps the previous link.
     const highlightFilterId = filter && !initial ? filter.id : this.highlightFilterId;
     this.plot.bindFilter({
       filterId: filter?.id,

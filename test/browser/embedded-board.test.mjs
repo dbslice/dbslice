@@ -439,28 +439,35 @@ test("profiles mounted after brushing retain typed IDs, colour order and the ful
     await Promise.all([linked.update(), hover.update()]);
     return { context, filter, other, linked, hover, original: linked.data.series };
   });
-  const lines = () => fixture.evaluate(({ linked, hover }) => [linked, hover].map(plot =>
-    [...plot.element.querySelectorAll(".plot-series .line")].map(node =>
-      [node.__data__.itemId, node.style.stroke])));
-  const both = [[7, "rgb(255, 0, 0)"], ["7", "rgb(0, 0, 255)"]];
-  assert.deepEqual(await lines(), [[both[1]], both]);
+  const lines = () => fixture.evaluate(({ linked, hover }) => {
+    function visibleLines(plot) {
+      const paths = plot.element.querySelectorAll(".plot-series .line");
+      return Array.from(paths, node => [node.__data__.itemId, node.style.stroke]);
+    }
+    return { linked: visibleLines(linked), hover: visibleLines(hover) };
+  });
+  const numericIdLine = [7, "rgb(255, 0, 0)"];
+  const stringIdLine = ["7", "rgb(0, 0, 255)"];
+  const both = [numericIdLine, stringIdLine];
+  assert.deepEqual(await lines(), { linked: [stringIdLine], hover: both });
+
   const brush = range => fixture.evaluate(async ({ filter }, range) => {
     filter.requestSetContinuousFilterRange.state = { dimId: 0, range, brushing: true };
     await new Promise(requestAnimationFrame);
   }, range);
   await brush([1, 1]);
-  assert.deepEqual(await lines(), [[both[0]], both]);
+  assert.deepEqual(await lines(), { linked: [numericIdLine], hover: both });
   await brush([3, 4]);
-  assert.deepEqual(await lines(), [[], both]);
+  assert.deepEqual(await lines(), { linked: [], hover: both });
   await brush([]);
-  assert.deepEqual(await lines(), [both, both]);
+  assert.deepEqual(await lines(), { linked: both, hover: both });
 
   await fixture.evaluate(async ({ linked, other }) => {
     linked.data.filterId = other.id;
     await linked.update();
   });
   await brush([2, 2]);
-  assert.deepEqual(await lines(), [both, both]);
+  assert.deepEqual(await lines(), { linked: both, hover: both });
   const saved = await fixture.evaluate(({ context, linked, original, filter, other }) => {
     const same = linked.data.series === original;
     const { data } = linked.toJson();

@@ -77,10 +77,13 @@ export class FixedBoard {
     this.docId = block.docId;
     this.sourcePath = block.sourcePath;
     this.abort = new AbortController();
-    const element = this.element = append(block.containerEl, "div", "dbslice-board");
+
+    const element = append(block.containerEl, "div", "dbslice-board");
+    this.element = element;
     element.dataset.boardId = this.spec.id;
     this.controls = append(element, "div", "dbslice-board-controls");
-    const frame = this.frame = append(element, "div", "dbslice-board-frame");
+    const frame = append(element, "div", "dbslice-board-frame");
+    this.frame = frame;
     this.target = append(frame, "div");
 
     // Obsidian can run the processor before the section joins the document.
@@ -110,10 +113,13 @@ export class FixedBoard {
   async mount(documents, readAsset) {
     const { spec, frame, target, controls } = this;
     const { signal } = this.abort;
-    const note = this.note = documents.attach(this);
+
+    const note = documents.attach(this);
+    this.note = note;
     const table = await note.table;
     signal.throwIfAborted();
     checkPlots(spec, table);
+
     const model = spec.plots[0].type === "GLTFViewer";
     let modelUrl;
     if (model) {
@@ -125,12 +131,17 @@ export class FixedBoard {
       modelUrl = URL.createObjectURL(blob);
       signal.addEventListener("abort", () => URL.revokeObjectURL(modelUrl), { once: true });
     }
-    // A tab can disappear while either vault read is outstanding.
+
+    // A tab can disappear during a vault read. Resize resumes the mount when
+    // the frame has a width again. Destroy also wakes it to observe the abort.
     if (!frame.isConnected || !frame.clientWidth) {
-      await new Promise(resolve => { this.resume = resolve; });
+      await new Promise(resolve => {
+        this.resume = resolve;
+      });
       signal.throwIfAborted();
     }
     this.observer.disconnect();
+
     note.start(table.items);
     let height = spec.plots.length > 1 ? 320 : 390;
     if (model) {
@@ -139,7 +150,7 @@ export class FixedBoard {
     }
     const filter = model ? null : note.filterFor(spec);
     const plots = components(spec, filter, table.series, modelUrl);
-    const board = this.board = note.context.addBoardFromJson({
+    const board = note.context.addBoardFromJson({
       options: {
         embedded: true,
         layout: { columns: plots.length, gap: 16, height },
@@ -147,6 +158,7 @@ export class FixedBoard {
       boxes: plots.map(component => ({ component })),
     });
 
+    this.board = board;
     board.make(target);
     if (model) {
       const viewer = board.boxes[0].component;

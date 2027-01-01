@@ -1,7 +1,8 @@
 // Resolve a named result within its dataset and read the requested cases.
 //
-// Source has no subscriptions or mutable selection. Each read takes the
-// caller's current IDs and cancellation signal. The host supplies file access.
+// lookupSource checks the binding against the dataset catalogue.
+// Source reads the caller's current selection without owning subscriptions.
+// The host supplies file access.
 
 import { sourceTransform } from "../../filters/getDataFilterFunc.js";
 import { checkJson, checkSchema } from "./checkJson.js";
@@ -64,7 +65,10 @@ export function checkSourceItems(dataset, ids) {
   }
 }
 
-// Look up references before the dataset's rows or the board's host reader are required.
+/**
+ * Check references before loading the dataset. For a group template the parent
+ * supplies the selection and the child supplies the source and dimension bindings.
+ */
 export function lookupSource(binding, resources, selection = binding) {
   const { sourceId } = binding;
   const { filterId, datasetId, itemId, itemIds } = selection;
@@ -72,6 +76,7 @@ export function lookupSource(binding, resources, selection = binding) {
   if (filterId && !filter) {
     throw new TypeError(`Unknown filter "${filterId}".`);
   }
+
   const id = filter?.datasetId ?? datasetId;
   const dataset = resources.getDataset(id);
   if (!dataset) {
@@ -81,6 +86,7 @@ export function lookupSource(binding, resources, selection = binding) {
   if (!source) {
     throw new TypeError(`Unknown source "${sourceId}" on dataset "${id}".`);
   }
+
   if (itemIds || itemId != null) {
     checkSourceItems(dataset, itemIds ?? [itemId]);
   }
@@ -134,18 +140,25 @@ function checkTemplate({ id, urlTemplate, dimensions = {} }) {
   }
 }
 
-// Offsets use physical units. Available files form a grid starting at min.
-// Correct decimal noise at midpoints (0.15 / 0.1) and at grid boundaries.
+// Use 15 significant digits to discard floating-point noise at sample boundaries
+// and halfway points such as 0.15 / 0.1. Keep exact integer indices intact.
 function cleanDecimal(number) {
   return Number.isInteger(number) ? number : Number(number.toPrecision(15));
 }
 
+/** Apply the offset in physical units, then find the nearest available file value. */
 function sampleValue(value, { min, max, step, offset = 0, multiplier = 1 }) {
-  const index = cleanDecimal(((value + offset) * multiplier - min) / step);
-  const last = Math.floor(cleanDecimal((max - min) / step));
-  const sample = Math.max(0, Math.min(last, Math.round(index)));
-  const result = min + sample * step;
-  return Math.abs(result) <= Math.abs(min) * Number.EPSILON ? 0 : cleanDecimal(result);
+  const fileValue = (value + offset) * multiplier;
+  const fractionalIndex = cleanDecimal((fileValue - min) / step);
+
+  // Only complete steps from min have files. Half steps select the higher index.
+  const lastIndex = Math.floor(cleanDecimal((max - min) / step));
+  const sampleIndex = Math.max(0, Math.min(lastIndex, Math.round(fractionalIndex)));
+  const sample = min + sampleIndex * step;
+
+  // A step that cancels the grid origin can leave a tiny residual in the filename.
+  const zeroTolerance = Math.abs(min) * Number.EPSILON;
+  return Math.abs(sample) <= zeroTolerance ? 0 : cleanDecimal(sample);
 }
 
 export class Source {
@@ -165,6 +178,7 @@ export class Source {
     }
   }
 
+  /** Bind a catalogue entry to the loaded dataset and, for viewers, the plot's file loader. */
   static resolve(binding, resources, expectedType, loadData) {
     const { dataset, source } = lookupSource(binding, resources);
     if (expectedType && source.type !== expectedType) {
@@ -174,7 +188,10 @@ export class Source {
       throw new TypeError(`Missing table for source "${source.id}".`);
     }
     return new Source(source, {
-      dataset, readAsset: resources.readAsset, dimensions: binding.dimensions, loadData,
+      dataset,
+      readAsset: resources.readAsset,
+      dimensions: binding.dimensions,
+      loadData,
     });
   }
 
@@ -198,6 +215,7 @@ export class Source {
     this.dataset = dataset;
     this.perItem = true;
     this.updateDuringBrushing = spec.updateDuringBrushing ?? !spec.urlTemplate;
+
     if (spec.data) {
       this.data = spec.data;
       this.byId = new Map(spec.data.series.map(row => [row.itemId, row]));
@@ -211,9 +229,12 @@ export class Source {
       this.urlTemplate = spec.urlTemplate;
       this.readAsset = readAsset;
     }
+
     if (loadData) {
       if (spec.transform || spec.config) {
-        throw new TypeError(`Source "${spec.id}" uses its plot loader and cannot specify a transform or config.`);
+        throw new TypeError(
+          `Source "${spec.id}" uses its plot loader and cannot specify a transform or config.`
+        );
       }
       this.loadData = loadData;
       this.dimensions = spec.dimensions;
@@ -225,6 +246,7 @@ export class Source {
     if (Object.keys(dimensions).length) {
       throw new TypeError(`Source "${spec.id}" needs a single-item loader for dimension bindings.`);
     }
+
     const transform = sourceTransform(spec);
     const config = spec.config ?? {};
     checkSchema(config, transform.config, `source "${spec.id}".config`);
@@ -237,27 +259,42 @@ export class Source {
     this.input = transform.input;
   }
 
+  /**
+   * For inline and derived profiles, omitted IDs select all rows and [] selects none.
+   * File-backed profiles require explicit IDs. A viewer reads one item at a time.
+   */
   async read(query = {}) {
     const { itemIds, maxItems, derivedData, signal } = query;
     signal?.throwIfAborted();
     if (this.loadData) {
       return this.readItem(query);
     }
+
+    // Limit the selection before looking up samples. A missing profile still uses a slot.
     const ids = itemIds?.slice(0, maxItems);
     if (this.data) {
-      return ids ? { series: ids.map(id => this.byId.get(id)).filter(Boolean) } : this.data;
+      if (!ids) {
+        return this.data;
+      }
+      const series = selectRows(this.byId, ids);
+      return { series };
     }
+
     if (this.derivedDataName) {
       if (!derivedData) {
         return null;
       }
-      const rows = ids ? selectRows(derivedData, ids) : derivedData;
+      let rows = derivedData;
+      if (ids) {
+        const byId = new Map(derivedData.map(row => [row.itemId, row]));
+        rows = selectRows(byId, ids);
+      }
       return this.transform(rows, { config: this.config });
     }
+
     if (!ids) {
       throw new TypeError(`Source "${this.id}" needs itemIds.`);
     }
-
     const { payload, config } = await readItems({
       urlTemplate: this.urlTemplate,
       ids,
@@ -269,6 +306,10 @@ export class Source {
     return this.transform(payload, { itemsOnPlot: ids, config });
   }
 
+  /**
+   * A missing dimension returns null so the viewer can retry. An unchanged URL
+   * returns __noUpdate so the viewer keeps its current model.
+   */
   async readItem({ itemId, dimensions, signal, requestState = {} }) {
     if (itemId == null) {
       throw new TypeError(`Source "${this.id}" needs an itemId.`);
@@ -281,11 +322,15 @@ export class Source {
       if (!Number.isFinite(value)) {
         return null;
       }
-      url = url.replaceAll("${" + name + "}", String(sampleValue(value, this.dimensions[name])));
+      const sample = sampleValue(value, this.dimensions[name]);
+      url = url.replaceAll("${" + name + "}", String(sample));
     }
+
     if (url === requestState.lastUrl) {
       return { __noUpdate: true };
     }
+
+    // Each viewer keeps its own last successful request, even when sharing this source.
     const result = await this.loadData({ url }, this.readAsset, signal);
     signal?.throwIfAborted();
     requestState.lastUrl = url;
@@ -302,7 +347,8 @@ export class Source {
   }
 }
 
-function selectRows(rows, ids) {
-  const byId = new Map(rows.map(row => [row.itemId, row]));
-  return ids.map(id => byId.get(id)).filter(Boolean);
+// Match IDs without coercion and keep the requested order, skipping missing profiles.
+function selectRows(byId, ids) {
+  const requested = ids.map(id => byId.get(id));
+  return requested.filter(Boolean);
 }

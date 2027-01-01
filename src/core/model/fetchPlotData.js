@@ -1,7 +1,8 @@
 // Read per-case results in order and adapt direct JavaScript requests.
 //
-// readItems is shared by named sources and direct requests. Only the direct
-// JavaScript path uses fetch, custom callbacks and legacy indexed dimensions.
+// readItems keeps labels and colours aligned with the selected cases.
+// sourceFromFetchData adapts JavaScript settings to a plot's source interface.
+// fetchPlotData runs a direct request with the caller's stores and dimensions.
 
 import { getDataFilterFunc } from "../../filters/getDataFilterFunc.js";
 import * as d3 from "d3v7";
@@ -102,21 +103,28 @@ function itemConfig(config, dataset, ids) {
   return result;
 }
 
+/** Snapshot case metadata before reading files. Without a reader, return the URLs. */
 export async function readItems({ urlTemplate, ids, dataset, config, read, encodeIds = false }) {
   const snapshot = itemConfig(config, dataset, ids);
-  const urls = ids.map(id => encodeIds
-    ? urlTemplate.replaceAll("${itemId}", () => encodeURIComponent(id))
-    : urlTemplate.replace("${itemId}", () => id));
+  const urls = ids.map(id => {
+    if (encodeIds) {
+      return urlTemplate.replaceAll("${itemId}", () => encodeURIComponent(id));
+    }
+    // Direct JavaScript requests substitute the raw ID at the first placeholder.
+    return urlTemplate.replace("${itemId}", () => id);
+  });
+
   let payload;
   if (read) {
     payload = await Promise.all(urls.map(url => read(url)));
+  } else if (urls.length === 1) {
+    payload = { url: urls[0], itemId: ids[0] };
   } else {
-    payload = urls.length === 1 ? { url: urls[0], itemId: ids[0] } : { urls, itemIds: ids.slice() };
+    payload = { urls, itemIds: ids.slice() };
   }
   return { payload, config: snapshot };
 }
 
-// Keep the standalone JavaScript call for callers with an array of stores.
 export async function fetchPlotData(settings, stores, dimensions, requestState) {
   const store = stores?.find(entry => entry.name === settings.derivedDataName);
   return readRequest(settings, { derivedData: store?.data, dimensions, requestState });

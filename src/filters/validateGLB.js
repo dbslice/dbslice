@@ -101,15 +101,26 @@ function readAccessors(model, binary) {
     const index = type === "SCALAR";
     const float = componentType === 5126;
     const componentBytes = bytesByType.get(componentType);
-    check(natural(count) && count > 0 && width && componentBytes &&
-      typeof normalized === "boolean", "Invalid accessor.");
+    const validAccessor = natural(count) && count > 0 && width && componentBytes &&
+      typeof normalized === "boolean";
+    check(validAccessor, "Invalid accessor.");
+
     const packed = componentBytes * width;
     const stride = view.byteStride ?? packed;
     const start = (view.byteOffset ?? 0) + byteOffset;
-    check(natural(byteOffset) && byteOffset % componentBytes === 0 &&
-      start % componentBytes === 0 && natural(stride) &&
-      stride >= packed && stride <= 252 && (index ? stride === packed : stride % 4 === 0) &&
-      byteOffset + (count - 1) * stride + packed <= view.byteLength, "Invalid accessor bounds.");
+    const boundsError = "Invalid accessor bounds.";
+    const aligned = natural(byteOffset) && byteOffset % componentBytes === 0 &&
+      start % componentBytes === 0;
+    check(aligned, boundsError);
+
+    const validStride = natural(stride) && stride >= packed && stride <= 252 &&
+      (index ? stride === packed : stride % 4 === 0);
+    check(validStride, boundsError);
+
+    // The last element needs only its packed bytes, without trailing stride padding.
+    const endInView = byteOffset + (count - 1) * stride + packed;
+    check(endInView <= view.byteLength, boundsError);
+
     attributeBytes += count * packed;
     check(attributeBytes <= 32 * 1024 * 1024, "Decoded attributes exceed 32 MiB.");
 

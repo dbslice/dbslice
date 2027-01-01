@@ -9190,20 +9190,31 @@ function drawColourLegend(group, { colour, title, yLabel, layout, width, height 
   // Reclaim just enough space for the count, including when the last row is full.
   while (shown < entries.length) {
     const count = "+" + (entries.length - shown);
-    const full = count + " more";
-    const box = (textWidth(full) <= width && place(full, 0)) || place(count, 0);
-    if (box || !boxes.length) {
-      const hidden = entries.slice(shown).map((entry) => entry.label).join(", ");
-      if (!box) {
-        group.append("title").text(hidden);
-        return 0;
+    const fullLabel = count + " more";
+    let box = null;
+    if (textWidth(fullLabel) <= width) {
+      box = place(fullLabel, 0);
+    }
+    if (!box) {
+      box = place(count, 0);
+    }
+
+    if (!box && boxes.length) {
+      // Removing the heading frees a slot without hiding another entry.
+      const removed = boxes.pop();
+      if (removed.entry) {
+        shown--;
       }
-      boxes.push({ ...box, hidden });
-      break;
+      continue;
     }
-    if (boxes.pop().entry) {
-      shown--;
+
+    const hidden = entries.slice(shown).map((entry) => entry.label).join(", ");
+    if (!box) {
+      group.append("title").text(hidden);
+      return 0;
     }
+    boxes.push({ ...box, hidden });
+    break;
   }
 
   for (const box of boxes) {
@@ -9391,11 +9402,13 @@ class Renderer$1 {
   bindProfiles(profiles) {
     const { xAxisMean, yAxisMean, enableTips } = this.layout;
     const showMeans = xAxisMean || yAxisMean;
-    const bands = showMeans ? meanBands(profiles, xAxisMean ? "x" : "y") : [];
+    const meanAxis = xAxisMean ? "x" : "y";
+    const bands = showMeans ? meanBands(profiles, meanAxis) : [];
+    const visibleProfiles = showMeans ? [] : profiles;
 
     // Keep numeric and string IDs distinct after D3 converts join keys to strings.
     const groups = this.marks.selectAll(".plot-series")
-      .data(showMeans ? [] : profiles, (profile, i) => {
+      .data(visibleProfiles, (profile, i) => {
         if (profile.itemId == null) {
           return `index:${i}`;
         }
@@ -10283,12 +10296,24 @@ function mountFigure(element, definition, { readAsset } = {}) {
     if (width <= 0) {
       return;
     }
-    const height = bars ? Math.max(94, bars.length * 36) : Math.min(308, Math.max(200, width * 0.43));
+
+    let height;
+    if (bars) {
+      const rowHeightPx = 36;
+      height = Math.max(94, bars.length * rowHeightPx);
+    } else {
+      const preferredHeight = width * 0.43;
+      height = Math.min(308, Math.max(200, preferredHeight));
+    }
     svg.setAttribute("height", height + margin.top + margin.bottom);
-    const ticks = Math.max(1, Math.floor(width / 58));
+
+    const tickSpacingPx = 58;
+    const maxTicks = Math.max(1, Math.floor(width / tickSpacingPx));
+    const xTickNumber = Math.min(layout.xTickNumber ?? maxTicks, maxTicks);
     const frame = {
-      width, height,
-      layout: { ...layout, margin, xTickNumber: Math.min(layout.xTickNumber ?? ticks, ticks) },
+      width,
+      height,
+      layout: { ...layout, margin, xTickNumber },
     };
 
     if (histogram) {

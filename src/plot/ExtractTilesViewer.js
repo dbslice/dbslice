@@ -546,6 +546,7 @@ class TileManager {
 
     this.options = {
       sseRefine: 25,
+      // Keep sseCoarsen available to callers. Only sseRefine controls tile selection.
       sseCoarsen: 12.5,
       maxConcurrent: 4,
       maxActiveTiles: 400,
@@ -678,8 +679,6 @@ class TileManager {
       this.requestPriority.set(tileId, screenError);
       const hasChildren = Array.isArray(tile.children) && tile.children.length > 0;
       const refine = hasChildren && screenError > this.options.sseRefine;
-      // Only the refinement threshold currently affects selection.
-      const coarsen = screenError < this.options.sseCoarsen;
 
       // The refinement decision uses the children loaded at the start of this selection.
       if (refine) {

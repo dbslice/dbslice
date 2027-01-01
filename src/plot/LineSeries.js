@@ -278,11 +278,13 @@ export class Renderer {
   bindProfiles(profiles) {
     const { xAxisMean, yAxisMean, enableTips } = this.layout;
     const showMeans = xAxisMean || yAxisMean;
-    const bands = showMeans ? meanBands(profiles, xAxisMean ? "x" : "y") : [];
+    const meanAxis = xAxisMean ? "x" : "y";
+    const bands = showMeans ? meanBands(profiles, meanAxis) : [];
+    const visibleProfiles = showMeans ? [] : profiles;
 
     // Keep numeric and string IDs distinct after D3 converts join keys to strings.
     const groups = this.marks.selectAll(".plot-series")
-      .data(showMeans ? [] : profiles, (profile, i) => {
+      .data(visibleProfiles, (profile, i) => {
         if (profile.itemId == null) {
           return `index:${i}`;
         }
@@ -672,6 +674,7 @@ export function initLineSelection(plot) {
   plot.bindHighlight({ filterId: plot.layout.filterId ?? plot.fetchData?.filterId });
 }
 
+/** Sources already apply the selection when reading. Filter resident plot data here. */
 export function selectedLineSeries(plot) {
   const series = plot.data?.series ?? [];
   if (plot.source || !plot.filter) {
@@ -682,27 +685,36 @@ export function selectedLineSeries(plot) {
   return series.filter(profile => selected.has(profile.itemId));
 }
 
+/** Use the full population for colour keys so a brush cannot reassign a profile's colour. */
 export function lineColourDomain(plot) {
   const property = plot.layout.cSet ?? plot.source?.config?.cProperty;
   if (Array.isArray(property)) {
     return property;
   }
+
   const dataset = plot.source?.dataset;
   if (dataset && property) {
-    return dataset.categoricalUniqueValues?.[property]
-      ?? [...new Set(dataset.data.map(row => row[property]))];
+    const categories = dataset.categoricalUniqueValues?.[property];
+    if (categories != null) {
+      return categories;
+    }
+    const colourKeys = dataset.data.map(row => row[property]);
+    return [...new Set(colourKeys)];
   }
-  if (plot.source?.data?.series) {
-    return [...new Set(plot.source.data.series.map(row => row.cKey).filter(key => key !== undefined))];
+
+  let fullSeries = plot.source?.data?.series;
+  if (!fullSeries) {
+    const filter = plot.filter ?? plot.highlightFilter;
+    const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
+    if (domain || plot.source || !plot.filter) {
+      return domain;
+    }
+    fullSeries = plot.data?.series ?? [];
   }
-  const filter = plot.filter ?? plot.highlightFilter;
-  const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
-  if (domain || plot.source || !plot.filter) {
-    return domain;
-  }
-  // A plot can first mount while the filter excludes some colour keys.
-  const keys = (plot.data?.series ?? []).map(row => row.cKey).filter(key => key !== undefined);
-  return [...new Set(keys)];
+
+  const colourKeys = fullSeries.map(profile => profile.cKey);
+  const definedKeys = colourKeys.filter(key => key !== undefined);
+  return [...new Set(definedKeys)];
 }
 
 export class Component extends SvgPlotBase {

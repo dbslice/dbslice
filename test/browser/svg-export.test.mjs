@@ -128,10 +128,18 @@ test("scatter legend wraps on resize and matches the points in the PNG", async (
       const [r, g, b] = pixels(node, true);
       return "#" + [r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("");
     }
-    const missingText = nodes(".legend-title tspan, .legend-entry tspan").filter((node) => {
+
+    // Dark text on white should have at least one pixel below mid-grey in the RGBA red channel.
+    const darkInkThreshold = 128;
+    const missingText = [];
+    for (const node of nodes(".legend-title tspan, .legend-entry tspan")) {
       const data = pixels(node);
-      return !data.some((value, i) => i % 4 === 0 && value < 128);
-    }).map((node) => node.textContent);
+      const hasInk = data.some((value, i) => i % 4 === 0 && value < darkInkThreshold);
+      if (!hasInk) {
+        missingText.push(node.textContent);
+      }
+    }
+
     const state = {
       wideRows, narrowRows: rowCount(), before, filtered, inside, missingText,
       wrappedLines: labels.at(-1).querySelectorAll("tspan").length,

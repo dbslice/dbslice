@@ -1,5 +1,8 @@
+# Generate metadata, one line profile and TM3 surfaces for each synthetic case.
+#
+# main samples the field on a regular grid. The TM3 writers store raw field values.
+
 import json
-import os
 import struct
 from pathlib import Path
 
@@ -167,12 +170,17 @@ def main():
 
         case_dir = cases_root / item_id
         case_dir.mkdir(exist_ok=True)
-        zmid = (nz - 1) // 2
 
-        # Line data at three x locations
+        # Plot the field against z along one line at fixed x and y.
         mid_x = nx // 2
         mid_y = ny // 2
-        line_points = [{"x": round(float(z[k, mid_y, mid_x]), 5), "y": round(float(f[k, mid_y, mid_x]), 5)} for k in range(nz)]
+        line_points = [
+            {
+                "x": round(float(z[k, mid_y, mid_x]), 5),
+                "y": round(float(f[k, mid_y, mid_x]), 5),
+            }
+            for k in range(nz)
+        ]
         (case_dir / "f_line_z.json").write_text(json.dumps(line_points))
 
         # TM3 over the mid-x plane
@@ -180,7 +188,15 @@ def main():
         y_plane = y[:, :, mid_x]
         z_plane = z[:, :, mid_x]
         v_plane = f[:, :, mid_x]
-        write_tm3(case_dir / "f_plane_xmid.tm3", x_plane, y_plane, z_plane, v_plane, surf_name="f_plane_xmid", value_name="f")
+        write_tm3(
+            case_dir / "f_plane_xmid.tm3",
+            x_plane,
+            y_plane,
+            z_plane,
+            v_plane,
+            surf_name="f_plane_xmid",
+            value_name="f",
+        )
 
         # TM3 with all three constant-x surfaces
         surfaces = []

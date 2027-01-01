@@ -34,12 +34,18 @@ const layout = record({
 const plots = list({ $ref: "#/$defs/plot" });
 
 function plotSchema(definitions) {
-  const template = {
-    oneOf: definitions.filter(definition => definition.templateSchema)
-      .map(({ type, schema, templateSchema }) => record({
-        type: { const: type }, position: record(dimensions), ...schema, data: templateSchema,
-      }, ["type", "data"])),
-  };
+  const templateDefinitions = definitions.filter(definition => definition.templateSchema);
+  const templates = templateDefinitions.map(({ type, schema, templateSchema }) => {
+    const properties = {
+      type: { const: type },
+      position: record(dimensions),
+      ...schema,
+      data: templateSchema,
+    };
+    return record(properties, ["type", "data"]);
+  });
+  const template = { oneOf: templates };
+
   // Select the branch by name so an invalid axis is diagnosed on the right plot.
   const variants = definitions.map(({ type, schema, container }) => {
     const properties = { type: { const: type }, position, ...schema };
