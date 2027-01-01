@@ -48984,8 +48984,9 @@ const margin = {
 
 const commonLayout = {
   title: { type: "string" },
-  icons: { type: "array", items: { enum: ["remove", "filter", "add"] } },
+  icons: { type: "array", items: { enum: ["remove", "filter", "add", "pin"] } },
   highlightItems: { type: "boolean" },
+  updateDuringBrushing: { type: "boolean" },
 };
 
 const emptyState = { type: "object", additionalProperties: false, properties: {} };

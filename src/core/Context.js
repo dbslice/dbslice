@@ -9,7 +9,7 @@ import { createBoxFromJson } from "./composition/createBoxFromJson.js";
 import { createSessionBox } from "./composition/createSessionBox.js";
 import { prepareSession } from "./composition/prepareSession.js";
 import { sessionSpec } from "./composition/saveSession.js";
-import { checkSessionBlock, readSessionSpec } from "./composition/sessionSpec.js";
+import { readSessionSpec } from "./composition/sessionSpec.js";
 import { createCommand } from "./services/createCommand.js";
 import { WebGLManager } from "./services/WebGLManager.js";
 
@@ -68,6 +68,7 @@ class Context extends BaseContext {
       services: {
         getDataset: id => context.getDataset(id),
         getFilter: (id, datasetId) => context.getFilter(id, datasetId),
+        getDimension: name => context.getDimension(name),
         addSelectedPlot: this._addSelectedPlot.bind(this),
         get existingRenderer() {
           return context.disposed ? null : context.webgl.existingRenderer;
@@ -291,8 +292,7 @@ class Context extends BaseContext {
     const lifetime = this._lifetime.signal;
     signal = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
     signal.throwIfAborted();
-    const { getDataset, getFilter } = this.sharedState.services;
-    const lookups = { getDataset, getFilter, getDimension: name => this.getDimension(name) };
+    const lookups = this.sharedState.services;
     const session = readSessionSpec(input, lookups);
     for (const { id } of session.boards) {
       this._checkBoardId(id);
@@ -365,12 +365,14 @@ class Context extends BaseContext {
     return created;
   }
 
-  // A chooser declaration has no opening selection. Stage its optional filter
-  // privately until the plot is ready to bind to it on the live board.
-  async _addSelectedPlot(board, plot, newFilter, signal) {
+  // Prepare privately. A cancelled read or failed mount must leave the
+  // existing board, filters and controls unchanged.
+  async _addSelectedPlot(board, declaration, signal) {
     const assets = board.sessionAssets;
     const lifetime = AbortSignal.any([assets.signal, signal]);
-    checkSessionBlock({ type: "Board", id: board.specId, plots: [plot] });
+    const { boards, filters, dimensions } = readSessionSpec(declaration, this.sharedState.services);
+    const [plot] = boards[0].plots;
+    const [newFilter] = filters;
     const filter = newFilter && this.getDataset(newFilter.datasetId).createFilter();
     if (filter) {
       filter.id = newFilter.id;
@@ -378,22 +380,31 @@ class Context extends BaseContext {
     const resources = {
       getDataset: id => this.getDataset(id),
       getFilter: id => id === filter?.id ? filter : this.getFilter(id),
+      getDimension: name => dimensions.find(entry => entry.name === name) ?? this.getDimension(name),
       readAsset: assets.read,
       signal: lifetime,
     };
     const box = await createSessionBox(plot, resources);
     lifetime.throwIfAborted();
-    if (filter) {
-      this.addFilter(filter);
+    for (const { name } of dimensions) {
+      if (this.getDimension(name)) {
+        throw new TypeError(`Control "${name}" already exists.`);
+      }
     }
+    const state = this.sharedState.state;
+    const filterCount = state.filters.length;
+    const dimensionCount = state.dimensions.length;
     try {
+      if (filter) {
+        this.addFilter(filter);
+      }
+      for (const dimension of dimensions) {
+        this.createDimension(dimension);
+      }
       board.insertPlot(box);
     } catch (error) {
-      const filters = this.metaData.filters;
-      const index = filters.indexOf(filter);
-      if (index >= 0) {
-        filters.splice(index, 1);
-      }
+      state.filters.splice(filterCount);
+      state.dimensions.splice(dimensionCount);
       throw error;
     }
   }

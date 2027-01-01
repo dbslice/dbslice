@@ -158,6 +158,10 @@ test("a model source adds one removable group and saves its template", async t =
   await open.click();
   await field("dataset").selectOption("simulations");
   await field("result").selectOption({ label: "models" });
+  const preview = JSON.parse(await page.locator("dialog pre").textContent());
+  assert.deepEqual(preview.filters, [
+    { datasetId: "simulations", id: preview.plots[0].data.filterId },
+  ]);
   await add.click();
   await waitForModels(page, 4);
   const spec = await fixture.evaluate(({ context }) => context.toSpec());
@@ -168,6 +172,63 @@ test("a model source adds one removable group and saves its template", async t =
   assert.equal(group.plots, undefined);
   await page.getByRole("button", { name: "Remove plot" }).click();
   assert.equal(await page.locator(".board-box").count(), 0);
+});
+
+test("a pinned profile keeps its cases when the filter clears and can follow again", async t => {
+  const { page, fixture, open, field, add } = await openEditor(t);
+  await open.click();
+  await field("filter").selectOption("low");
+  await field("result").selectOption("series");
+  await field("brushing").selectOption("release");
+  await add.click();
+  const pin = page.getByRole("button", { name: "Pin cases" });
+  await pin.click();
+  const saved = await fixture.evaluate(({ context }) => {
+    const clearLoss = [{ property: "loss", range: [] }];
+    context.getFilter("low").prepareState(clearLoss, { replace: true })();
+    return context.toSpec().boards[0].plots[0];
+  });
+  assert.deepEqual(saved.data, { datasetId: "stator", itemIds: [1] });
+  assert.equal(saved.layout.filterId, "low");
+  assert.equal(saved.layout.updateDuringBrushing, false);
+  assert.equal(await pin.getAttribute("aria-pressed"), "true");
+  await page.locator(".plot-series").waitFor();
+  await pin.click();
+  await page.locator(".plot-series").nth(1).waitFor();
+  assert.equal(await pin.getAttribute("aria-pressed"), "false");
+});
+
+test("cancelling or failing to insert a group leaves its filter and controls unregistered", async t => {
+  const { page, fixture, open, field, dialog, add } = await openEditor(t);
+  const before = await fixture.evaluate(({ context }) => {
+    context.getDataset("simulations").sources.push({
+      type: "gltf",
+      id: "snapshots",
+      urlTemplate: "./items/${itemId}/${time}.glb",
+      dimensions: { time: { min: 0, max: 2, step: 1 } },
+    });
+    window.testBoard.insertPlot = () => {
+      throw new Error("Cannot place group");
+    };
+    return context.toSpec();
+  });
+  for (const cancel of [true, false]) {
+    await open.click();
+    await field("dataset").selectOption("simulations");
+    await field("result").selectOption("source:snapshots");
+    await dialog.getByLabel("time binding").selectOption("new");
+    const preview = JSON.parse(await dialog.locator("pre").textContent());
+    assert.deepEqual(preview.dimensions, [{ name: "time2", value: 0 }]);
+    assert.equal(preview.filters[0].datasetId, "simulations");
+    if (cancel) {
+      await page.keyboard.press("Escape");
+    } else {
+      await add.click();
+      assert.equal(await dialog.getByRole("alert").textContent(), "Cannot place group");
+    }
+    assert.deepEqual(await fixture.evaluate(({ context }) => context.toSpec()), before);
+    assert.equal(await page.locator(".board-box").count(), 0);
+  }
 });
 
 test("a failed WebGL mount leaves no new filter or box and the chooser can retry", async t => {

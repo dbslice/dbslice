@@ -119,6 +119,8 @@ class PlotGroup extends Plot {
     this.ctrl = options.ctrl || null;
     this.autoLayout = options.autoLayout;
     this.controller = options.controller ?? (this.ctrl && directController(this.ctrl));
+    // The controller holds the source. Only the generated children read its files.
+    this.updateDuringBrushing ??= this.controller?.source?.updateDuringBrushing ?? false;
   }
 
   canBindFilter(filter) {
@@ -169,7 +171,7 @@ class PlotGroup extends Plot {
   }
 
   refreshItemIds(data) {
-    if (data.brushing || this.removed) {
+    if (this.removed || !this.acceptsBrushState(data)) {
       return;
     }
 
@@ -202,6 +204,9 @@ class PlotGroup extends Plot {
         layout.title = layout.title.replaceAll("${itemId}", () => itemId);
       }
       const inputs = this.controller.inputs(itemId);
+      if (this.controller.source) {
+        layout.updateDuringBrushing ??= this.updateDuringBrushing;
+      }
       return this.boardServices.createItemBox(
         this.ctrl.type,
         { itemId, layout, ...inputs },

@@ -6,7 +6,7 @@
 import { Component } from "board-box";
 import * as d3 from "d3v7";
 import { icon } from "@fortawesome/fontawesome-svg-core";
-import { faTrashCan, faFilter, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { faTrashCan, faFilter, faPlus, faThumbtack } from "@fortawesome/free-solid-svg-icons";
 import { sourceFromFetchData } from "../core/model/fetchPlotData.js";
 import { savePlotInputs } from "../core/composition/plotInputs.js";
 
@@ -18,7 +18,7 @@ function plotSpec(plot, data) {
   if (!plot.spec && plot.source) {
     throw new TypeError("Saving a source requires a session declaration.");
   }
-  const { title, icons, filterId } = plot.layout;
+  const { title, icons, filterId, updateDuringBrushing } = plot.layout;
   const spec = plot.spec ? { ...plot.spec } : {
     type: plot.componentType,
     data: plot.data,
@@ -29,6 +29,9 @@ function plotSpec(plot, data) {
   }
   if (!plot.spec && filterId != null) {
     spec.layout.filterId = filterId;
+  }
+  if (updateDuringBrushing !== undefined) {
+    spec.layout = { ...spec.layout, updateDuringBrushing };
   }
   if (title !== undefined && title !== spec.layout?.title) {
     spec.layout = { ...spec.layout, title };
@@ -53,7 +56,9 @@ class Plot extends Component {
 
     this.source = options.source ?? sourceFromFetchData(options.fetchData);
     this.checkData = options.checkData;
-    this.updateDuringBrushing = options.updateDuringBrushing ?? this.source?.updateDuringBrushing;
+    this.updateDuringBrushing = options.updateDuringBrushing
+      ?? this.layout.updateDuringBrushing
+      ?? this.source?.updateDuringBrushing;
 
     // A fetch replaces this.data. Retain the original input for board export.
     this.declaredData = this.source ? options.data ?? null : null;
@@ -112,6 +117,7 @@ class Plot extends Component {
     this.setLasts();
     this.captureBoxSharedState();
     this.initBindings();
+    this.updatePinButton();
 
     // Board-box calls update() after make() and may lay out a new child again.
     // Share one update until layout finishes. Standalone plots use the same path.
@@ -150,6 +156,10 @@ class Plot extends Component {
     try {
       if (this._dataFilterId !== undefined) {
         this.bindFilterFromData();
+        // A resize or a pending frame can also reach the live crossfilter data.
+        if (this.filter && !this.acceptsBrushState(this.filter.itemIdsInFilter.state)) {
+          return;
+        }
       }
       await this.updateContent();
     } catch (error) {
@@ -197,13 +207,18 @@ class Plot extends Component {
 
   createPlotArea() {}
 
+  // In-memory plots follow the drag by default. Every plot accepts the final value.
+  acceptsBrushState({ brushing }) {
+    return !brushing || (this.updateDuringBrushing ?? !this.source);
+  }
+
   initBindings() {
     const source = this.source;
     if (source?.dimensionNames) {
       this.bindDimensions({
         names: source.dimensionNames,
-        onChange(name, { brushing }) {
-          if (!brushing || this.updateDuringBrushing) {
+        onChange(name, state) {
+          if (this.acceptsBrushState(state)) {
             this.requestDataUpdate();
           }
         },
@@ -407,7 +422,18 @@ class Plot extends Component {
     const previousFilter = this.filter;
     this.releaseBindings("filter");
     this.filter = filter;
-    this.subscribe(this.filter?.itemIdsInFilter, onChange, "filter");
+    // Each publication supplies a fresh array. Keep the last one this plot
+    // accepted so a pin during a drag captures the cases visible here.
+    this.filteredItemIds = filter?.itemIdsInFilter.state.itemIds;
+    this.updatePinButton();
+    if (onChange) {
+      this.subscribe(filter?.itemIdsInFilter, state => {
+        if (this.acceptsBrushState(state)) {
+          this.filteredItemIds = state.itemIds;
+          return onChange.call(this, state);
+        }
+      }, "filter");
+    }
     this.bindHighlight({ filterId: highlightFilterId });
 
     if (scheduleUpdate && previousFilter !== this.filter && this._updateId > 0) {
@@ -716,7 +742,7 @@ class Plot extends Component {
         .style("align-items", "center");
       header.append("span");
       if (this.icons.length) {
-        header.append("div")
+        const buttons = header.append("div")
           .attr("class", "plot-icons")
           .attr("id", `${this.id}-plot-icons`)
           .style("display", "flex")
@@ -730,6 +756,7 @@ class Plot extends Component {
           .attr("title", entry => entry.label)
           .html(entry => icon(entry.icon).html)
           .on("click", (event, entry) => entry.action());
+        this.pinButton = buttons.filter(entry => entry.icon === faThumbtack).node();
       }
     }
     header.selectChild("span").text(this.layout.title ?? "");
@@ -746,6 +773,12 @@ class Plot extends Component {
           action: () => {
             this.removePlot();
           },
+        });
+      } else if (name === "pin") {
+        icons.push({
+          label: "Pin cases",
+          icon: faThumbtack,
+          action: () => this.togglePin(),
         });
       } else if (name === "filter") {
         icons.push({
@@ -765,6 +798,32 @@ class Plot extends Component {
         });
       }
     });
+  }
+
+  updatePinButton() {
+    if (!this.pinButton) {
+      return;
+    }
+    const id = this.itemSelection?.followFilterId;
+    const target = id && this.getFilterById(id);
+    this.pinButton.hidden = !target || !this.canBindFilter(target);
+    if (this.pinButton.hidden) {
+      return;
+    }
+    this.pinButton.setAttribute("aria-pressed", String(!this.filter));
+    this.pinButton.title = this.filter ? "Pin current cases" : `Follow filter “${id}”`;
+  }
+
+  togglePin() {
+    if (this.pinButton.hidden) {
+      return;
+    }
+    const { fetchByItemIds, fetchByFilter } = this.boxEvents.data;
+    if (this.filter) {
+      fetchByItemIds.state = { itemIds: this.itemSelection.itemIds.slice() };
+    } else {
+      fetchByFilter.state = { filterId: this.itemSelection.followFilterId };
+    }
   }
 
   selectItemIds() {
@@ -831,6 +890,7 @@ class Plot extends Component {
     this._onHighlight = null;
     this.highlightFilter = null;
     this.filter = null;
+    this.filteredItemIds = undefined;
     this.derivedDataStore = null;
   }
 }

@@ -152,6 +152,35 @@ function cleanDecimal(number) {
   return Number.isInteger(number) ? number : Number(number.toPrecision(15));
 }
 
+// Only complete steps from the first file sample are available.
+function lastSampleIndex({ min, max, step }) {
+  return Math.floor(cleanDecimal((max - min) / step));
+}
+
+function fileSample({ min, step }, index) {
+  const sample = min + index * step;
+  // A step that cancels the grid origin can leave a tiny residual in the filename.
+  return Math.abs(sample) <= Math.abs(min) * Number.EPSILON ? 0 : cleanDecimal(sample);
+}
+
+/** A negative multiplier reverses the control limits but keeps the first file as default. */
+export function sourceDimensionRange(axis) {
+  const { multiplier = 1, offset = 0 } = axis;
+  function physicalValue(index) {
+    const scaled = cleanDecimal(fileSample(axis, index) / multiplier);
+    return scaled === offset ? 0 : cleanDecimal(scaled - offset);
+  }
+
+  const value = physicalValue(0);
+  const last = physicalValue(lastSampleIndex(axis));
+  return {
+    min: Math.min(value, last),
+    max: Math.max(value, last),
+    step: cleanDecimal(Math.abs(axis.step / multiplier)),
+    value,
+  };
+}
+
 /**
  * Build the data fields a plot needs before choosing its filter or cases.
  * Resident profiles need only a filter. A single URL carries its own transform.
@@ -178,26 +207,21 @@ export function sourceData(source, dimensions) {
     // Start at the first file sample, expressed in the plot's physical units.
     data.dimensions = {};
     for (const [name, axis] of Object.entries(source.dimensions)) {
-      const { min, multiplier = 1, offset = 0 } = axis;
-      data.dimensions[name] = cleanDecimal(min / multiplier - offset);
+      data.dimensions[name] = sourceDimensionRange(axis).value;
     }
   }
   return data;
 }
 
 /** Apply the offset in physical units, then find the nearest available file value. */
-function sampleValue(value, { min, max, step, offset = 0, multiplier = 1 }) {
+function sampleValue(value, axis) {
+  const { min, step, offset = 0, multiplier = 1 } = axis;
   const fileValue = (value + offset) * multiplier;
   const fractionalIndex = cleanDecimal((fileValue - min) / step);
 
-  // Only complete steps from min have files. Half steps select the higher index.
-  const lastIndex = Math.floor(cleanDecimal((max - min) / step));
-  const sampleIndex = Math.max(0, Math.min(lastIndex, Math.round(fractionalIndex)));
-  const sample = min + sampleIndex * step;
-
-  // A step that cancels the grid origin can leave a tiny residual in the filename.
-  const zeroTolerance = Math.abs(min) * Number.EPSILON;
-  return Math.abs(sample) <= zeroTolerance ? 0 : cleanDecimal(sample);
+  // Half steps select the higher file index, even on a reversed axis.
+  const index = Math.max(0, Math.min(lastSampleIndex(axis), Math.round(fractionalIndex)));
+  return fileSample(axis, index);
 }
 
 export class Source {
@@ -225,8 +249,9 @@ export class Source {
   }
 
   /** Check a registered result without creating a reader or requesting any files. */
-  static checkBinding(spec, { dataset, dimensions = {}, loadData }) {
-    checkDimensions(spec, dimensions);
+  static checkBinding(spec, options) {
+    const { dataset, dimensions = {}, loadData } = options;
+    checkDimensions(spec, dimensions, options);
     if (loadData) {
       if (spec.transform || spec.config) {
         throw new TypeError(
@@ -268,7 +293,8 @@ export class Source {
     });
   }
 
-  constructor(spec, { dataset, readAsset, dimensions = {}, loadData } = {}) {
+  constructor(spec, options = {}) {
+    const { dataset, readAsset, dimensions = {}, loadData } = options;
     // A session has already checked the catalogue and its case membership.
     if (!dataset?.spec || !dataset.sources?.includes(spec)) {
       checkJson(spec, "source");
@@ -282,7 +308,7 @@ export class Source {
       }
     }
 
-    Source.checkBinding(spec, { dataset, dimensions, loadData });
+    Source.checkBinding(spec, options);
     this.id = spec.id;
     this.type = spec.type;
     this.dataset = dataset;

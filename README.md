@@ -482,10 +482,24 @@ leaves selections intact and reads no result files.
 
 If the dataset has no filter, adding the first linked plot creates one.
 A single file needs no filter. Choosing a per-case model adds a group of
-viewers that follows the filter. Where a model has several samples, the
-chooser uses the first sample of each dimension and shows the fixed values.
-Use `context.toSpec()` to save the new plots together with their datasets
-and filters.
+viewers that follows the filter. For each model dimension choose **Fixed**
+to display one sample, **New control** to name a slider or **Use …** to
+share a control already on the Context. The first sample is the default.
+New filters and controls appear in **Plot declaration** before you add them.
+
+For example, give two groups separate `timeA` and `timeB` controls and share
+`station`. Moving either station slider changes both groups. Select **Pin cases**
+in one group and brush a histogram. The pinned group keeps its cases while
+the other follows the brush. Both groups still respond to the station slider.
+Select the pin again to follow the filter. The same action works on SVG and
+WebGL profiles.
+
+In **Add plot**, set **Brush updates** to **Automatic**, **During drag**
+or **On release**. Automatic uses the default for the chosen source.
+The choice applies to both case selection and slider-driven file reads.
+
+Use `context.toSpec()` to [save the session](#saving-a-session) with the
+current control values, pins and filters. The board download saves one board.
 
 ```js
 import { Context } from "dbslice";
@@ -561,6 +575,7 @@ other listeners. An idle board requests no animation frames.
   Each category column uses a single value type.
 - `LineSeries` and `LineSeriesGL` can use `data: { filterId: "cases" }`
   to select profiles from the dataset's `series` by typed `itemId`.
+  Use `data: { datasetId: "stator", itemIds: [7, "A"] }` to pin those cases.
   A plot may provide its own `series`. Metadata plots can supply private
   `data.items` in place of a filter ID.
 - For URLs, pass `{ readAsset, signal }` in the options. The host authorises
@@ -676,9 +691,9 @@ another plot. Each of these is an alternative entry in `dataset.sources`.
 The second entry reads the current rows of the Context's `exitCut` store.
 Use `joinSegments` for mesh cuts. Omit it for rows of `{ x, y }` points.
 
-In-memory and derived profiles update as you drag a brush. File reads
-start on mount and after release. Set `updateDuringBrushing` on the source
-to override this default. Pinned cases keep their selection.
+In-memory and derived profiles update as you drag a brush. Per-case file
+reads start on mount and after release. You can [change this behaviour](#brush-updates)
+for a source or a single view.
 
 The session saves the binding and source declaration, including any inline
 samples. To reopen a session, supply `readAsset` for external files and
@@ -754,11 +769,36 @@ Make a second group with `"time": "timeB"` and keep the station binding.
   at `min` and advance by `step` up to `max`. Ties select the higher sample
   and out-of-range values select the nearest endpoint.
 - A viewer reads through the host on mount and when its file changes.
-  By default, dragging a slider waits for release. Set
-  `updateDuringBrushing: true` on the source for live previews. Changing
-  the sample preserves a chosen camera view.
+  Changing the sample preserves a chosen camera view.
 
-**Saving a session**
+### Brush updates
+
+The filter and sliders publish intermediate values throughout a drag.
+Each receiving plot decides when to use them. Metadata and in-memory
+profiles follow the drag by default. Per-case files normally wait for release.
+
+Set `updateDuringBrushing` on a dataset source to change its default.
+Set `layout.updateDuringBrushing` on a plot or group to override it for
+that view. Use `true` for live previews, `false` to wait for release and
+omit the field to inherit the default. Both settings survive saving and reopening.
+
+For example, this plot previews a file-backed result while another plot
+using the same source can wait for release.
+
+```json
+{
+  "type": "LineSeries",
+  "data": { "filterId": "cases", "sourceId": "exitLoss" },
+  "layout": { "updateDuringBrushing": true }
+}
+```
+
+On a `PlotGroup` the setting controls when viewers enter and leave the group.
+Generated viewers also inherit it for slider changes. Use
+`ctrl.layout.updateDuringBrushing` if the viewers need a different setting.
+Pinning fixes the case IDs. The sliders still work on pinned cases.
+
+### Saving a session
 
 `context.toSpec()` saves all session boards, resources, current dimensions
 and filter selections. A constraint normally appears on its histogram or

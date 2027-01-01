@@ -3,8 +3,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Context } from "../../src/core/Context.js";
 import { Dataset } from "../../src/core/model/Dataset.js";
-import { initLineSelection, selectedLineSeries } from "../../src/plot/LineSeries.js";
+import {
+  initLineSelection, lineColourDomain, selectedLineSeries,
+} from "../../src/plot/LineSeries.js";
 import * as LineSeries from "../../src/plot/LineSeries.js";
 import * as LineSeriesGL from "../../src/plot/LineSeriesGL.js";
 import { validatePlot } from "../../src/plot/validatePlot.js";
@@ -31,6 +34,96 @@ function population() {
 }
 
 for (const definition of [LineSeries, LineSeriesGL]) {
+  test(`${definition.type} can pin the displayed profiles during a deferred brush`, () => {
+    const resources = population();
+    const inputs = { data: { filterId: "first" }, layout: { updateDuringBrushing: false } };
+    const plot = new definition.Component(definition.prepareInputs(inputs, resources));
+    const state = { filters: resources.filters, datasets: [resources.getDataset("A")] };
+    plot.sharedStateByAncestorId = { context: { state } };
+    plot.requestUpdate = () => {};
+    initLineSelection(plot);
+    const filter = plot.filter;
+    filter.itemIdsInFilter.state = { itemIds: ["7"], brushing: false };
+    filter.itemIdsInFilter.state = { itemIds: [7], brushing: true };
+    assert.deepEqual(selectedLineSeries(plot).map(row => row.itemId), ["7"]);
+    plot.itemSelection.select({ itemIds: plot.itemSelection.itemIds });
+    filter.itemIdsInFilter.state = { itemIds: [7], brushing: false };
+    assert.deepEqual(plot.toSpec().data.itemIds, ["7"]);
+    plot.itemSelection.select({ filter });
+    assert.deepEqual(plot.itemSelection.itemIds, [7]);
+    plot.remove();
+  });
+
+  test(`${definition.type} pins typed resident cases and resumes the live filter`, async t => {
+    const series = items.map(({ itemId, x }) => ({ itemId, cKey: x, data: [{ x, y: 5 }] }));
+    const session = {
+      datasets: [{ id: "A", items, series }, { id: "B", items, series }],
+      filters: [{ id: "cases", datasetId: "A" }, { id: "other", datasetId: "B" }],
+      boards: [{ id: "lines", plots: [{ type: definition.type, data: { filterId: "cases" } }] }],
+    };
+    async function open(spec) {
+      const context = new Context();
+      t.after(() => context.dispose());
+      const [board] = await context.addSessionFromSpec(spec);
+      const [box] = board.boxes;
+      const plot = box.component;
+      plot.requestUpdate = () => {};
+      initLineSelection(plot);
+      return { context, box, plot, filter: context.getFilter("cases") };
+    }
+
+    const { context, box, plot, filter } = await open(session);
+    filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [1, 1], brushing: true };
+    assert.deepEqual(plot.itemSelection.itemIds, ["7"]);
+    assert.throws(() => box.fetchDataByItemIds({ itemIds: [8] }), /itemId/);
+    assert.equal(plot.filter, filter);
+    box.fetchDataByItemIds({ itemIds: plot.itemSelection.itemIds });
+    filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [0, 0], brushing: false };
+    assert.equal(filter.itemIdsInFilter.observers.length, 0);
+    assert.equal(plot.highlightFilter, filter);
+    assert.deepEqual(selectedLineSeries(plot), [series[1]]);
+    assert.deepEqual(lineColourDomain(plot), [0, 1]);
+    assert.deepEqual(plot.data.series, series);
+    const saved = context.toSpec();
+    const [line] = saved.boards[0].plots;
+    assert.deepEqual(line.data, { datasetId: "A", itemIds: ["7"] });
+    assert.equal(line.layout.filterId, "cases");
+
+    const reopened = await open(saved);
+    const selection = reopened.plot.itemSelection;
+    assert.equal(reopened.plot.filter, null);
+    assert.equal(reopened.plot.highlightFilter, reopened.filter);
+    assert.deepEqual(selectedLineSeries(reopened.plot), [series[1]]);
+    assert.throws(() => reopened.box.fetchDataByFilter({ filterId: "other" }), /Cannot bind/);
+    reopened.box.fetchDataByFilter({ filterId: selection.followFilterId });
+    assert.deepEqual(selectedLineSeries(reopened.plot), [series[0]]);
+    assert.deepEqual(reopened.plot.toSpec().data, { filterId: "cases" });
+    reopened.box.fetchDataByItemIds({ itemIds: [] });
+    const empty = await open(reopened.context.toSpec());
+    assert.deepEqual(empty.plot.itemSelection.itemIds, []);
+    assert.deepEqual(selectedLineSeries(empty.plot), []);
+    assert.deepEqual(lineColourDomain(empty.plot), [0, 1]);
+  });
+
+  test(`${definition.type} checks resident pins and retains authored series`, () => {
+    const resources = population();
+    const series = [{ itemId: 7, data: [{ x: 0, y: 55 }] }];
+    const pin = { datasetId: "A", itemIds: [7] };
+    const inputs = { data: { ...pin, series } };
+    validatePlot(definition, inputs);
+    const prepared = definition.prepareInputs(inputs, resources);
+    assert.deepEqual(new definition.Component(prepared).toSpec().data, inputs.data);
+    for (const data of [
+      { datasetId: "A" }, { itemIds: [] }, { ...pin, filterId: "first" },
+      { ...pin, maxItems: 1 }, { ...pin, itemIds: [7, 7] },
+    ]) {
+      assert.throws(() => validatePlot(definition, { data }), TypeError);
+    }
+    const prepare = data => definition.prepareInputs({ data }, resources);
+    assert.throws(() => prepare({ ...pin, itemIds: [8] }), /itemId/);
+    assert.throws(() => prepare({ ...pin, datasetId: "missing" }), /dataset/);
+  });
+
   test(`${definition.type} refuses a different dataset with overlapping case IDs`, () => {
     const resources = population();
     const [first, next, other] = resources.filters;
@@ -39,7 +132,9 @@ for (const definition of [LineSeries, LineSeriesGL]) {
       validatePlot(definition, inputs);
       const prepared = definition.prepareInputs(inputs, resources);
       const plot = new definition.Component(prepared);
-      plot.sharedStateByAncestorId = { context: { state: { filters: resources.filters } } };
+      const state = { filters: resources.filters, datasets: [resources.getDataset("A")] };
+      plot.sharedStateByAncestorId = { context: { state } };
+      plot.requestUpdate = () => {};
       initLineSelection(plot);
       return plot;
     }
@@ -55,6 +150,13 @@ for (const definition of [LineSeries, LineSeriesGL]) {
     assert.equal(other.itemIdsInFilter.observers.length, 0);
     assert.equal(plot.canBindFilter(next), true);
     plot.bindFilter({ filterId: "next" });
+    assert.equal(plot.highlightFilter, first);
+    assert.equal(plot.itemSelection.followFilterId, "next");
+    assert.deepEqual(plot.itemSelection.itemIds, ["7"]);
+    plot.itemSelection.select({ itemIds: plot.itemSelection.itemIds });
+    assert.equal(plot.itemSelection.followFilterId, "next");
+    assert.equal(plot.highlightFilter, first);
+    plot.itemSelection.select({ filter: next });
     assert.equal(plot.highlightFilter, first);
     const selected = selectedLineSeries(plot);
     assert.deepEqual(selected, [{ itemId: "7", data: [{ x: 1, y: 10 }] }]);

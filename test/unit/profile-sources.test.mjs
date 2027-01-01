@@ -221,6 +221,24 @@ test("a source can override the default brushing policy for file reads", async t
   assert.equal(readAsset.mock.callCount(), 4);
 });
 
+test("a profile plot can override a source in either direction without changing it", async t => {
+  for (const live of [false, true]) {
+    const spec = session(data, { ...source, updateDuringBrushing: !live });
+    spec.boards[0].plots[0].layout = { updateDuringBrushing: live };
+    const context = createContext(t);
+    const readAsset = t.mock.fn(() => samples);
+    const [board] = await context.addSessionFromSpec(spec, { readAsset });
+    const plot = bind(board);
+    await plot.getData();
+    plot.filter.itemIdsInFilter.state = { itemIds: [7], brushing: true };
+    assert.equal(plot.fetchDataNow, live);
+    plot.filter.itemIdsInFilter.state = { itemIds: [7], brushing: false };
+    assert.equal(await plot.getData(), true);
+    assert.deepEqual(plot.data.series.map(row => row.itemId), [7]);
+    assert.deepEqual(context.toSpec(), readSessionSpec(spec));
+  }
+});
+
 test("inline source declarations reject mixed origins, duplicate and unknown cases", async t => {
   const row = memory.data.series[0];
   for (const fields of [

@@ -16,8 +16,9 @@ export const margin = {
 
 export const commonLayout = {
   title: { type: "string" },
-  icons: { type: "array", items: { enum: ["remove", "filter", "add"] } },
+  icons: { type: "array", items: { enum: ["remove", "filter", "add", "pin"] } },
   highlightItems: { type: "boolean" },
+  updateDuringBrushing: { type: "boolean" },
 };
 
 export const emptyState = { type: "object", additionalProperties: false, properties: {} };
@@ -165,16 +166,12 @@ export const lineLayout = {
 const lineSelection = {
   type: "object",
   additionalProperties: false,
-  if: { required: ["sourceId"] },
-  then: {
-    description: "Choose a filterId or pin itemIds on a datasetId for this source.",
-    oneOf: [{ required: ["filterId"] }, { required: ["datasetId", "itemIds"] }],
-    not: { required: ["series"] },
-  },
-  else: { anyOf: [{ required: ["series"] }, { required: ["filterId"] }] },
+  description: "Supply series, follow a filterId or pin itemIds on a datasetId.",
+  anyOf: [{ required: ["series"] }, { required: ["filterId"] }, { required: ["datasetId"] }],
+  not: { anyOf: [{ required: ["sourceId", "series"] }, { required: ["filterId", "datasetId"] }] },
   dependentRequired: {
-    datasetId: ["sourceId", "itemIds"],
-    itemIds: ["sourceId", "datasetId"],
+    datasetId: ["itemIds"],
+    itemIds: ["datasetId"],
     maxItems: ["sourceId"],
   },
   properties: {

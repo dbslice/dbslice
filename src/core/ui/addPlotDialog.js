@@ -1,12 +1,13 @@
 // Choose a dataset, a result and a compatible plot on an editable board.
 //
 // openAddPlotDialog reads the current catalogue without resolving any files.
-// Only submission sends the declaration and optional new filter to the board.
+// Only submission sends the declaration and any new filters or controls to Context.
 
-import { sourceData } from "../model/Source.js";
+import { sourceData, sourceDimensionRange } from "../model/Source.js";
 import { filterPlotSpec, metadataChoices } from "../../plot/filterPlots.js";
 import { sourcePlots } from "../../plot/getComponentFromType.js";
 import { metadataFields } from "./metadataFields.js";
+import { dimensionFields } from "./dimensionFields.js";
 
 function option(menu, value, title = value) {
   const item = menu.ownerDocument.createElement("option");
@@ -38,26 +39,40 @@ function describeSource(source) {
     parts.push(source.data ? "In memory" : "Derived");
   }
   for (const [name, axis] of Object.entries(source.dimensions ?? {})) {
-    parts.push(`${name} ${axis.min}–${axis.max} (step ${axis.step})`);
+    const { min, max, step } = sourceDimensionRange(axis);
+    parts.push(`${name} ${min}–${max} (step ${step})`);
   }
   return parts.join(" · ");
 }
 
-function sourcePlotSpec(definition, source, filterId) {
+function sourcePlotSpec(definition, source, filterId, dimensions) {
   const { type, templateSchema } = definition;
-  const data = sourceData(source);
+  const data = sourceData(source, dimensions?.bindings);
   const title = source?.title ?? source?.id ?? definition.title;
-  const layout = { title, icons: ["remove"] };
+  const icons = source?.url ? ["remove"] : ["pin", "remove"];
+  const layout = { title, icons };
   if (source?.url) {
     return { type, data, layout };
   }
   if (templateSchema) {
-    return {
+    const group = {
       type: "PlotGroup",
       data: { filterId },
       layout,
       ctrl: { type, data, layout: { title: "${itemId}" } },
     };
+    const sliders = dimensions?.sliders;
+    if (sliders?.length) {
+      // Controls persist in the group even when the case selection is empty.
+      group.plots = [{
+        type: "DimensionSliders",
+        position: { width: 224, height: 32 + 26 * sliders.length },
+        data: { sliders },
+      }];
+      group.ctrl.position = { width: 166, height: 202 };
+      group.ctrl.layout.margin = { top: 4, right: 0, bottom: 0, left: 0 };
+    }
+    return group;
   }
   return { type, data: { filterId, ...data }, layout };
 }
@@ -79,6 +94,13 @@ export function openAddPlotDialog(board, host) {
         <p class="selection"></p>
         <label>Plot<select name="plot"></select></label>
         <div class="fields"></div>
+        <label class="brush-updates">Brush updates
+          <select name="brushing">
+            <option value="">Automatic</option>
+            <option value="live">During drag</option>
+            <option value="release">On release</option>
+          </select>
+        </label>
         <details><summary>Plot declaration</summary><pre></pre></details>
         <p role="alert"></p>
       </div>
@@ -88,7 +110,7 @@ export function openAddPlotDialog(board, host) {
       </footer>
     </form>`;
   const form = dialog.querySelector("form");
-  const { dataset, result, filter, plot } = form.elements;
+  const { dataset, result, filter, plot, brushing } = form.elements;
   const options = form.querySelector(".options");
   const description = form.querySelector(".description");
   const selection = form.querySelector(".selection");
@@ -102,6 +124,7 @@ export function openAddPlotDialog(board, host) {
   let matches;
   let choices;
   let readProperties;
+  let readDimensions;
   let declaration;
 
   function chooseDataset() {
@@ -151,11 +174,6 @@ export function openAddPlotDialog(board, host) {
     } else {
       description.textContent = describeSource(source);
       choices = sourcePlots(source, table).map(definition => ({ definition }));
-      const { dimensions } = sourceData(source);
-      if (choices.length && dimensions) {
-        const values = Object.entries(dimensions).map(([name, value]) => name + " = " + value);
-        description.textContent += " · Fixed at " + values.join(", ");
-      }
     }
 
     plot.replaceChildren();
@@ -178,8 +196,13 @@ export function openAddPlotDialog(board, host) {
 
   function choosePlot() {
     const choice = choices[plot.selectedIndex];
+    brushing.parentElement.hidden = !choice || !!source?.url;
+    brushing.value = "";
     fields.replaceChildren();
     readProperties = choice?.fields ? metadataFields(fields, choice) : null;
+    readDimensions = choice && Object.keys(source?.dimensions ?? {}).length
+      ? dimensionFields(fields, source.dimensions, state.dimensions)
+      : null;
     for (const input of fields.querySelectorAll('input[type="checkbox"]:enabled')) {
       input.checked = true;
     }
@@ -200,17 +223,29 @@ export function openAddPlotDialog(board, host) {
     const missing = choice.fields?.find(field =>
       field.required && field.array && !properties[field.name].length
     );
-    if (missing) {
-      problem.textContent = `Choose at least one property for ${missing.label}.`;
+    const dimensions = readDimensions?.();
+    if (missing || dimensions?.error) {
+      problem.textContent = dimensions?.error ?? `Choose at least one property for ${missing.label}.`;
       details.hidden = true;
       submit.disabled = true;
       declaration = null;
       return;
     }
-    declaration = readProperties
+    const selected = readProperties
       ? filterPlotSpec(choice, filter.value, properties)
-      : sourcePlotSpec(choice.definition, source, filter.value);
-    details.querySelector("pre").textContent = JSON.stringify(declaration, null, 2);
+      : sourcePlotSpec(choice.definition, source, filter.value, dimensions);
+    if (brushing.value) {
+      selected.layout.updateDuringBrushing = brushing.value === "live";
+    }
+    declaration = { type: "Board", id: board.specId, plots: [selected] };
+    if (selected.data.filterId && !matches.length) {
+      declaration.filters = [{ id: filter.value, datasetId: table.id }];
+    }
+    if (dimensions?.additions.length) {
+      declaration.dimensions = dimensions.additions;
+    }
+    const preview = declaration.filters || declaration.dimensions ? declaration : selected;
+    details.querySelector("pre").textContent = JSON.stringify(preview, null, 2);
   }
 
   form.onsubmit = async event => {
@@ -220,11 +255,8 @@ export function openAddPlotDialog(board, host) {
     }
     submit.disabled = true;
     options.inert = true;
-    const newFilter = !source?.url && !matches.length
-      ? { id: filter.value, datasetId: table.id }
-      : null;
     try {
-      await services.addSelectedPlot(board, declaration, newFilter, lifetime.signal);
+      await services.addSelectedPlot(board, declaration, lifetime.signal);
       dialog.close();
     } catch (error) {
       if (!dialog.open) {
@@ -244,7 +276,13 @@ export function openAddPlotDialog(board, host) {
     updateDeclaration();
   };
   plot.onchange = choosePlot;
+  brushing.onchange = updateDeclaration;
   fields.onchange = updateDeclaration;
+  fields.oninput = event => {
+    if (event.target.matches('input[type="text"], input[type="number"]')) {
+      updateDeclaration();
+    }
+  };
   form.querySelector('[type="button"]').onclick = () => {
     lifetime.abort();
     dialog.close();

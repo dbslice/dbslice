@@ -85,18 +85,22 @@ export function prepareLineInputs(type, inputs, resources) {
     }
     return prepared;
   }
-  if (!data.filterId) {
+  if (!data.filterId && !data.datasetId) {
     checkProfiles(data);
     return prepared;
   }
 
-  const filter = resources.getFilter(data.filterId);
-  if (!filter) {
+  const filter = data.filterId && resources.getFilter(data.filterId);
+  if (data.filterId && !filter) {
     throw new TypeError(`Unknown filter "${data.filterId}".`);
   }
-  const dataset = resources.getDataset(filter.datasetId);
+  const datasetId = filter?.datasetId ?? data.datasetId;
+  const dataset = resources.getDataset(datasetId);
   if (!dataset?.data) {
-    throw new TypeError(`Missing dataset for filter "${data.filterId}".`);
+    throw new TypeError(`Missing dataset "${datasetId}" for ${type}.`);
+  }
+  if (data.itemIds) {
+    checkSourceItems(dataset, data.itemIds);
   }
   const series = data.series ?? dataset.series;
   if (!series) {
@@ -687,7 +691,10 @@ export function canBindLineFilter(plot, filter) {
 export function initLineSelection(plot) {
   if (!plot.source) {
     plot.bindFilterFromData();
-    plot.profileDatasetId = plot.filter?.datasetId;
+    plot.profileDatasetId = plot.filter?.datasetId ?? plot.data.datasetId;
+    if (plot.profileDatasetId && plot.data.series) {
+      plot.itemSelection = new ItemSelection(plot, plot.data, () => plot.requestUpdate());
+    }
     return;
   }
   const binding = plot.fetchData ?? plot.declaredData;
@@ -701,11 +708,15 @@ export function initLineSelection(plot) {
 /** Sources already apply the selection when reading. Filter resident plot data here. */
 export function selectedLineSeries(plot) {
   const series = plot.data?.series ?? [];
-  if (plot.source || !plot.filter) {
+  if (plot.source) {
+    return series;
+  }
+  const ids = plot.itemSelection?.itemIds ?? plot.filteredItemIds;
+  if (!ids) {
     return series;
   }
   // Preserve sample coordinates, typed IDs and the original series order.
-  const selected = new Set(plot.filter.itemIdsInFilter.state.itemIds);
+  const selected = new Set(ids);
   return series.filter(profile => selected.has(profile.itemId));
 }
 
@@ -730,7 +741,7 @@ export function lineColourDomain(plot) {
   if (!fullSeries) {
     const filter = plot.filter ?? plot.highlightFilter;
     const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
-    if (domain || plot.source || !plot.filter) {
+    if (domain || plot.source || (!plot.filter && !plot.itemSelection)) {
       return domain;
     }
     fullSeries = plot.data?.series ?? [];

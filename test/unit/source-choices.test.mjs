@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Context, Dataset, validatePlot } from "dbslice";
-import { sourceData } from "../../src/core/model/Source.js";
+import { Source, sourceData, sourceDimensionRange } from "../../src/core/model/Source.js";
 import { sourcePlots } from "../../src/plot/getComponentFromType.js";
 
 const items = [{ itemId: 0, region: "hub" }];
@@ -19,6 +19,51 @@ const field = {
 function types(source, dataset) {
   return sourcePlots(source, dataset).map(plot => plot.type);
 }
+
+test("physical controls span only reachable samples and start at the first file", async () => {
+  const axis = { min: 1, max: 8, step: 2, multiplier: 2, offset: 1 };
+  assert.deepEqual(sourceDimensionRange(axis), { min: -0.5, max: 2.5, step: 1, value: -0.5 });
+  const single = { min: 0.3, max: 0.3, step: 0.1, multiplier: 0.1, offset: 3 };
+  assert.deepEqual(sourceDimensionRange(single), { min: 0, max: 0, step: 1, value: 0 });
+
+  const time = { min: -0.3, max: 0, step: 0.1, multiplier: -0.5, offset: 0.1 };
+  const range = sourceDimensionRange(time);
+  assert.deepEqual(range, { min: -0.1, max: 0.5, step: 0.2, value: 0.5 });
+  const spec = { ...field, dimensions: { time } };
+  assert.equal(sourceData(spec).dimensions.time, range.value);
+  const source = new Source(spec, {
+    dimensions: { time: "clock" },
+    readAsset: url => url,
+    loadData: ({ url }, readAsset) => readAsset(url),
+  });
+  for (const [value, file] of [[range.max, "-0.3"], [range.min, "0"]]) {
+    const dimensions = [{ name: "clock", state: { value } }];
+    assert.equal(await source.readItem({ itemId: 7, dimensions }), `./7/${file}.tm3`);
+  }
+});
+
+test("a viewer binding can refer to live or pending controls and rejects unknown names", () => {
+  const controls = new Map([
+    ["station", { state: { value: 0 } }],
+    ["timeA", { name: "timeA", value: -0.8 }],
+  ]);
+  const spec = {
+    ...field,
+    urlTemplate: "./${itemId}/${time}_${station}.tm3",
+    dimensions: { ...field.dimensions, station: { min: 0, max: 1, step: 1 } },
+  };
+  const check = dimensions => Source.checkBinding(spec, {
+    dimensions,
+    getDimension: name => controls.get(name),
+    loadData() {},
+  });
+  check({ time: "timeA", station: "station" });
+  check({ time: "timeA", station: 0 });
+  assert.throws(
+    () => check({ time: "timeB", station: "station" }),
+    /Unknown Context dimension "timeB"/
+  );
+});
 
 test("single files preserve the transform in the declaration and need no case binding", () => {
   const csv = { url: "profile.csv", transform: "lineSeriesFromCsv", config: { xProperty: "span" } };

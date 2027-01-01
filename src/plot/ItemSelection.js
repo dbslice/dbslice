@@ -1,7 +1,7 @@
 // Keep the live membership of a line plot or viewer group separate from its specification.
 //
 // ItemSelection tracks filtered or explicit IDs and saves deliberate edits.
-// A named source stays on its dataset when the user changes membership.
+// Plot.bindFilter supplies the most recent selection the plot accepted.
 
 import { checkSourceItems } from "../core/model/Source.js";
 
@@ -15,7 +15,17 @@ class ItemSelection {
     const sourceFilterId = binding.filterId ?? plot.layout.filterId ?? plot.ctrl?.layout?.filterId;
     const filter = plot.getFilterById(sourceFilterId);
     this.datasetId = binding.datasetId ?? filter?.datasetId;
-    this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? binding.filterId;
+    this.highlightFilterId = plot.ctrl?.layout?.filterId
+      ?? plot.layout.filterId ?? binding.filterId;
+    this.lastFilterId = binding.filterId ?? this.highlightFilterId;
+    this.resident = binding.series != null;
+
+    // Resident profiles already subscribe through bindFilterFromData. Keep the
+    // full series on the plot, even when its opening selection is empty.
+    if (this.resident) {
+      this.pinnedIds = binding.itemIds?.slice();
+      return;
+    }
 
     // On a named source, a filterId in the data binding selects cases.
     // Direct fetchData settings can also use that field for hover alone.
@@ -29,50 +39,55 @@ class ItemSelection {
     }
   }
 
+  get followFilterId() {
+    return this.plot.filter?.id ?? this.lastFilterId;
+  }
+
+  get itemIds() {
+    return this.plot.filteredItemIds ?? this.pinnedIds;
+  }
+
   select({ filter, itemIds: explicitIds }, initial = false) {
     if (this.plot.removed) {
       return;
     }
 
-    const selectedIds = filter ? filter.itemIdsInFilter.state.itemIds : explicitIds;
-    if (!initial && !filter && this.binding.sourceId) {
-      checkSourceItems(this.dataset, selectedIds);
+    if (!initial && !filter && (this.binding.sourceId || this.resident)) {
+      checkSourceItems(this.dataset, explicitIds);
     }
 
     // Line plots follow the initial filter by default. Session groups opt in explicitly.
     // A direct group without that option takes a snapshot of the initial IDs.
     const followMembership = !initial || (this.binding.autoFetchOnFilterChange ?? !this.plot.ctrl);
 
-    // Switching filters also switches highlights. Pinning IDs keeps the previous link.
-    const highlightFilterId = filter && !initial ? filter.id : this.highlightFilterId;
+    // Resuming the same selection preserves an independent hover binding.
+    const followFilterId = filter?.id ?? this.followFilterId;
+    const switching = filter && !initial && filter.id !== this.followFilterId;
+    const previous = this.plot.highlightFilter?.id ?? this.highlightFilterId;
+    const highlightFilterId = switching ? filter.id : previous;
     this.plot.bindFilter({
       filterId: filter?.id,
       highlightFilterId,
-      onChange: followMembership ? (change) => this.membershipChanged(change) : null,
+      onChange: followMembership ? this.onChange : null,
     });
 
+    this.lastFilterId = followFilterId;
     this.highlightFilterId = highlightFilterId;
     this.datasetId = filter?.datasetId ?? this.datasetId;
-    this.itemIds = selectedIds?.slice() ?? [];
+    this.pinnedIds = explicitIds?.slice() ?? [];
     if (!initial) {
       this.selectionChanged = true;
-      this.onChange(this.itemIds);
-    }
-  }
-
-  membershipChanged({ itemIds, brushing }) {
-    if (!brushing || this.plot.updateDuringBrushing) {
-      this.itemIds = itemIds.slice();
-      this.onChange(this.itemIds);
+      this.onChange();
     }
   }
 
   /** Keep the source declaration when a user changes or pins the selection. */
   updateSpec(spec) {
-    if (!this.selectionChanged) {
+    const { filter } = this.plot;
+    const rebound = this.resident && filter && filter.id !== spec.data.filterId;
+    if (!this.selectionChanged && !rebound) {
       return spec;
     }
-    const { filter } = this.plot;
     const data = spec.data;
     if (filter) {
       data.filterId = filter.id;
@@ -81,20 +96,26 @@ class ItemSelection {
     } else {
       delete data.filterId;
       data.itemIds = this.itemIds.slice();
-      if (this.binding.sourceId) {
+      if (this.binding.sourceId || this.resident) {
         data.datasetId = this.datasetId;
       }
     }
     // Pinned cases still share hover with their original filter.
-    if (this.highlightFilterId != null &&
-      (spec.layout?.filterId !== undefined || this.highlightFilterId !== data.filterId)) {
-      spec.layout = { ...spec.layout, filterId: this.highlightFilterId };
+    const highlightFilterId = this.plot.highlightFilter?.id ?? this.highlightFilterId;
+    if (highlightFilterId != null &&
+      (spec.layout?.filterId !== undefined || highlightFilterId !== data.filterId)) {
+      spec.layout = { ...spec.layout, filterId: highlightFilterId };
     }
     return spec;
   }
 
   /** Save a deliberate change of source in the legacy board format. */
   saveTo(description) {
+    if (this.resident) {
+      description.data = { ...description.data };
+      this.updateSpec(description);
+      return;
+    }
     if (!this.selectionChanged) {
       return;
     }

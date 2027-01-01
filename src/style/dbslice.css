@@ -32,7 +32,7 @@
   text-align: left;
 }
 
-.plot-title .plot-icon {
+.plot-title .plot-icon:where(:not([hidden])) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -48,6 +48,27 @@
 
 .plot-title .plot-icon:hover {
   background: #e9f1f8;
+}
+
+.plot-title .plot-icon[aria-pressed="true"] {
+  background: #e9f1f8;
+  color: #2457a6;
+}
+
+.dim-slider-container {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dim-slider-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dim-slider {
+  min-width: 0;
+  accent-color: #497ba4;
 }
 
 .plot-title .plot-icon svg {
@@ -121,7 +142,7 @@
   font-weight: 600;
 }
 
-.dbslice-add-plot :is(select, button) {
+.dbslice-add-plot :is(select, button, .dimension input) {
   padding: 8px 10px;
   border: 1px solid #bcb7ad;
   border-radius: 4px;
@@ -145,6 +166,34 @@
 .dbslice-add-plot fieldset label {
   margin: 0;
   font-weight: 400;
+}
+
+.dbslice-add-plot .dimension {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dbslice-add-plot .dimension :is(select, input) {
+  min-width: 0;
+  margin: 0;
+}
+
+.dbslice-add-plot .dimension input[type="text"] {
+  grid-column: 1 / -1;
+}
+
+.dbslice-add-plot .brush-updates:where(:not([hidden])) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dbslice-add-plot .brush-updates select {
+  width: auto;
+  margin: 0;
 }
 
 .dbslice-add-plot p {

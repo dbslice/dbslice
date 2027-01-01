@@ -7,7 +7,7 @@ import { getPlotDefinition } from "../../plot/getComponentFromType.js";
 import { checkFields, checkJson, checkSchema } from "../model/checkJson.js";
 import { Dataset } from "../model/Dataset.js";
 import { Filter } from "../model/Filter.js";
-import { lookupSource } from "../model/Source.js";
+import { checkSourceItems, lookupSource } from "../model/Source.js";
 import { sessionSchema } from "./sessionSchema.js";
 
 const resourceKeys = ["datasets", "filters", "dimensions"];
@@ -90,6 +90,14 @@ function checkPlot(plot, resources, path, parentData) {
   try {
     if (resources && data?.sourceId) {
       lookupSource(data, resources, parentData);
+    } else if (resources && data?.datasetId && !ctrl) {
+      const dataset = resources.getDataset(data.datasetId);
+      if (!dataset) {
+        throw new TypeError(`Unknown dataset "${data.datasetId}".`);
+      }
+      if (data.itemIds) {
+        checkSourceItems(dataset, data.itemIds);
+      }
     }
     getPlotDefinition(type).prepareInputs?.(inputs);
   } catch (error) {

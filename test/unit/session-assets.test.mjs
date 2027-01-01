@@ -70,6 +70,8 @@ test("viewer templates must resolve one dataset, its cases and all dimension nam
   const extraAxis = { ...binding, dimensions: { ...binding.dimensions, x: 1 } };
   const unknownClock = { ...selected.data, dimensions: { time: "missing", station: 0 } };
   const invalidPlots = {
+    "invalid group brush setting": { ...groupSpec, layout: { updateDuringBrushing: "false" } },
+    "invalid viewer brush setting": { ...selected, layout: { updateDuringBrushing: 1 } },
     "pinned group without dataset": { ...groupSpec, data: { itemIds: [0] } },
     "group pins numeric ID as text": { ...groupSpec, data: { datasetId: "cases", itemIds: ["0"] } },
     "dataset alongside filter": { ...groupSpec, data: { datasetId: "cases", filterId: "visible" } },

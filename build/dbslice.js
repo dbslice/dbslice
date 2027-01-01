@@ -18004,6 +18004,11 @@ var faPlus = {
   iconName: 'plus',
   icon: [448, 512, [10133, 61543, "add"], "2b", "M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32V224H48c-17.7 0-32 14.3-32 32s14.3 32 32 32H192V432c0 17.7 14.3 32 32 32s32-14.3 32-32V288H400c17.7 0 32-14.3 32-32s-14.3-32-32-32H256V80z"]
 };
+var faThumbtack = {
+  prefix: 'fas',
+  iconName: 'thumbtack',
+  icon: [384, 512, [128204, 128392, "thumb-tack"], "f08d", "M32 32C32 14.3 46.3 0 64 0H320c17.7 0 32 14.3 32 32s-14.3 32-32 32H290.5l11.4 148.2c36.7 19.9 65.7 53.2 79.5 94.7l1 3c3.3 9.8 1.6 20.5-4.4 28.8s-15.7 13.3-26 13.3H32c-10.3 0-19.9-4.9-26-13.3s-7.7-19.1-4.4-28.8l1-3c13.8-41.5 42.8-74.8 79.5-94.7L93.5 64H64C46.3 64 32 49.7 32 32zM160 384h64v96c0 17.7-14.3 32-32 32s-32-14.3-32-32V384z"]
+};
 
 // Read per-case results in order and adapt direct JavaScript requests.
 
@@ -18264,7 +18269,7 @@ function plotSpec(plot, data) {
   if (!plot.spec && plot.source) {
     throw new TypeError("Saving a source requires a session declaration.");
   }
-  const { title, icons, filterId } = plot.layout;
+  const { title, icons, filterId, updateDuringBrushing } = plot.layout;
   const spec = plot.spec ? { ...plot.spec } : {
     type: plot.componentType,
     data: plot.data,
@@ -18275,6 +18280,9 @@ function plotSpec(plot, data) {
   }
   if (!plot.spec && filterId != null) {
     spec.layout.filterId = filterId;
+  }
+  if (updateDuringBrushing !== undefined) {
+    spec.layout = { ...spec.layout, updateDuringBrushing };
   }
   if (title !== undefined && title !== spec.layout?.title) {
     spec.layout = { ...spec.layout, title };
@@ -18299,7 +18307,9 @@ class Plot extends Component$a {
 
     this.source = options.source ?? sourceFromFetchData(options.fetchData);
     this.checkData = options.checkData;
-    this.updateDuringBrushing = options.updateDuringBrushing ?? this.source?.updateDuringBrushing;
+    this.updateDuringBrushing = options.updateDuringBrushing
+      ?? this.layout.updateDuringBrushing
+      ?? this.source?.updateDuringBrushing;
 
     // A fetch replaces this.data. Retain the original input for board export.
     this.declaredData = this.source ? options.data ?? null : null;
@@ -18358,6 +18368,7 @@ class Plot extends Component$a {
     this.setLasts();
     this.captureBoxSharedState();
     this.initBindings();
+    this.updatePinButton();
 
     // Board-box calls update() after make() and may lay out a new child again.
     // Share one update until layout finishes. Standalone plots use the same path.
@@ -18396,6 +18407,10 @@ class Plot extends Component$a {
     try {
       if (this._dataFilterId !== undefined) {
         this.bindFilterFromData();
+        // A resize or a pending frame can also reach the live crossfilter data.
+        if (this.filter && !this.acceptsBrushState(this.filter.itemIdsInFilter.state)) {
+          return;
+        }
       }
       await this.updateContent();
     } catch (error) {
@@ -18443,13 +18458,18 @@ class Plot extends Component$a {
 
   createPlotArea() {}
 
+  // In-memory plots follow the drag by default. Every plot accepts the final value.
+  acceptsBrushState({ brushing }) {
+    return !brushing || (this.updateDuringBrushing ?? !this.source);
+  }
+
   initBindings() {
     const source = this.source;
     if (source?.dimensionNames) {
       this.bindDimensions({
         names: source.dimensionNames,
-        onChange(name, { brushing }) {
-          if (!brushing || this.updateDuringBrushing) {
+        onChange(name, state) {
+          if (this.acceptsBrushState(state)) {
             this.requestDataUpdate();
           }
         },
@@ -18653,7 +18673,18 @@ class Plot extends Component$a {
     const previousFilter = this.filter;
     this.releaseBindings("filter");
     this.filter = filter;
-    this.subscribe(this.filter?.itemIdsInFilter, onChange, "filter");
+    // Each publication supplies a fresh array. Keep the last one this plot
+    // accepted so a pin during a drag captures the cases visible here.
+    this.filteredItemIds = filter?.itemIdsInFilter.state.itemIds;
+    this.updatePinButton();
+    if (onChange) {
+      this.subscribe(filter?.itemIdsInFilter, state => {
+        if (this.acceptsBrushState(state)) {
+          this.filteredItemIds = state.itemIds;
+          return onChange.call(this, state);
+        }
+      }, "filter");
+    }
     this.bindHighlight({ filterId: highlightFilterId });
 
     if (scheduleUpdate && previousFilter !== this.filter && this._updateId > 0) {
@@ -18962,7 +18993,7 @@ class Plot extends Component$a {
         .style("align-items", "center");
       header.append("span");
       if (this.icons.length) {
-        header.append("div")
+        const buttons = header.append("div")
           .attr("class", "plot-icons")
           .attr("id", `${this.id}-plot-icons`)
           .style("display", "flex")
@@ -18976,6 +19007,7 @@ class Plot extends Component$a {
           .attr("title", entry => entry.label)
           .html(entry => icon(entry.icon).html)
           .on("click", (event, entry) => entry.action());
+        this.pinButton = buttons.filter(entry => entry.icon === faThumbtack).node();
       }
     }
     header.selectChild("span").text(this.layout.title ?? "");
@@ -18992,6 +19024,12 @@ class Plot extends Component$a {
           action: () => {
             this.removePlot();
           },
+        });
+      } else if (name === "pin") {
+        icons.push({
+          label: "Pin cases",
+          icon: faThumbtack,
+          action: () => this.togglePin(),
         });
       } else if (name === "filter") {
         icons.push({
@@ -19011,6 +19049,32 @@ class Plot extends Component$a {
         });
       }
     });
+  }
+
+  updatePinButton() {
+    if (!this.pinButton) {
+      return;
+    }
+    const id = this.itemSelection?.followFilterId;
+    const target = id && this.getFilterById(id);
+    this.pinButton.hidden = !target || !this.canBindFilter(target);
+    if (this.pinButton.hidden) {
+      return;
+    }
+    this.pinButton.setAttribute("aria-pressed", String(!this.filter));
+    this.pinButton.title = this.filter ? "Pin current cases" : `Follow filter “${id}”`;
+  }
+
+  togglePin() {
+    if (this.pinButton.hidden) {
+      return;
+    }
+    const { fetchByItemIds, fetchByFilter } = this.boxEvents.data;
+    if (this.filter) {
+      fetchByItemIds.state = { itemIds: this.itemSelection.itemIds.slice() };
+    } else {
+      fetchByFilter.state = { filterId: this.itemSelection.followFilterId };
+    }
   }
 
   selectItemIds() {
@@ -19077,6 +19141,7 @@ class Plot extends Component$a {
     this._onHighlight = null;
     this.highlightFilter = null;
     this.filter = null;
+    this.filteredItemIds = undefined;
     this.derivedDataStore = null;
   }
 }
@@ -21210,6 +21275,35 @@ function cleanDecimal(number) {
   return Number.isInteger(number) ? number : Number(number.toPrecision(15));
 }
 
+// Only complete steps from the first file sample are available.
+function lastSampleIndex({ min, max, step }) {
+  return Math.floor(cleanDecimal((max - min) / step));
+}
+
+function fileSample({ min, step }, index) {
+  const sample = min + index * step;
+  // A step that cancels the grid origin can leave a tiny residual in the filename.
+  return Math.abs(sample) <= Math.abs(min) * Number.EPSILON ? 0 : cleanDecimal(sample);
+}
+
+/** A negative multiplier reverses the control limits but keeps the first file as default. */
+function sourceDimensionRange(axis) {
+  const { multiplier = 1, offset = 0 } = axis;
+  function physicalValue(index) {
+    const scaled = cleanDecimal(fileSample(axis, index) / multiplier);
+    return scaled === offset ? 0 : cleanDecimal(scaled - offset);
+  }
+
+  const value = physicalValue(0);
+  const last = physicalValue(lastSampleIndex(axis));
+  return {
+    min: Math.min(value, last),
+    max: Math.max(value, last),
+    step: cleanDecimal(Math.abs(axis.step / multiplier)),
+    value,
+  };
+}
+
 /**
  * Build the data fields a plot needs before choosing its filter or cases.
  * Resident profiles need only a filter. A single URL carries its own transform.
@@ -21236,26 +21330,21 @@ function sourceData(source, dimensions) {
     // Start at the first file sample, expressed in the plot's physical units.
     data.dimensions = {};
     for (const [name, axis] of Object.entries(source.dimensions)) {
-      const { min, multiplier = 1, offset = 0 } = axis;
-      data.dimensions[name] = cleanDecimal(min / multiplier - offset);
+      data.dimensions[name] = sourceDimensionRange(axis).value;
     }
   }
   return data;
 }
 
 /** Apply the offset in physical units, then find the nearest available file value. */
-function sampleValue(value, { min, max, step, offset = 0, multiplier = 1 }) {
+function sampleValue(value, axis) {
+  const { min, step, offset = 0, multiplier = 1 } = axis;
   const fileValue = (value + offset) * multiplier;
   const fractionalIndex = cleanDecimal((fileValue - min) / step);
 
-  // Only complete steps from min have files. Half steps select the higher index.
-  const lastIndex = Math.floor(cleanDecimal((max - min) / step));
-  const sampleIndex = Math.max(0, Math.min(lastIndex, Math.round(fractionalIndex)));
-  const sample = min + sampleIndex * step;
-
-  // A step that cancels the grid origin can leave a tiny residual in the filename.
-  const zeroTolerance = Math.abs(min) * Number.EPSILON;
-  return Math.abs(sample) <= zeroTolerance ? 0 : cleanDecimal(sample);
+  // Half steps select the higher file index, even on a reversed axis.
+  const index = Math.max(0, Math.min(lastSampleIndex(axis), Math.round(fractionalIndex)));
+  return fileSample(axis, index);
 }
 
 class Source$1 {
@@ -21283,8 +21372,9 @@ class Source$1 {
   }
 
   /** Check a registered result without creating a reader or requesting any files. */
-  static checkBinding(spec, { dataset, dimensions = {}, loadData }) {
-    checkDimensions(spec, dimensions);
+  static checkBinding(spec, options) {
+    const { dataset, dimensions = {}, loadData } = options;
+    checkDimensions(spec, dimensions, options);
     if (loadData) {
       if (spec.transform || spec.config) {
         throw new TypeError(
@@ -21326,7 +21416,8 @@ class Source$1 {
     });
   }
 
-  constructor(spec, { dataset, readAsset, dimensions = {}, loadData } = {}) {
+  constructor(spec, options = {}) {
+    const { dataset, readAsset, dimensions = {}, loadData } = options;
     // A session has already checked the catalogue and its case membership.
     if (!dataset?.spec || !dataset.sources?.includes(spec)) {
       checkJson(spec, "source");
@@ -21340,7 +21431,7 @@ class Source$1 {
       }
     }
 
-    Source$1.checkBinding(spec, { dataset, dimensions, loadData });
+    Source$1.checkBinding(spec, options);
     this.id = spec.id;
     this.type = spec.type;
     this.dataset = dataset;
@@ -21490,7 +21581,17 @@ class ItemSelection {
     const sourceFilterId = binding.filterId ?? plot.layout.filterId ?? plot.ctrl?.layout?.filterId;
     const filter = plot.getFilterById(sourceFilterId);
     this.datasetId = binding.datasetId ?? filter?.datasetId;
-    this.highlightFilterId = plot.ctrl?.layout?.filterId ?? plot.layout.filterId ?? binding.filterId;
+    this.highlightFilterId = plot.ctrl?.layout?.filterId
+      ?? plot.layout.filterId ?? binding.filterId;
+    this.lastFilterId = binding.filterId ?? this.highlightFilterId;
+    this.resident = binding.series != null;
+
+    // Resident profiles already subscribe through bindFilterFromData. Keep the
+    // full series on the plot, even when its opening selection is empty.
+    if (this.resident) {
+      this.pinnedIds = binding.itemIds?.slice();
+      return;
+    }
 
     // On a named source, a filterId in the data binding selects cases.
     // Direct fetchData settings can also use that field for hover alone.
@@ -21504,50 +21605,55 @@ class ItemSelection {
     }
   }
 
+  get followFilterId() {
+    return this.plot.filter?.id ?? this.lastFilterId;
+  }
+
+  get itemIds() {
+    return this.plot.filteredItemIds ?? this.pinnedIds;
+  }
+
   select({ filter, itemIds: explicitIds }, initial = false) {
     if (this.plot.removed) {
       return;
     }
 
-    const selectedIds = filter ? filter.itemIdsInFilter.state.itemIds : explicitIds;
-    if (!initial && !filter && this.binding.sourceId) {
-      checkSourceItems(this.dataset, selectedIds);
+    if (!initial && !filter && (this.binding.sourceId || this.resident)) {
+      checkSourceItems(this.dataset, explicitIds);
     }
 
     // Line plots follow the initial filter by default. Session groups opt in explicitly.
     // A direct group without that option takes a snapshot of the initial IDs.
     const followMembership = !initial || (this.binding.autoFetchOnFilterChange ?? !this.plot.ctrl);
 
-    // Switching filters also switches highlights. Pinning IDs keeps the previous link.
-    const highlightFilterId = filter && !initial ? filter.id : this.highlightFilterId;
+    // Resuming the same selection preserves an independent hover binding.
+    const followFilterId = filter?.id ?? this.followFilterId;
+    const switching = filter && !initial && filter.id !== this.followFilterId;
+    const previous = this.plot.highlightFilter?.id ?? this.highlightFilterId;
+    const highlightFilterId = switching ? filter.id : previous;
     this.plot.bindFilter({
       filterId: filter?.id,
       highlightFilterId,
-      onChange: followMembership ? (change) => this.membershipChanged(change) : null,
+      onChange: followMembership ? this.onChange : null,
     });
 
+    this.lastFilterId = followFilterId;
     this.highlightFilterId = highlightFilterId;
     this.datasetId = filter?.datasetId ?? this.datasetId;
-    this.itemIds = selectedIds?.slice() ?? [];
+    this.pinnedIds = explicitIds?.slice() ?? [];
     if (!initial) {
       this.selectionChanged = true;
-      this.onChange(this.itemIds);
-    }
-  }
-
-  membershipChanged({ itemIds, brushing }) {
-    if (!brushing || this.plot.updateDuringBrushing) {
-      this.itemIds = itemIds.slice();
-      this.onChange(this.itemIds);
+      this.onChange();
     }
   }
 
   /** Keep the source declaration when a user changes or pins the selection. */
   updateSpec(spec) {
-    if (!this.selectionChanged) {
+    const { filter } = this.plot;
+    const rebound = this.resident && filter && filter.id !== spec.data.filterId;
+    if (!this.selectionChanged && !rebound) {
       return spec;
     }
-    const { filter } = this.plot;
     const data = spec.data;
     if (filter) {
       data.filterId = filter.id;
@@ -21556,20 +21662,26 @@ class ItemSelection {
     } else {
       delete data.filterId;
       data.itemIds = this.itemIds.slice();
-      if (this.binding.sourceId) {
+      if (this.binding.sourceId || this.resident) {
         data.datasetId = this.datasetId;
       }
     }
     // Pinned cases still share hover with their original filter.
-    if (this.highlightFilterId != null &&
-      (spec.layout?.filterId !== undefined || this.highlightFilterId !== data.filterId)) {
-      spec.layout = { ...spec.layout, filterId: this.highlightFilterId };
+    const highlightFilterId = this.plot.highlightFilter?.id ?? this.highlightFilterId;
+    if (highlightFilterId != null &&
+      (spec.layout?.filterId !== undefined || highlightFilterId !== data.filterId)) {
+      spec.layout = { ...spec.layout, filterId: highlightFilterId };
     }
     return spec;
   }
 
   /** Save a deliberate change of source in the legacy board format. */
   saveTo(description) {
+    if (this.resident) {
+      description.data = { ...description.data };
+      this.updateSpec(description);
+      return;
+    }
     if (!this.selectionChanged) {
       return;
     }
@@ -21608,8 +21720,9 @@ const margin = {
 
 const commonLayout = {
   title: { type: "string" },
-  icons: { type: "array", items: { enum: ["remove", "filter", "add"] } },
+  icons: { type: "array", items: { enum: ["remove", "filter", "add", "pin"] } },
   highlightItems: { type: "boolean" },
+  updateDuringBrushing: { type: "boolean" },
 };
 
 const emptyState = { type: "object", additionalProperties: false, properties: {} };
@@ -21757,16 +21870,12 @@ const lineLayout = {
 const lineSelection = {
   type: "object",
   additionalProperties: false,
-  if: { required: ["sourceId"] },
-  then: {
-    description: "Choose a filterId or pin itemIds on a datasetId for this source.",
-    oneOf: [{ required: ["filterId"] }, { required: ["datasetId", "itemIds"] }],
-    not: { required: ["series"] },
-  },
-  else: { anyOf: [{ required: ["series"] }, { required: ["filterId"] }] },
+  description: "Supply series, follow a filterId or pin itemIds on a datasetId.",
+  anyOf: [{ required: ["series"] }, { required: ["filterId"] }, { required: ["datasetId"] }],
+  not: { anyOf: [{ required: ["sourceId", "series"] }, { required: ["filterId", "datasetId"] }] },
   dependentRequired: {
-    datasetId: ["sourceId", "itemIds"],
-    itemIds: ["sourceId", "datasetId"],
+    datasetId: ["itemIds"],
+    itemIds: ["datasetId"],
     maxItems: ["sourceId"],
   },
   properties: {
@@ -21939,6 +22048,8 @@ class PlotGroup$1 extends Plot {
     this.ctrl = options.ctrl || null;
     this.autoLayout = options.autoLayout;
     this.controller = options.controller ?? (this.ctrl && directController(this.ctrl));
+    // The controller holds the source. Only the generated children read its files.
+    this.updateDuringBrushing ??= this.controller?.source?.updateDuringBrushing ?? false;
   }
 
   canBindFilter(filter) {
@@ -21989,7 +22100,7 @@ class PlotGroup$1 extends Plot {
   }
 
   refreshItemIds(data) {
-    if (data.brushing || this.removed) {
+    if (this.removed || !this.acceptsBrushState(data)) {
       return;
     }
 
@@ -22022,6 +22133,9 @@ class PlotGroup$1 extends Plot {
         layout.title = layout.title.replaceAll("${itemId}", () => itemId);
       }
       const inputs = this.controller.inputs(itemId);
+      if (this.controller.source) {
+        layout.updateDuringBrushing ??= this.updateDuringBrushing;
+      }
       return this.boardServices.createItemBox(
         this.ctrl.type,
         { itemId, layout, ...inputs },
@@ -70144,18 +70258,22 @@ function prepareLineInputs(type, inputs, resources) {
     }
     return prepared;
   }
-  if (!data.filterId) {
+  if (!data.filterId && !data.datasetId) {
     checkProfiles(data);
     return prepared;
   }
 
-  const filter = resources.getFilter(data.filterId);
-  if (!filter) {
+  const filter = data.filterId && resources.getFilter(data.filterId);
+  if (data.filterId && !filter) {
     throw new TypeError(`Unknown filter "${data.filterId}".`);
   }
-  const dataset = resources.getDataset(filter.datasetId);
+  const datasetId = filter?.datasetId ?? data.datasetId;
+  const dataset = resources.getDataset(datasetId);
   if (!dataset?.data) {
-    throw new TypeError(`Missing dataset for filter "${data.filterId}".`);
+    throw new TypeError(`Missing dataset "${datasetId}" for ${type}.`);
+  }
+  if (data.itemIds) {
+    checkSourceItems(dataset, data.itemIds);
   }
   const series = data.series ?? dataset.series;
   if (!series) {
@@ -70746,7 +70864,10 @@ function canBindLineFilter(plot, filter) {
 function initLineSelection(plot) {
   if (!plot.source) {
     plot.bindFilterFromData();
-    plot.profileDatasetId = plot.filter?.datasetId;
+    plot.profileDatasetId = plot.filter?.datasetId ?? plot.data.datasetId;
+    if (plot.profileDatasetId && plot.data.series) {
+      plot.itemSelection = new ItemSelection(plot, plot.data, () => plot.requestUpdate());
+    }
     return;
   }
   const binding = plot.fetchData ?? plot.declaredData;
@@ -70760,11 +70881,15 @@ function initLineSelection(plot) {
 /** Sources already apply the selection when reading. Filter resident plot data here. */
 function selectedLineSeries(plot) {
   const series = plot.data?.series ?? [];
-  if (plot.source || !plot.filter) {
+  if (plot.source) {
+    return series;
+  }
+  const ids = plot.itemSelection?.itemIds ?? plot.filteredItemIds;
+  if (!ids) {
     return series;
   }
   // Preserve sample coordinates, typed IDs and the original series order.
-  const selected = new Set(plot.filter.itemIdsInFilter.state.itemIds);
+  const selected = new Set(ids);
   return series.filter(profile => selected.has(profile.itemId));
 }
 
@@ -70789,7 +70914,7 @@ function lineColourDomain(plot) {
   if (!fullSeries) {
     const filter = plot.filter ?? plot.highlightFilter;
     const domain = property ? filter?.categoricalUniqueValues?.[property] : undefined;
-    if (domain || plot.source || !plot.filter) {
+    if (domain || plot.source || (!plot.filter && !plot.itemSelection)) {
       return domain;
     }
     fullSeries = plot.data?.series ?? [];
@@ -77619,6 +77744,102 @@ class PlotInteractionController {
   }
 }
 
+// Choose a sample or bind a source axis to a named Context dimension.
+
+function axisFields(parent, axis, range, existing) {
+  const document = parent.ownerDocument;
+  const group = document.createElement("fieldset");
+  group.className = "dimension";
+  const legend = document.createElement("legend");
+  legend.textContent = axis;
+
+  const mode = document.createElement("select");
+  mode.setAttribute("aria-label", axis + " binding");
+  const Option = document.defaultView.Option;
+  mode.add(new Option("Fixed", "fixed"));
+  if (range.min < range.max) {
+    mode.add(new Option("New control", "new"));
+    for (const [name, current] of existing) {
+      if (Number.isFinite(current)) {
+        mode.add(new Option("Use " + name, "shared:" + name));
+      }
+    }
+  }
+
+  const value = document.createElement("input");
+  value.type = "number";
+  value.setAttribute("aria-label", axis + " value");
+  value.required = true;
+  Object.assign(value, range);
+
+  const control = document.createElement("input");
+  control.type = "text";
+  control.setAttribute("aria-label", axis + " control name");
+  control.title = "Name this control to share it with other plots";
+  control.placeholder = "Control name";
+  control.required = true;
+  control.value = axis;
+  let suffix = 2;
+  while (existing.has(control.value)) {
+    control.value = axis + suffix++;
+  }
+
+  function showInputs() {
+    value.hidden = mode.value.startsWith("shared:");
+    value.disabled = value.hidden;
+    control.hidden = mode.value !== "new";
+    control.disabled = control.hidden;
+  }
+  mode.onchange = showInputs;
+  showInputs();
+  group.append(legend, mode, value, control);
+  parent.append(group);
+  return { axis, mode, value, control, range };
+}
+
+function dimensionFields(parent, axes, dimensions) {
+  const existing = new Map(dimensions.map(entry => [entry.name, entry.state.value]));
+  const fields = Object.entries(axes).map(([axis, spec]) =>
+    axisFields(parent, axis, sourceDimensionRange(spec), existing)
+  );
+
+  return function readDimensions() {
+    const bindings = {};
+    const additions = [];
+    const sliders = new Map();
+    for (const { axis, mode, value, control, range } of fields) {
+      if (!value.disabled && !value.validity.valid) {
+        const { min, max, step } = range;
+        return { error: `Choose a sample for ${axis} from ${min} to ${max} in steps of ${step}.` };
+      }
+      if (mode.value === "fixed") {
+        bindings[axis] = value.valueAsNumber;
+        continue;
+      }
+
+      let name;
+      if (mode.value === "new") {
+        name = control.value.trim();
+        if (!name) {
+          return { error: `Name the new control for ${axis}.` };
+        }
+        if (existing.has(name) || sliders.has(name)) {
+          return { error: `Control “${name}” already exists. Choose a different name.` };
+        }
+        additions.push({ name, value: value.valueAsNumber });
+      } else {
+        name = mode.value.slice("shared:".length);
+      }
+      bindings[axis] = name;
+      if (!sliders.has(name)) {
+        const { min, max, step } = range;
+        sliders.set(name, { dimensionName: name, min, max, step });
+      }
+    }
+    return { bindings, additions, sliders: [...sliders.values()] };
+  };
+}
+
 // Choose a dataset, a result and a compatible plot on an editable board.
 
 function option(menu, value, title = value) {
@@ -77651,26 +77872,40 @@ function describeSource(source) {
     parts.push(source.data ? "In memory" : "Derived");
   }
   for (const [name, axis] of Object.entries(source.dimensions ?? {})) {
-    parts.push(`${name} ${axis.min}–${axis.max} (step ${axis.step})`);
+    const { min, max, step } = sourceDimensionRange(axis);
+    parts.push(`${name} ${min}–${max} (step ${step})`);
   }
   return parts.join(" · ");
 }
 
-function sourcePlotSpec(definition, source, filterId) {
+function sourcePlotSpec(definition, source, filterId, dimensions) {
   const { type, templateSchema } = definition;
-  const data = sourceData(source);
+  const data = sourceData(source, dimensions?.bindings);
   const title = source?.title ?? source?.id ?? definition.title;
-  const layout = { title, icons: ["remove"] };
+  const icons = source?.url ? ["remove"] : ["pin", "remove"];
+  const layout = { title, icons };
   if (source?.url) {
     return { type, data, layout };
   }
   if (templateSchema) {
-    return {
+    const group = {
       type: "PlotGroup",
       data: { filterId },
       layout,
       ctrl: { type, data, layout: { title: "${itemId}" } },
     };
+    const sliders = dimensions?.sliders;
+    if (sliders?.length) {
+      // Controls persist in the group even when the case selection is empty.
+      group.plots = [{
+        type: "DimensionSliders",
+        position: { width: 224, height: 32 + 26 * sliders.length },
+        data: { sliders },
+      }];
+      group.ctrl.position = { width: 166, height: 202 };
+      group.ctrl.layout.margin = { top: 4, right: 0, bottom: 0, left: 0 };
+    }
+    return group;
   }
   return { type, data: { filterId, ...data }, layout };
 }
@@ -77692,6 +77927,13 @@ function openAddPlotDialog(board, host) {
         <p class="selection"></p>
         <label>Plot<select name="plot"></select></label>
         <div class="fields"></div>
+        <label class="brush-updates">Brush updates
+          <select name="brushing">
+            <option value="">Automatic</option>
+            <option value="live">During drag</option>
+            <option value="release">On release</option>
+          </select>
+        </label>
         <details><summary>Plot declaration</summary><pre></pre></details>
         <p role="alert"></p>
       </div>
@@ -77701,7 +77943,7 @@ function openAddPlotDialog(board, host) {
       </footer>
     </form>`;
   const form = dialog.querySelector("form");
-  const { dataset, result, filter, plot } = form.elements;
+  const { dataset, result, filter, plot, brushing } = form.elements;
   const options = form.querySelector(".options");
   const description = form.querySelector(".description");
   const selection = form.querySelector(".selection");
@@ -77715,6 +77957,7 @@ function openAddPlotDialog(board, host) {
   let matches;
   let choices;
   let readProperties;
+  let readDimensions;
   let declaration;
 
   function chooseDataset() {
@@ -77764,11 +78007,6 @@ function openAddPlotDialog(board, host) {
     } else {
       description.textContent = describeSource(source);
       choices = sourcePlots(source, table).map(definition => ({ definition }));
-      const { dimensions } = sourceData(source);
-      if (choices.length && dimensions) {
-        const values = Object.entries(dimensions).map(([name, value]) => name + " = " + value);
-        description.textContent += " · Fixed at " + values.join(", ");
-      }
     }
 
     plot.replaceChildren();
@@ -77791,8 +78029,13 @@ function openAddPlotDialog(board, host) {
 
   function choosePlot() {
     const choice = choices[plot.selectedIndex];
+    brushing.parentElement.hidden = !choice || !!source?.url;
+    brushing.value = "";
     fields.replaceChildren();
     readProperties = choice?.fields ? metadataFields(fields, choice) : null;
+    readDimensions = choice && Object.keys(source?.dimensions ?? {}).length
+      ? dimensionFields(fields, source.dimensions, state.dimensions)
+      : null;
     for (const input of fields.querySelectorAll('input[type="checkbox"]:enabled')) {
       input.checked = true;
     }
@@ -77813,17 +78056,29 @@ function openAddPlotDialog(board, host) {
     const missing = choice.fields?.find(field =>
       field.required && field.array && !properties[field.name].length
     );
-    if (missing) {
-      problem.textContent = `Choose at least one property for ${missing.label}.`;
+    const dimensions = readDimensions?.();
+    if (missing || dimensions?.error) {
+      problem.textContent = dimensions?.error ?? `Choose at least one property for ${missing.label}.`;
       details.hidden = true;
       submit.disabled = true;
       declaration = null;
       return;
     }
-    declaration = readProperties
+    const selected = readProperties
       ? filterPlotSpec(choice, filter.value, properties)
-      : sourcePlotSpec(choice.definition, source, filter.value);
-    details.querySelector("pre").textContent = JSON.stringify(declaration, null, 2);
+      : sourcePlotSpec(choice.definition, source, filter.value, dimensions);
+    if (brushing.value) {
+      selected.layout.updateDuringBrushing = brushing.value === "live";
+    }
+    declaration = { type: "Board", id: board.specId, plots: [selected] };
+    if (selected.data.filterId && !matches.length) {
+      declaration.filters = [{ id: filter.value, datasetId: table.id }];
+    }
+    if (dimensions?.additions.length) {
+      declaration.dimensions = dimensions.additions;
+    }
+    const preview = declaration.filters || declaration.dimensions ? declaration : selected;
+    details.querySelector("pre").textContent = JSON.stringify(preview, null, 2);
   }
 
   form.onsubmit = async event => {
@@ -77833,11 +78088,8 @@ function openAddPlotDialog(board, host) {
     }
     submit.disabled = true;
     options.inert = true;
-    const newFilter = !source?.url && !matches.length
-      ? { id: filter.value, datasetId: table.id }
-      : null;
     try {
-      await services.addSelectedPlot(board, declaration, newFilter, lifetime.signal);
+      await services.addSelectedPlot(board, declaration, lifetime.signal);
       dialog.close();
     } catch (error) {
       if (!dialog.open) {
@@ -77857,7 +78109,13 @@ function openAddPlotDialog(board, host) {
     updateDeclaration();
   };
   plot.onchange = choosePlot;
+  brushing.onchange = updateDeclaration;
   fields.onchange = updateDeclaration;
+  fields.oninput = event => {
+    if (event.target.matches('input[type="text"], input[type="number"]')) {
+      updateDeclaration();
+    }
+  };
   form.querySelector('[type="button"]').onclick = () => {
     lifetime.abort();
     dialog.close();
@@ -78688,6 +78946,14 @@ function checkPlot(plot, resources, path, parentData) {
   try {
     if (resources && data?.sourceId) {
       lookupSource(data, resources, parentData);
+    } else if (resources && data?.datasetId && !ctrl) {
+      const dataset = resources.getDataset(data.datasetId);
+      if (!dataset) {
+        throw new TypeError(`Unknown dataset "${data.datasetId}".`);
+      }
+      if (data.itemIds) {
+        checkSourceItems(dataset, data.itemIds);
+      }
     }
     getPlotDefinition(type).prepareInputs?.(inputs);
   } catch (error) {
@@ -78998,6 +79264,7 @@ class Context extends Context$1 {
       services: {
         getDataset: id => context.getDataset(id),
         getFilter: (id, datasetId) => context.getFilter(id, datasetId),
+        getDimension: name => context.getDimension(name),
         addSelectedPlot: this._addSelectedPlot.bind(this),
         get existingRenderer() {
           return context.disposed ? null : context.webgl.existingRenderer;
@@ -79221,8 +79488,7 @@ class Context extends Context$1 {
     const lifetime = this._lifetime.signal;
     signal = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
     signal.throwIfAborted();
-    const { getDataset, getFilter } = this.sharedState.services;
-    const lookups = { getDataset, getFilter, getDimension: name => this.getDimension(name) };
+    const lookups = this.sharedState.services;
     const session = readSessionSpec(input, lookups);
     for (const { id } of session.boards) {
       this._checkBoardId(id);
@@ -79295,12 +79561,14 @@ class Context extends Context$1 {
     return created;
   }
 
-  // A chooser declaration has no opening selection. Stage its optional filter
-  // privately until the plot is ready to bind to it on the live board.
-  async _addSelectedPlot(board, plot, newFilter, signal) {
+  // Prepare privately. A cancelled read or failed mount must leave the
+  // existing board, filters and controls unchanged.
+  async _addSelectedPlot(board, declaration, signal) {
     const assets = board.sessionAssets;
     const lifetime = AbortSignal.any([assets.signal, signal]);
-    checkSessionBlock({ type: "Board", id: board.specId, plots: [plot] });
+    const { boards, filters, dimensions } = readSessionSpec(declaration, this.sharedState.services);
+    const [plot] = boards[0].plots;
+    const [newFilter] = filters;
     const filter = newFilter && this.getDataset(newFilter.datasetId).createFilter();
     if (filter) {
       filter.id = newFilter.id;
@@ -79308,22 +79576,31 @@ class Context extends Context$1 {
     const resources = {
       getDataset: id => this.getDataset(id),
       getFilter: id => id === filter?.id ? filter : this.getFilter(id),
+      getDimension: name => dimensions.find(entry => entry.name === name) ?? this.getDimension(name),
       readAsset: assets.read,
       signal: lifetime,
     };
     const box = await createSessionBox(plot, resources);
     lifetime.throwIfAborted();
-    if (filter) {
-      this.addFilter(filter);
+    for (const { name } of dimensions) {
+      if (this.getDimension(name)) {
+        throw new TypeError(`Control "${name}" already exists.`);
+      }
     }
+    const state = this.sharedState.state;
+    const filterCount = state.filters.length;
+    const dimensionCount = state.dimensions.length;
     try {
+      if (filter) {
+        this.addFilter(filter);
+      }
+      for (const dimension of dimensions) {
+        this.createDimension(dimension);
+      }
       board.insertPlot(box);
     } catch (error) {
-      const filters = this.metaData.filters;
-      const index = filters.indexOf(filter);
-      if (index >= 0) {
-        filters.splice(index, 1);
-      }
+      state.filters.splice(filterCount);
+      state.dimensions.splice(dimensionCount);
       throw error;
     }
   }

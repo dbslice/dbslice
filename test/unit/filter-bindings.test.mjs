@@ -42,6 +42,27 @@ test("each metadata plot follows replaced and cleared inline input IDs", async (
   }
 });
 
+test("a deferred plot ignores previews even when another update is pending", async t => {
+  const filter = makeFilter("cases");
+  for (const { definition: { type } } of filterPlots) {
+    const plot = makePlot(type, [filter], {
+      data: { filterId: filter.id }, layout: { updateDuringBrushing: false },
+    });
+    const redraw = t.mock.method(plot, "requestUpdate", () => {});
+    const draw = t.mock.method(plot, "updateContent");
+    await plot.make();
+    filter.itemIdsInFilter.state = { itemIds: [1], brushing: true };
+    await plot.update();
+    assert.equal(redraw.mock.callCount(), 0, type);
+    assert.equal(draw.mock.callCount(), 1, type);
+    filter.itemIdsInFilter.state = { itemIds: [1], brushing: false };
+    assert.equal(redraw.mock.callCount(), 1, type);
+    await plot.update();
+    assert.equal(draw.mock.callCount(), 2, type);
+    plot.remove();
+  }
+});
+
 test("only a changed input filter replaces a manual selection during an update", async (t) => {
   const filters = ["first", "manual", "next"].map(makeFilter);
   const [first, manual, next] = filters;

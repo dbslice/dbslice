@@ -76,6 +76,16 @@ test("duplicate identifiers and undeclared references are diagnosed across block
 const ctrl = { type: "GLTFViewer", data: { url: "./items/${itemId}/model.glb" } };
 const fixed = { ...histogram, position: { x: 0, y: 0, width: 300, height: 200 } };
 
+test("resident pins resolve the dataset and check known case IDs before loading", () => {
+  const dataset = { id: "study", items: [{ itemId: 7, loss: 1 }] };
+  function read(datasetId, itemIds) {
+    const line = { type: "LineSeries", data: { datasetId, itemIds } };
+    return readSessionSpec({ datasets: [dataset], boards: [{ id: "detail", plots: [line] }] });
+  }
+  assert.throws(() => read("missing", []), /Unknown dataset/);
+  assert.throws(() => read("study", ["7"]), /Unknown itemId/);
+});
+
 function readGroup(group) {
   const plot = { type: "PlotGroup", ...group };
   return readSessionSpec({ datasets, filters, boards: [{ id: "detail", plots: [plot] }] });
