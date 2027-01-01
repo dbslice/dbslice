@@ -4,9 +4,9 @@
 // the current population and the full dataset's bounds and colour domain.
 
 import * as d3 from "d3v7";
-import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
-import { drawAxes } from "../renderers/svgAxes.js";
-import { drawColourLegend } from "../renderers/svgLegend.js";
+import { captureMouseDrag } from "./rendering/captureMouseDrag.js";
+import { drawAxes } from "./rendering/svgAxes.js";
+import { drawColourLegend } from "./rendering/svgLegend.js";
 
 import {
   curveLayout, emptyState, legendLayout, metadataData, nonblank, opacity, property,
@@ -239,6 +239,10 @@ export class Renderer {
     this.area.call(this.zoom);
   }
 
+  resetZoom() {
+    this.area?.call(this.zoom.transform, d3.zoomIdentity);
+  }
+
   drawView(transform) {
     this.transform = transform;
     const x = transform.rescaleX(this.baseX);
@@ -428,6 +432,10 @@ export class Component extends SvgPlotBase {
       height: this.plotAreaHeight,
       layout: this.layout,
     });
+  }
+
+  resetZoom() {
+    this.scatterRenderer?.resetZoom();
   }
 
   highlightItems(ids = this.highlightedItemIds) {

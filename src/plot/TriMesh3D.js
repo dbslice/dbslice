@@ -8,7 +8,7 @@ import { WebGLPlotBase } from "./WebGLPlotBase.js";
 import { interpolateSpectral } from "d3-scale-chromatic";
 import * as d3 from "d3v7";
 import { getLine, indexCutSurface } from "./cutQuadTrees.js";
-import { drawAxes, svgMargin } from "../renderers/svgAxes.js";
+import { drawAxes, svgMargin } from "./rendering/svgAxes.js";
 import { disposeMesh } from "./disposeMesh.js";
 import { bindMeshCutDrag, clearMeshCutGuide, previewMeshCut } from "./meshCutGuide.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";

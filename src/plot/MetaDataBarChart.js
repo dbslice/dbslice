@@ -4,7 +4,7 @@
 // between highlighted item IDs and the categories containing those items.
 
 import { rollups } from "d3v7";
-import { BarChartRenderer as Renderer } from "../renderers/BarChartRenderer.js";
+import { BarChartRenderer as Renderer } from "./rendering/BarChartRenderer.js";
 import { selectedKeys } from "../core/model/dataSchema.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 import { barLayout, metadataData, property } from "./plotSchema.js";
@@ -48,6 +48,7 @@ export { Renderer };
 
 export class Component extends SvgPlotBase {
   static componentType = type;
+  static selectionKey = "selectedKeys";
 
   constructor(options = {}) {
     super(metadataOptions(type, options, { margin: { left: 24 }, highlightItems: true }));

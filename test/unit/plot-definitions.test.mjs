@@ -120,11 +120,13 @@ test("an inline histogram keeps its opening range and private dimension before m
   component.remove();
 });
 
-test("standalone SVG bundles leave out board and data management code", () => {
-  for (const file of ["build/renderers.js", "build/figures.js"]) {
-    const source = readFileSync(file, "utf8");
-    assert.doesNotMatch(source, /function crossfilter\(|class (Dataset|Filter|Observable)\b/);
-  }
+test("the standalone SVG entry stays independent and the figure adapter reuses dbslice", () => {
+  const renderers = readFileSync("build/renderers.js", "utf8");
+  const figures = readFileSync("build/figures.js", "utf8");
+  const runtime = /function crossfilter\(|class (Dataset|Filter|Observable)\b/;
+  assert.doesNotMatch(renderers, runtime);
+  assert.doesNotMatch(figures, runtime);
+  assert.match(figures, /from ['"]\.\/dbslice\.js['"]/);
 });
 
 test("histogram declarations reject ambiguous sources, missing measurements and duplicate IDs", () => {

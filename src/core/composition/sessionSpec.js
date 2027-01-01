@@ -83,12 +83,12 @@ function checkPlot(plot, resources, path, parentData) {
   const { type, position, ...inputs } = plot;
   const { data, layout, plots = [], ctrl } = inputs;
   for (const id of [data?.filterId, layout?.filterId]) {
-    if (id !== undefined && !resources.getFilter(id)) {
+    if (resources && id !== undefined && !resources.getFilter(id)) {
       throw new TypeError(`Unknown filter "${id}" at ${path}.`);
     }
   }
   try {
-    if (data?.sourceId) {
+    if (resources && data?.sourceId) {
       lookupSource(data, resources, parentData);
     }
     getPlotDefinition(type).prepareInputs?.(inputs);
@@ -110,6 +110,34 @@ export function readSessionSpec(input, lookups) {
   const session = collect(isText ? value : structuredClone(value));
   checkSession(session, lookups);
   return session;
+}
+
+/** Check one declaration before the host has discovered its neighbouring blocks. */
+export function checkSessionBlock(block) {
+  checkJson(block, "block");
+  const session = collect([block]);
+  checkSchema(session, sessionSchema, "session");
+  checkPlots(session.boards);
+}
+
+/** Gather shared constraints even when the plot that declares them is off screen. */
+export function filterSelections(boards) {
+  const selections = new Map();
+  function visit(plot) {
+    const selection = getPlotDefinition(plot.type)?.filterSelection?.(plot);
+    const filterId = plot.data?.filterId;
+    if (filterId && selection) {
+      if (!selections.has(filterId)) {
+        selections.set(filterId, []);
+      }
+      selections.get(filterId).push(selection);
+    }
+    plot.plots?.forEach(visit);
+  }
+  for (const board of boards) {
+    board.plots.forEach(visit);
+  }
+  return selections;
 }
 
 // Both readers and writers supply normalised JSON. Saving must resolve all
@@ -135,7 +163,11 @@ export function checkSession(session, lookups) {
     }
     Filter.checkState(filter.state);
   }
-  for (const board of session.boards) {
+  checkPlots(session.boards, resources);
+}
+
+function checkPlots(boards, resources) {
+  for (const board of boards) {
     for (const [i, plot] of board.plots.entries()) {
       checkPlot(plot, resources, `Board "${board.id}".plots[${i}]`);
     }

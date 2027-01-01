@@ -1,13 +1,13 @@
 # dbslice figures for Obsidian
 
-Use a `dbslice` code block to explore a figure alongside an investigation.
-The plugin reads measurements in the note and local GLB models in the vault.
-It requires no server or account.
+Use a `dbslice` code block to place an interactive board in a note.
+Link boards by giving their plots the same filter. The plugin reads measurements
+in the note, local JSON tables and GLB models. It requires no server or account.
 Everyone who receives the Markdown can read all the embedded cases, including
 those outside a saved selection.
 
-The [figure format](../../docs/FIGURE_FORMAT.md) gives the JSON fields and
-a short example to paste into a note.
+See [Linking plots across a note](../../README.md#linking-plots-across-a-note)
+for a complete example. The plugin also accepts [version 1 figures](../../docs/FIGURE_FORMAT.md).
 
 ## Install a local build
 
@@ -40,7 +40,7 @@ to see all 29, then open the same note in another pane. The second pane
 should still show 16. Reopening the note restores the saved selection.
 Change the block in Source mode to save a different starting view.
 
-Drag the stator model to rotate it, scroll over the model to zoom and choose
+Drag the stator model to rotate it, hold Shift while scrolling to zoom and choose
 **Reset view** to return to the opening camera. The model requires WebGL 2.
 If the file is missing, check the `./assets/run_190.glb` path relative to
 the note, restore the file and reopen the note. Other figures remain usable.
@@ -53,44 +53,44 @@ text. Editing the block or closing the view releases its renderer.
 ## Try linked boards in a separate vault
 
 After building, run the following command from the repository root with a
-new or empty directory. The script copies the local plugin, [Stator.md](../../test/plot-tests/obsidian-fixed-boards/Stator.md)
-and its two attachments. It leaves plugin activation to you.
+new or empty directory. The script copies the local plugin, two notes and their
+shared `assets/stator.json` and `assets/run_190.glb` files. It leaves plugin
+activation to you.
 
 ```sh
 node test/plot-tests/obsidian-fixed-boards/prepare.mjs "dev_notes/Stator trial"
 ```
 
-Open the folder as a vault, enable **dbslice figures** and open **Stator** in
-Reading view. Select **Saved range**. The scatter and exit profiles should
-both show the same 16 cases. Drag the middle of the brush to move both ends
-together. Hover over a profile to highlight its point. Choose **All cases**
-to restore all 29. The model stays on `run_190`. Scroll over it to move down
-the note, hold Shift while scrolling to zoom and drag to rotate.
+Open the folder as a vault, enable **dbslice figures** and open
+[Linked](../../test/plot-tests/obsidian-fixed-boards/Linked.md) in Reading view.
+The profiles and scatter start with the same 16 cases. Choose **All cases**
+to restore all 29. Drag the brush to move both ends together. Hover over a
+profile to highlight its point. The model stays on `run_190`.
 
-The experimental `Board` blocks use the same `dbslice` fence. They are specific
-to this plugin. The portable [version 1 figures](../../docs/FIGURE_FORMAT.md)
-and their standalone rendering are unchanged.
-
-- Each block names a board with `id`, a local JSON table with `data.url` and
-  a list of `plots`. The table contains `items` and optional `series` keyed by
-  `itemId`. All boards in a pane use the same table, read once on opening.
-- Give boards the same `data.filterId` to link selections and highlights.
-  Omit it or use separate names for independent selections. The histogram's
-  `state.range` supplies the **Saved range** button. The trial starts with all cases.
+- The last `Context` fence declares a dataset and a filter. Reading view hides
+  that fence. You can move the same declarations onto any `Board` fence.
+  Give plots the same `data.filterId` to share a selection. A second filter
+  on the dataset supports an independent comparison.
+- A histogram's `state.range` specifies the starting selection and the
+  **Saved range** button restores it. The [original Stator trial](../../test/plot-tests/obsidian-fixed-boards/Stator.md)
+  keeps its earlier meaning for `Board.data` blocks. It starts with all 29
+  cases and offers the 16 as a preset.
 - Each pane has its own context. Editing a section or narrowing the pane
   keeps the selection, even when plots stack. Closing the note discards it.
   Reopen the note to read a changed table.
-- This trial supports `MetaDataHistogram`, `MetaDataScatter`, `LineSeries` and
-  `GLTFViewer`. Give each model a board of its own. Only models need WebGL 2.
 - Embedded boards share one canvas per Obsidian window, created on the first
   model. Pop-outs have their own canvas. Closing one pane leaves the others
   interactive. Closing the window or disabling the plugin releases its canvas.
 
-To check this, open **Stator** twice in a split view. Choose **Saved range**
-in one pane and leave the other on **All cases**. Scroll to each model and
+To check this, open **Linked** twice in a split view. Choose **All cases**
+in one pane and leave the other on **Saved range**. Scroll to each model and
 rotate one. The other pane should keep its camera and its selection.
 
 ## Check the integration
+
+The plugin imports the public `dbslice` and `dbslice/markdown` entry points.
+The host supplies a vault reader and a WebGL manager per application window.
+All interpretation of plot specifications stays with dbslice.
 
 After the build, run `node --test test/browser/obsidian.test.mjs`. This tests
 the bundled plugin in Chromium with a small stand-in for the

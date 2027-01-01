@@ -42789,44 +42789,6 @@ function checkScene(model, meshes) {
   check(vertices && seen.size === nodes.length, "Expected one scene containing all model nodes.");
 }
 
-// Apply the same lighting to whole glTF models and individual tiles.
-
-function shadeGltfMesh(node, onReplace) {
-  if (!node.isMesh || !node.material) {
-    return;
-  }
-
-  const materials = Array.isArray(node.material) ? node.material : [node.material];
-  const shadedMaterials = materials.map((material) => {
-    if (!material) {
-      return material;
-    }
-
-    const hasVertexColors = !!material.vertexColors;
-    const baseColor = material.color ? material.color.clone() : new Color$2(0.8, 0.8, 0.8);
-    const specularColor = baseColor.clone().lerp(new Color$2(1, 1, 1), 0.5);
-    const phong = new MeshPhongMaterial({
-      color: baseColor,
-      vertexColors: hasVertexColors,
-      side: DoubleSide,
-      shininess: 60,
-      specular: specularColor,
-    });
-    if (onReplace) {
-      onReplace(material, phong);
-    } else {
-      material.dispose?.();
-    }
-    return phong;
-  });
-  node.material = Array.isArray(node.material) ? shadedMaterials : shadedMaterials[0];
-
-  const geometry = node.geometry;
-  if (geometry && !geometry.attributes?.normal) {
-    geometry.computeVertexNormals?.();
-  }
-}
-
 function ascending$1(a, b) {
   return a == null || b == null ? NaN : a < b ? -1 : a > b ? 1 : a >= b ? 0 : NaN;
 }
@@ -49113,21 +49075,48 @@ class Renderer$3 {
       return;
     }
 
-    // Keep the base-colour map when applying the board's Phong shading.
-    // Multiple primitives and scenes can share the original material and maps.
-    const replaceMaterial = (original, shaded) => {
-      shaded.map = original.map ?? null;
-      this.importedMaterials.add(original);
-    };
     this.modelRoot = gltf.scene;
     this.scenes = gltf.scenes;
-    this.modelRoot.traverse(node => shadeGltfMesh(node, replaceMaterial));
+    this.modelRoot.traverse(node => shadeMesh(node, this.importedMaterials));
     this.scene.add(this.modelRoot);
   }
 
   destroy() {
     this.update({ gltf: null });
     this.scene = null;
+  }
+}
+
+// Apply Phong shading to whole models and tiles. Keep the original materials
+// until disposal because primitives and scenes can share materials and maps.
+function shadeMesh(node, importedMaterials) {
+  if (!node.isMesh || !node.material) {
+    return;
+  }
+
+  const multiple = Array.isArray(node.material);
+  const materials = multiple ? node.material : [node.material];
+  const shaded = materials.map(material => {
+    if (!material) {
+      return material;
+    }
+    importedMaterials.add(material);
+    const baseColor = material.color?.clone() ?? new Color$2(0.8, 0.8, 0.8);
+    const specular = baseColor.clone().lerp(new Color$2(1, 1, 1), 0.5);
+    return new MeshPhongMaterial({
+      color: baseColor,
+      map: material.map ?? null,
+      vertexColors: !!material.vertexColors,
+      side: DoubleSide,
+      shininess: 60,
+      specular,
+    });
+  });
+  node.material = multiple ? shaded : shaded[0];
+
+  const geometry = node.geometry;
+  if (geometry && !geometry.attributes?.normal) {
+    geometry.computeVertexNormals?.();
   }
 }
 
@@ -49391,7 +49380,11 @@ function countTicks(axis, scale, ticks) {
 
 function drawHorizontalAxis(group, { x, height, xLabel, layout, counts = false }) {
   const width = x.range()[1];
-  const ticks = layout.xTickNumber ?? Math.max(1, Math.floor(width / 68));
+  // A requested tick count is a hint. Leave room for numeric labels as the plot narrows.
+  const capacity = Math.max(1, Math.floor(width / 58));
+  const ticks = layout.xTickNumber === undefined
+    ? Math.max(1, Math.floor(width / 68))
+    : Math.min(layout.xTickNumber, capacity);
   const bottom = axisBottom(x).ticks(ticks).tickSizeOuter(0);
   const [start, end] = x.domain();
   if (counts) {
@@ -53067,7 +53060,7 @@ function interceptControlUp( event ) {
 
 }
 
-// Host one interactive binary glTF model on a dedicated canvas.
+// Draw a standalone binary glTF model on a dedicated canvas.
 
 async function createGLBView(element, buffer, options = {}) {
   const { cameraDirection, cameraUp, label = "3D model", signal, onError } = options;

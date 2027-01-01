@@ -117,7 +117,7 @@ test("a standalone page and a linked board show the same bins, ranges and cases"
 
 test("an embedded figure beside a board restores the same bins and typed IDs", async t => {
   const page = await openBoard(t, example + "board.html");
-  const board = page.locator(".board");
+  const board = page.locator(".board").first();
   const figure = page.locator(".dbslice-figure");
   const markdown = readFileSync("test/plot-tests/markdown/stator.md", "utf8");
   const json = markdown.match(/^```dbslice\r?\n([\s\S]*?)^```/m)[1];
@@ -139,7 +139,9 @@ test("an embedded figure beside a board restores the same bins and typed IDs", a
         dimId: plot.dimId, range, brushing: false,
       };
       await new Promise(requestAnimationFrame);
-      return mountFigure(document.querySelector("main"), definition);
+      const view = mountFigure(document.querySelector("main"), definition);
+      await view.ready;
+      return view;
     }, { json, range });
 
     const expected = await bins(board);
@@ -154,6 +156,7 @@ test("an embedded figure beside a board restores the same bins and typed IDs", a
     await figure.getByText("All cases", { exact: true }).click();
     assert.equal(await figure.locator("output").textContent(), "29 of 29 cases");
     await view.evaluate(mount => mount.reset());
+    await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.deepEqual(await bins(figure), expected);
     await view.evaluate(mount => {
       mount.destroy();

@@ -5,8 +5,7 @@
 
 import { renderMarkdown } from "./renderMarkdown.js";
 import { figureDocument } from "./figure-document.js";
-import { modelPaths } from "./markdown.js";
-import { MAX_GLB_BYTES, validateGLB } from "../../src/filters/validateGLB.js";
+import { attachmentPaths, embedAttachment, MAX_ATTACHMENT_BYTES } from "./markdown.js";
 
 const main = document.querySelector("#main");
 const source = document.querySelector("#source");
@@ -24,16 +23,9 @@ let preview;
 let unsaved = false;
 let assets = JSON.parse(document.querySelector("#models").textContent);
 
-function readAsset(url) {
-  if (!Object.hasOwn(assets, url)) {
-    throw new Error("Choose the matching GLB file from your assets folder.");
-  }
-  return Uint8Array.from(atob(assets[url]), character => character.charCodeAt(0)).buffer;
-}
-
-function requiredModels(text) {
+function requiredAttachments(text) {
   const selected = {};
-  for (const url of modelPaths(text)) {
+  for (const url of attachmentPaths(text)) {
     if (!Object.hasOwn(assets, url)) {
       throw new Error("Choose " + url + " before exporting.");
     }
@@ -44,34 +36,27 @@ function requiredModels(text) {
 
 // A browser cannot open a neighbouring file without the reader choosing it.
 // Match filenames only within this note and keep the original Markdown intact.
-async function attachModels(files) {
-  const paths = modelPaths(source.value);
+async function attachFiles(files) {
+  const paths = attachmentPaths(source.value);
   // Opening another note replaces assets. Only update the preview or status
   // if the note that started this read is still open.
   const noteAssets = assets;
   try {
-    for (const model of files) {
-      const url = "./assets/" + model.name;
+    const additions = {};
+    for (const file of files) {
+      const url = "./assets/" + file.name;
       if (!paths.has(url)) {
-        throw new Error("This note does not reference " + model.name + ".");
+        throw new Error("This note does not reference " + file.name + ".");
       }
-      if (model.size > MAX_GLB_BYTES) {
-        throw new Error("The model exceeds 8 MiB.");
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        throw new Error(file.name + " exceeds 8 MiB.");
       }
-
-      const buffer = await model.arrayBuffer();
-      const bytes = new Uint8Array(validateGLB(buffer));
-      // Limit the number of arguments in each call to String.fromCharCode.
-      const chunkBytes = 32768;
-      const chunks = [];
-      for (let i = 0; i < bytes.length; i += chunkBytes) {
-        const chunk = bytes.subarray(i, i + chunkBytes);
-        chunks.push(String.fromCharCode(...chunk));
-      }
-      noteAssets[url] = btoa(chunks.join(""));
+      const buffer = await file.arrayBuffer();
+      additions[url] = embedAttachment(url, buffer);
     }
 
     if (assets === noteAssets) {
+      Object.assign(noteAssets, additions);
       showPreview(source.value);
     }
   } catch (error) {
@@ -83,11 +68,25 @@ async function attachModels(files) {
 
 function showPreview(markdown) {
   preview?.destroy();
+  const noteAssets = assets;
+  function readAsset(url, signal) {
+    signal?.throwIfAborted();
+    if (!Object.hasOwn(noteAssets, url)) {
+      throw new Error("Choose " + url + " from your assets folder.");
+    }
+    const value = noteAssets[url];
+    if (/\.json$/i.test(url)) {
+      return value;
+    }
+    return Uint8Array.from(atob(value), character => character.charCodeAt(0)).buffer;
+  }
+
   main.hidden = false;
   if (source) {
     source.hidden = true;
     edit.textContent = "Edit Markdown";
-    choose.hidden = ![...modelPaths(markdown)].some(url => !Object.hasOwn(assets, url));
+    const paths = attachmentPaths(markdown);
+    choose.hidden = [...paths].every(url => Object.hasOwn(noteAssets, url));
     status.textContent = "";
   }
   preview = renderMarkdown(main, markdown, readAsset);
@@ -132,7 +131,7 @@ function initialiseEditor() {
     const files = Array.from(attachment.files);
     attachment.value = "";
     if (files.length) {
-      attachModels(files);
+      attachFiles(files);
     }
   };
   file.onchange = () => {
@@ -155,6 +154,8 @@ function initialiseEditor() {
 
   edit.onclick = () => {
     if (source.hidden) {
+      preview?.destroy();
+      preview = null;
       main.hidden = true;
       source.hidden = false;
       edit.textContent = "Preview";
@@ -178,8 +179,8 @@ function initialiseEditor() {
     try {
       const bundle = document.querySelector("#reader").textContent;
       const css = document.querySelector("#sheet").textContent;
-      const models = requiredModels(markdown);
-      const html = figureDocument(markdown, bundle, css, { assets: models });
+      const selected = requiredAttachments(markdown);
+      const html = figureDocument(markdown, bundle, css, { assets: selected });
       download(html, "text/html;charset=utf-8", name);
     } catch (error) {
       choose.hidden = false;

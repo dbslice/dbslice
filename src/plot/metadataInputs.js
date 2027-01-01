@@ -4,7 +4,7 @@
 // A colour key needs values but does not require a filter dimension.
 
 import { Dataset } from "../core/model/Dataset.js";
-import { axisMargins } from "../renderers/svgAxes.js";
+import { axisMargins } from "./rendering/svgAxes.js";
 import { validateFormats, validateRows } from "./plotSchema.js";
 
 export function prepareMetadata(inputs, resources, fields, checkItems) {

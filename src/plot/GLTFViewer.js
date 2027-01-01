@@ -6,7 +6,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { validateGLB } from "../filters/validateGLB.js";
-import { shadeGltfMesh } from "../renderers/shadeGltfMesh.js";
 import { Source } from "../core/model/Source.js";
 import { commonLayout, emptyState, margin, modelData, nonblank } from "./plotSchema.js";
 import { WebGLPlotBase } from "./WebGLPlotBase.js";
@@ -105,21 +104,48 @@ export class Renderer {
       return;
     }
 
-    // Keep the base-colour map when applying the board's Phong shading.
-    // Multiple primitives and scenes can share the original material and maps.
-    const replaceMaterial = (original, shaded) => {
-      shaded.map = original.map ?? null;
-      this.importedMaterials.add(original);
-    };
     this.modelRoot = gltf.scene;
     this.scenes = gltf.scenes;
-    this.modelRoot.traverse(node => shadeGltfMesh(node, replaceMaterial));
+    this.modelRoot.traverse(node => shadeMesh(node, this.importedMaterials));
     this.scene.add(this.modelRoot);
   }
 
   destroy() {
     this.update({ gltf: null });
     this.scene = null;
+  }
+}
+
+// Apply Phong shading to whole models and tiles. Keep the original materials
+// until disposal because primitives and scenes can share materials and maps.
+function shadeMesh(node, importedMaterials) {
+  if (!node.isMesh || !node.material) {
+    return;
+  }
+
+  const multiple = Array.isArray(node.material);
+  const materials = multiple ? node.material : [node.material];
+  const shaded = materials.map(material => {
+    if (!material) {
+      return material;
+    }
+    importedMaterials.add(material);
+    const baseColor = material.color?.clone() ?? new THREE.Color(0.8, 0.8, 0.8);
+    const specular = baseColor.clone().lerp(new THREE.Color(1, 1, 1), 0.5);
+    return new THREE.MeshPhongMaterial({
+      color: baseColor,
+      map: material.map ?? null,
+      vertexColors: !!material.vertexColors,
+      side: THREE.DoubleSide,
+      shininess: 60,
+      specular,
+    });
+  });
+  node.material = multiple ? shaded : shaded[0];
+
+  const geometry = node.geometry;
+  if (geometry && !geometry.attributes?.normal) {
+    geometry.computeVertexNormals?.();
   }
 }
 

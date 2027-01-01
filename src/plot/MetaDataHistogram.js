@@ -5,8 +5,8 @@
 
 import * as d3 from "d3v7";
 import { checkRange, range } from "../core/model/dataSchema.js";
-import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
-import { drawAxes } from "../renderers/svgAxes.js";
+import { captureMouseDrag } from "./rendering/captureMouseDrag.js";
+import { drawAxes } from "./rendering/svgAxes.js";
 import { axisLayout, colour, metadataData, opacity, property } from "./plotSchema.js";
 import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
@@ -166,6 +166,7 @@ export class Renderer {
 
 export class Component extends SvgPlotBase {
   static componentType = type;
+  static selectionKey = "range";
 
   constructor(options = {}) {
     super(metadataOptions(type, options, { highlightItems: true }));

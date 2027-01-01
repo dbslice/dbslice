@@ -155,37 +155,29 @@ function checkImportBoundaries(relativePath, ast, report) {
         "Keep registry lookup outside plot definitions and services.",
       );
     }
+    const fromPlot = target.startsWith("src/plot/") && !target.startsWith("src/plot/rendering/");
     const hostImport = target === "src/index.js" || target.startsWith("src/core/")
-      || target.startsWith("src/plot/") || target.startsWith("integrations/")
+      || fromPlot || target.startsWith("integrations/")
       || /^(board-box|dbslice|obsidian|markdown-it)(\/|$)/.test(target);
-    // Only expose the drawing API to standalone entry points and figure hosts.
-    const fromPlot = target.startsWith("src/plot/");
-    const rendererExport = relativePath === "src/renderers/index.js" && fromPlot &&
+    if (target.startsWith("integrations/")) {
+      report(node.source, "no-host-import", "Keep document integrations outside the library.");
+    }
+    // Standalone entry points can import drawing functions from plot definitions.
+    const rendererExport = relativePath === "src/svg.js" && fromPlot &&
       node.type === "ExportNamedDeclaration" &&
       node.specifiers.every(spec => spec.local.name === "Renderer");
-    if (relativePath.startsWith("src/renderers/") && !rendererExport &&
-      (hostImport || target.startsWith("src/figures/"))) {
-      report(
-        node.source,
-        "standalone-renderer-imports",
-        "Only re-export the standalone drawing API from a plot definition.",
-      );
-    }
-
     const drawingApi = ["Renderer", "disposeGLTF", "frameGLTF", "parseGLB"];
     const drawingImport = fromPlot && node.type === "ImportDeclaration" &&
       node.specifiers.length > 0 &&
       node.specifiers.every(spec => drawingApi.includes(spec.imported?.name));
-    if (relativePath.startsWith("src/figures/") && hostImport && !drawingImport) {
+    const rendererModule = relativePath === "src/svg.js" ||
+      relativePath.startsWith("src/renderers/") || relativePath.startsWith("src/plot/rendering/");
+    if (rendererModule && hostImport && !rendererExport && !drawingImport) {
       report(
         node.source,
-        "figure-imports",
-        "Keep portable figures independent of boards, document formats and editors.",
+        "standalone-renderer-imports",
+        "Use only the standalone drawing API from plot definitions.",
       );
-    }
-
-    if (relativePath.startsWith("src/plot/") && target.startsWith("src/figures/")) {
-      report(node.source, "plot-imports", "Keep document hosts outside plot definitions.");
     }
 
     const directType = relativePath.startsWith("src/core/composition/") && fromPlot &&
@@ -198,13 +190,13 @@ function checkImportBoundaries(relativePath, ast, report) {
       );
     }
 
-    const importsView = isPlotImport(source) || target.startsWith("src/renderers/") ||
-      target.startsWith("src/figures/");
+    const importsView = isPlotImport(source) || target === "src/svg.js" ||
+      target.startsWith("src/renderers/");
     if (relativePath.startsWith("src/filters/") && importsView) {
       report(
         node.source,
         "filters-no-plot-import",
-        "Filter modules must not import plots, renderers or figures.",
+        "Filter modules must not import plots or renderers.",
       );
     }
   });
@@ -261,7 +253,7 @@ function checkAwaitRequestUpdate(relativePath, ast, report) {
 }
 
 function checkRawRequestAnimationFrame(relativePath, ast, report) {
-  if (!/^src\/(plot|renderers|figures)\//.test(relativePath)) {
+  if (!/^src\/(plot|renderers)\//.test(relativePath)) {
     return;
   }
   walkAst(ast, (node) => {

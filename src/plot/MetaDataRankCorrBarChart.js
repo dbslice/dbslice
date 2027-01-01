@@ -4,7 +4,7 @@
 // The renderer receives signed values ordered by increasing magnitude.
 
 import { rankCorrelations } from "../filters/rankCorrelations.js";
-import { BarChartRenderer as Renderer } from "../renderers/BarChartRenderer.js";
+import { BarChartRenderer as Renderer } from "./rendering/BarChartRenderer.js";
 import { SvgPlotBase } from "./SvgPlotBase.js";
 import { barLayout, emptyState, metadataData, property } from "./plotSchema.js";
 import { metadataOptions, metadataSpec, prepareMetadata } from "./metadataInputs.js";
@@ -66,8 +66,17 @@ export class Component extends SvgPlotBase {
   updateContent() {
     const { inputProperties, outputProperty } = this.data ?? {};
     this.dimId = this.filter?.continuousProperties.indexOf(outputProperty);
-    const dimension = this.filter?.continuousDims?.[this.dimId];
-    const rows = dimension?.top(Infinity);
+    let rows;
+    if (this.inlineFilter && this.filter === this.inlineFilter) {
+      // Rank ties depend on row order. Keep the author's order for equal outputs
+      // in an inline table, even though Crossfilter's top() can reverse them.
+      const selected = new Set(this.filter.itemIdsInFilter.state.itemIds);
+      rows = this.data.items.filter(row => selected.has(row.itemId));
+      rows.sort((a, b) => b[outputProperty] - a[outputProperty]);
+    } else {
+      const dimension = this.filter?.continuousDims?.[this.dimId];
+      rows = dimension?.top(Infinity);
+    }
 
     // A sample rank correlation requires at least two selected observations.
     if (!inputProperties?.length || !rows || rows.length < 2) {

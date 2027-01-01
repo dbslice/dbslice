@@ -1,22 +1,17 @@
-// Display inline dbslice figures in Obsidian's Markdown views.
+// Render dbslice fences in Obsidian's Markdown views.
 //
-// DbslicePlugin registers the fence and scopes figure IDs to each rendered note.
-// FigureBlock owns one figure for the lifetime of its Markdown section.
+// DbslicePlugin registers the processor. FigureBlock owns a section and
+// handles overlapping replacements while Obsidian edits the note.
 
 import { MarkdownRenderChild, Plugin } from "obsidian";
-import { mountFigure, validateFigure } from "../../src/figures/index.js";
-import { MAX_GLB_BYTES } from "../../src/filters/validateGLB.js";
-import { readBoard } from "./boardSpec.js";
+import { readBlock } from "dbslice/markdown";
 import { BoardDocuments } from "./boardDocuments.js";
-import { FixedBoard } from "./fixedBoard.js";
 
 export default class DbslicePlugin extends Plugin {
   onload() {
     this.documents = new BoardDocuments(this);
     this.registerMarkdownCodeBlockProcessor("dbslice", (source, element, context) => {
-      const { docId, sourcePath } = context;
-      const readAsset = (url, signal) => readModel(this.app.vault, sourcePath, url, signal);
-      context.addChild(new FigureBlock(element, source, docId, sourcePath, this, readAsset));
+      context.addChild(new FigureBlock(element, source, context, this.documents));
     });
   }
 
@@ -25,51 +20,56 @@ export default class DbslicePlugin extends Plugin {
   }
 }
 
-// validateFigure has already restricted the URL to ./assets/<filename>.glb.
-// Resolve it against the note containing the block, even in an embedded note.
-async function readModel(vault, sourcePath, url, signal) {
-  signal.throwIfAborted();
-  const folder = sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1);
-  const path = folder + url.slice(2);
-  const file = vault.getAbstractFileByPath(path);
-  if (!file?.stat) {
-    throw new Error("Missing model in the vault at " + path + ".");
-  }
-  if (file.stat.size > MAX_GLB_BYTES) {
-    throw new Error("The model exceeds 8 MiB.");
-  }
-  const bytes = await vault.readBinary(file);
-  signal.throwIfAborted();
-  return bytes;
-}
-
 class FigureBlock extends MarkdownRenderChild {
-  constructor(element, source, docId, sourcePath, plugin, readAsset) {
+  constructor(element, source, context, documents) {
     super(element);
     this.source = source;
-    this.docId = docId;
-    this.sourcePath = sourcePath;
-    this.documents = plugin.documents;
-    this.readAsset = readAsset;
+    this.context = context;
+    this.documents = documents;
   }
 
   onload() {
     try {
-      const spec = JSON.parse(this.source);
-      this.figure = spec?.type === "Board" ? readBoard(spec) : validateFigure(spec);
+      this.figure = readBlock(this.source);
     } catch (error) {
       this.showError(error.message);
       return;
     }
 
-    // Two panes showing the same sourcePath have separate docIds. A pop-out
-    // can reuse an ID from another window.
-    const win = this.containerEl.ownerDocument.defaultView ?? window;
-    this.groups = this.documents.forWindow(win).groups;
-    this.key = JSON.stringify([this.docId, this.figure.id]);
-    const group = this.groups.get(this.key) ?? new Set();
+    const element = this.containerEl;
+    const win = element.ownerDocument.defaultView ?? window;
+    this.host = this.documents.forWindow(win);
+    this.host.blocks.add(this);
+
+    // Obsidian can keep Live Preview and Reading view in the same pane.
+    // Only the visible copy may claim the authored ID in that pane's session.
+    const sync = () => {
+      const visible = element.isConnected && element.clientWidth > 0;
+      if (visible && !this.note) {
+        this.attach();
+      } else if (!visible && this.note?.view) {
+        this.detach();
+      }
+    };
+    this.observer = new win.ResizeObserver(sync);
+    this.observer.observe(element);
+    sync();
+  }
+
+  attach() {
+    try {
+      this.note = this.documents.attach(this.host, this.containerEl, this.context);
+    } catch (error) {
+      this.showError(error.message);
+      return;
+    }
+
+    // Context declarations have no ID and can occupy separate fences.
+    this.key = this.figure.id ?? this;
+    const { groups } = this.note;
+    const group = groups.get(this.key) ?? new Set();
     group.add(this);
-    this.groups.set(this.key, group);
+    groups.set(this.key, group);
     if (group.size > 1) {
       this.showError(`Duplicate figure ID “${this.figure.id}”.`);
       return;
@@ -80,9 +80,7 @@ class FigureBlock extends MarkdownRenderChild {
   mount() {
     this.containerEl.replaceChildren();
     try {
-      this.view = this.figure.type === "Board"
-        ? new FixedBoard(this, this.documents)
-        : mountFigure(this.containerEl, this.figure, { readAsset: this.readAsset });
+      this.view = this.note.session.mount(this.containerEl, this.figure);
     } catch (error) {
       this.showError(error.message);
     }
@@ -99,9 +97,17 @@ class FigureBlock extends MarkdownRenderChild {
   }
 
   onunload() {
+    this.observer?.disconnect();
+    this.host?.blocks.delete(this);
+    this.detach();
+  }
+
+  detach() {
     this.view?.destroy();
     this.view = null;
-    const group = this.groups?.get(this.key);
+    const note = this.note;
+    this.note = null;
+    const group = note?.groups.get(this.key);
     if (!group) {
       return;
     }
@@ -109,7 +115,7 @@ class FigureBlock extends MarkdownRenderChild {
     const [first] = group;
     group.delete(this);
     if (!group.size) {
-      this.groups.delete(this.key);
+      this.documents.detach(note, this.key);
     } else if (first === this) {
       const [next] = group;
       next.mount();

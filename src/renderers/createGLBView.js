@@ -1,4 +1,4 @@
-// Host one interactive binary glTF model on a dedicated canvas.
+// Draw a standalone binary glTF model on a dedicated canvas.
 //
 // createGLBView takes local bytes, a sized container and an optional opening view.
 // The board supplies its own camera, controls and shared canvas instead.

@@ -56,7 +56,9 @@ async function openPlugin(t, withWorkspace = false) {
         on: (name, callback) => events.set(name, callback),
       } };
       window.openPane = (docId, containerEl) => {
-        leaves.push({ docId, view: { file, containerEl } });
+        const view = { file, containerEl };
+        leaves.push({ docId, view });
+        return view;
       };
       window.closePane = docId => {
         const index = leaves.findIndex(leaf => leaf.docId === docId);
@@ -69,19 +71,20 @@ async function openPlugin(t, withWorkspace = false) {
       window.closeWindow = win => events.get("window-close")({}, win);
     }
     plugin.onload();
-    window.openBlock = (id, docId, source, sourcePath = "stator.md") => {
+    window.openBlock = (id, docId, source, sourcePath = "stator.md", container) => {
       const main = document.querySelector("main");
       if (withWorkspace && !leaves.length) {
         openPane(undefined, main);
       }
       const leaf = leaves.find(entry => entry.docId === docId);
-      const parent = leaf?.view.containerEl ?? main;
+      const parent = container ?? leaf?.view.containerEl ?? main;
       const section = parent.ownerDocument.createElement("section");
       section.id = id;
       parent.append(section);
       plugin.handler(source, section, {
         sourcePath,
         docId,
+        getSectionInfo: () => leaf?.view.sectionInfo ?? null,
         addChild(child) {
           section.block = child;
           child.onload();
@@ -95,9 +98,8 @@ async function openPlugin(t, withWorkspace = false) {
   return page;
 }
 
-function readBlocks(markdown) {
-  return Array.from(markdown.matchAll(/^```dbslice\r?\n([\s\S]+?)^```/gm),
-    match => JSON.parse(match[1]));
+function fenceSources(markdown) {
+  return Array.from(markdown.matchAll(/^```dbslice\r?\n([\s\S]+?)^```/gm), match => match[1]);
 }
 
 async function selectedIds(section) {
@@ -112,7 +114,7 @@ test("Obsidian renders each note independently and releases its figures on edits
   assert.equal(manifest.id, "dbslice-figures");
   const page = await openPlugin(t);
   const markdown = readFileSync("test/plot-tests/markdown/stator.md", "utf8");
-  const figures = readBlocks(markdown);
+  const figures = fenceSources(markdown).map(source => JSON.parse(source));
   const histogram = figures.find(figure => figure.type === "MetaDataHistogram");
   const all = JSON.stringify({ ...histogram, state: { range: [] } });
   const subset = JSON.stringify(histogram);
@@ -132,6 +134,7 @@ test("Obsidian renders each note independently and releases its figures on edits
   assert.match(await duplicate.locator("[role=alert]").textContent(), /Duplicate figure ID/);
   assert.equal(await duplicate.locator("pre").textContent(), all);
   await original.getByRole("button", { name: "All cases", exact: true }).click();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   assert.deepEqual(await selectedIds(original), ids);
   assert.deepEqual(await selectedIds(other), lower);
 
@@ -208,7 +211,8 @@ test("Obsidian reads the model beside its note and isolates missing or oversized
   assert.deepEqual(reads, ["Design notes/Stator/assets/run_190.glb"]);
   assert.match(await page.locator("#missing [role=alert]").textContent(), /vault at assets\//);
   assert.match(await page.locator("#large [role=alert]").textContent(), /8 MiB/);
-  assert.equal(await page.locator("#valid canvas").count(), 1);
+  assert.equal(await page.locator("body > canvas.dbslice-canvas").count(), 1);
+  assert.equal(await page.locator("#valid .plot-area").count(), 1);
   await page.locator("#valid").getByRole("button", { name: "Reset view" }).click();
   await page.evaluate(() => plugin.onunload());
   assert.equal(await page.locator("canvas").count(), 0);
@@ -216,25 +220,30 @@ test("Obsidian reads the model beside its note and isolates missing or oversized
 
 test("Obsidian can close a section during an outstanding vault read", async t => {
   const page = await openPlugin(t);
-  const result = await page.evaluate(async source => {
-    let finish;
+  await page.evaluate(source => {
     const vault = {
       getAbstractFileByPath(path) {
         return { path, stat: { size: 256 } };
       },
       readBinary() {
-        return new Promise(resolve => { finish = resolve; });
+        return new Promise(resolve => {
+          window.finish = resolve;
+        });
       },
     };
     plugin.app = { vault };
-    const block = openBlock("pending", "A", source);
+    openBlock("pending", "A", source);
+  }, model);
+  await page.waitForFunction(() => window.finish !== undefined);
+  const result = await page.evaluate(async () => {
+    const block = document.querySelector("#pending").block;
     const { element, ready } = block.view;
     block.unload();
     finish(new ArrayBuffer(256));
     await ready;
     plugin.onunload();
     return [element.isConnected, element.querySelectorAll("canvas, [role=alert]").length];
-  }, model);
+  });
   assert.deepEqual(result, [false, 0]);
 });
 
@@ -242,7 +251,8 @@ async function openBoardNote(t, withWorkspace) {
   const directory = mkdtempSync(join(tmpdir(), "dbslice-vault-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   await prepareVault(directory);
-  const blocks = readBlocks(readFileSync(join(directory, "Stator.md"), "utf8"));
+  const markdown = readFileSync(join(directory, "Stator.md"), "utf8");
+  const blocks = fenceSources(markdown).map(source => JSON.parse(source));
   const data = readFileSync(join(directory, "assets/stator.json"), "utf8");
   const page = await openPlugin(t, withWorkspace);
   await page.route("**/test/vault/run_190.glb", route =>
@@ -295,6 +305,67 @@ async function checkOrbit(page, selector) {
   await reset.click();
   assert.ok(initial.equals(await plot.screenshot()));
 }
+
+test("a later Context fence supplies earlier boards independently in each pane", async t => {
+  const page = await openBoardNote(t, true);
+  const markdown = readFileSync("test/plot-tests/obsidian-fixed-boards/Linked.md", "utf8");
+  const [profiles, comparison, , context] = fenceSources(markdown);
+  await page.evaluate(({ markdown, profiles, comparison }) => {
+    const main = document.querySelector("main");
+    const left = document.createElement("article");
+    const right = document.createElement("article");
+    main.append(left, right);
+    const editor = openPane("left", left);
+    window.noteText = markdown;
+    editor.getViewData = () => noteText;
+    const preview = openPane("right", right);
+    preview.sectionInfo = { text: markdown };
+
+    // The Context and GLB fences have not been rendered in either pane.
+    for (const id of ["left", "right"]) {
+      openBlock(id + "-lines", id, profiles, "Study/Stator.md");
+      openBlock(id + "-overview", id, comparison, "Study/Stator.md");
+    }
+  }, { markdown, profiles, comparison });
+  const selected = await caseIds(page, "#left-overview .point", 16);
+  assert.deepEqual(await caseIds(page, "#left-lines .plot-series", 16), selected);
+  assert.deepEqual(await caseIds(page, "#right-lines .plot-series", 16), selected);
+  const overview = page.locator("#left-overview");
+  await overview.getByRole("button", { name: "All cases" }).click();
+  const all = await caseIds(page, "#left-lines .plot-series", 29);
+
+  await page.evaluate(({ context, profiles }) => {
+    const declarations = openBlock("declarations", "left", context, "Study/Stator.md");
+    declarations.unload();
+    document.getElementById("left-lines").block.unload();
+    document.getElementById("left-overview").block.unload();
+    noteText += "\nA change to the prose.\n";
+    openBlock("recycled", "left", profiles, "Study/Stator.md");
+  }, { context, profiles });
+  assert.deepEqual(await caseIds(page, "#recycled .plot-series", 29), all);
+  assert.deepEqual(await page.evaluate(() => reads), [
+    "Study/assets/stator.json", "Study/assets/stator.json",
+  ]);
+  assert.equal(await page.locator("canvas, [role=alert]").count(), 0);
+
+  // Changing the dataset declaration must also update a surviving profile section.
+  await page.evaluate(context => {
+    const declaration = JSON.parse(context);
+    declaration.datasets = [{
+      id: "stator",
+      items: [{ itemId: "new", Yp_hub: 0.03, compound_lean: 0 }],
+      series: [{ itemId: "new", data: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }],
+    }];
+    const replacement = JSON.stringify(declaration);
+    noteText = noteText.replace(context, replacement + "\n");
+    openBlock("changed", "left", replacement, "Study/Stator.md");
+  }, context);
+  assert.deepEqual(await caseIds(page, "#recycled .plot-series", 1), ["new"]);
+  assert.equal(await page.locator("#changed .board, [role=alert]").count(), 0);
+  await page.evaluate(() => closePane("left"));
+  assert.deepEqual(await caseIds(page, "#right-lines .plot-series", 16), selected);
+  await page.evaluate(() => plugin.onunload());
+});
 
 test("Obsidian shares cases by document and links only boards naming the same filter", async t => {
   const page = await openBoardNote(t);
@@ -390,6 +461,32 @@ test("SVG boards can filter, resize and close a pane without WebGL", async t => 
   });
   assert.equal(await page.evaluate(() => webglRequests), 0);
   assert.equal(await page.locator(".board, canvas, [role=alert]").count(), 0);
+});
+
+test("hidden Live Preview and Reading view can alternate in one pane", async t => {
+  const page = await openBoardNote(t, true);
+  await page.evaluate(() => {
+    const editor = document.createElement("div");
+    editor.id = "editor";
+    editor.hidden = true;
+    const main = document.querySelector("main");
+    main.append(editor);
+    openPane("reading", main);
+    const source = JSON.stringify(boards.comparison);
+    openBlock("live-copy", "live", source, "Study/Stator.md", editor);
+    openBoard("reading-copy", "reading", boards.comparison);
+  });
+  await caseIds(page, "#reading-copy .point", 29);
+  await page.locator("#reading-copy").getByRole("button", { name: "Saved range" }).click();
+  const selection = await caseIds(page, "#reading-copy .point", 16);
+  await page.evaluate(() => {
+    document.getElementById("reading-copy").hidden = true;
+    document.getElementById("editor").hidden = false;
+  });
+  assert.deepEqual(await caseIds(page, "#live-copy .point", 16), selection);
+  assert.equal(await page.locator(".board").count(), 1);
+  assert.equal(await page.locator("[role=alert]").count(), 0);
+  assert.deepEqual(await page.evaluate(() => reads), ["Study/assets/stator.json"]);
 });
 
 test("A pane retains the selection through an empty preview and releases it on close", async t => {

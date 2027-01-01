@@ -1,26 +1,26 @@
-// Render prose first, then replace each dbslice fence with its own figure.
+// Render prose and place one embedded board at each visible dbslice fence.
 //
 // renderMarkdown owns a single document. Unrecognised languages stay as code.
 // Disposing the preview releases its observers, zoom handlers and gestures.
 
-import { mountFigure, readFigure } from "../../src/figures/index.js";
-import { markdown } from "./markdown.js";
+import { markdown, NoteSession, readBlock } from "./markdown.js";
 
 export function renderMarkdown(element, text, readAsset) {
   const ids = new Set();
-  const figures = [];
   element.innerHTML = markdown.render(text);
-  for (const code of element.querySelectorAll("pre > code.language-dbslice")) {
+  const fences = [...element.querySelectorAll("pre > code.language-dbslice")];
+  const sources = fences.map(code => code.textContent);
+  const note = new NoteSession({ sources, readAsset });
+  for (const code of fences) {
     const pre = code.parentElement;
     try {
-      const definition = readFigure(code.textContent);
-      if (ids.has(definition.id)) {
-        throw new Error(`Duplicate figure ID “${definition.id}”.`);
+      const block = readBlock(code.textContent);
+      if (block.id !== undefined && ids.has(block.id)) {
+        throw new Error(`Duplicate figure ID “${block.id}”.`);
       }
-      const view = mountFigure(pre.parentElement, definition, { readAsset });
+      const view = note.mount(pre.parentElement, block);
       pre.replaceWith(view.element);
-      figures.push(view);
-      ids.add(definition.id);
+      ids.add(block.id);
     } catch (error) {
       const alert = element.ownerDocument.createElement("p");
       alert.setAttribute("role", "alert");
@@ -32,9 +32,7 @@ export function renderMarkdown(element, text, readAsset) {
   const nodes = Array.from(element.childNodes);
   return {
     destroy() {
-      for (const figure of figures) {
-        figure.destroy();
-      }
+      note.dispose();
       for (const node of nodes) {
         node.remove();
       }

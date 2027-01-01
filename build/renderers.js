@@ -8042,7 +8042,11 @@ function countTicks(axis, scale, ticks) {
 
 function drawHorizontalAxis(group, { x, height, xLabel, layout, counts = false }) {
   const width = x.range()[1];
-  const ticks = layout.xTickNumber ?? Math.max(1, Math.floor(width / 68));
+  // A requested tick count is a hint. Leave room for numeric labels as the plot narrows.
+  const capacity = Math.max(1, Math.floor(width / 58));
+  const ticks = layout.xTickNumber === undefined
+    ? Math.max(1, Math.floor(width / 68))
+    : Math.min(layout.xTickNumber, capacity);
   const bottom = axisBottom(x).ticks(ticks).tickSizeOuter(0);
   const [start, end] = x.domain();
   if (counts) {
@@ -8906,6 +8910,17 @@ class Renderer$1 {
     return axes;
   }
 
+  resetZoom() {
+    if (!this.root) {
+      return;
+    }
+    this.xScale.domain(this.xRange);
+    this.yScale.domain(this.yRange);
+    this.area.property("__zoom", identity);
+    this.axes.selectAll(".axis-x, .axis-y").property("__zoom", identity);
+    this.drawView();
+  }
+
   bindZoom(target, axis) {
     const zoom = this.zoom[axis];
     let start = transform(target.node());
@@ -9374,6 +9389,10 @@ class Renderer {
       })
       .on("zoom", ({ transform }) => this.drawView(transform));
     this.area.call(this.zoom);
+  }
+
+  resetZoom() {
+    this.area?.call(this.zoom.transform, identity);
   }
 
   drawView(transform) {

@@ -15,6 +15,7 @@ async function zoomAndReset(figure, selector, attribute) {
     const { x, y, width, height } = area.getBoundingClientRect();
     area.dispatchEvent(new WheelEvent("wheel", {
       bubbles: true,
+      shiftKey: true,
       deltaY: -500,
       clientX: x + width / 2,
       clientY: y + height / 2,
@@ -59,6 +60,30 @@ async function ranks(page) {
     labels.map(({ __data__: bar }) => [bar.key, bar.value]));
 }
 
+test("version 1 rank bars preserve row order within equal output values", async t => {
+  const page = await openPage(t, viewer);
+  const figure = {
+    version: 1,
+    id: "ties",
+    type: "MetaDataRankCorrBarChart",
+    data: {
+      inputProperties: ["a", "b"],
+      outputProperty: "loss",
+      items: [
+        { itemId: "B", a: 1, b: 10, loss: 0.02 },
+        { itemId: "A", a: 0, b: 10, loss: 0.05 },
+        { itemId: "C", a: 1, b: 12, loss: 0.02 },
+      ],
+    },
+  };
+  await page.getByRole("button", { name: "Edit Markdown" }).click();
+  await page.locator("#source").fill(["```dbslice", JSON.stringify(figure), "```"].join("\n"));
+  await page.getByRole("button", { name: "Preview" }).click();
+  // Stable descending output gives A, B, C. Reversing B and C would give b = −1.
+  const plot = page.locator('[data-figure-id="ties"]');
+  assert.deepEqual(await ranks(plot), [["a", -0.5], ["b", -0.5]]);
+});
+
 test("category choices leave the histogram, scatter and full-study ranks alone", async t => {
   const page = await openPage(t, viewer);
   const board = await openBoard(t, "/test/plot-tests/standalone/board.html");
@@ -72,6 +97,7 @@ test("category choices leave the histogram, scatter and full-study ranks alone",
   const count = categories.locator("output");
   assert.equal(await categories.locator(".figure-ids").textContent(), '"run_205"');
   await clean.click();
+  await clean.evaluate(() => new Promise(requestAnimationFrame));
   assert.equal(await clean.getAttribute("aria-pressed"), "true");
   assert.equal(await count.textContent(), "16 of 29 cases");
   await categories.getByText("hub and casing", { exact: true }).click();

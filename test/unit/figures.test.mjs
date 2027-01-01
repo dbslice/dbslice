@@ -1,9 +1,11 @@
-// Exercise the portable JSON boundary without starting a document viewer or a board.
+// Exercise version 1 input and its translation to unmounted boards without a DOM.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { readFigure, validateFigure } from "../../src/figures/readFigure.js";
+import { Context } from "dbslice";
+import { readFigure, validateFigure } from "dbslice/figures";
+import { figureBoard } from "../../integrations/figure-v1.js";
 
 const histogram = {
   version: 1,
@@ -84,7 +86,7 @@ const model = {
 };
 
 test("readFigure preserves typed IDs, row order and optional settings across types", () => {
-  const schema = new URL("../../src/figures/figure-v1.schema.json", import.meta.url);
+  const schema = new URL(import.meta.resolve("dbslice/figure-v1.schema.json"));
   const { oneOf } = JSON.parse(readFileSync(schema, "utf8"));
   const types = oneOf.map((rule) => rule.properties.type.const);
   const figures = [histogram, scatter, bars, ranks, lines, model];
@@ -94,6 +96,42 @@ test("readFigure preserves typed IDs, row order and optional settings across typ
     assert.equal(validateFigure(copy), copy);
     assert.deepEqual(copy, figure);
   }
+});
+
+test("each version 1 figure opens as one private board plot with the author's state", async t => {
+  const context = new Context();
+  t.after(() => context.dispose());
+  const readAsset = t.mock.fn(url => {
+    assert.equal(url, model.data.url);
+    const bytes = readFileSync("test/plot-tests/markdown/assets/run_190.glb");
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  });
+
+  for (const figure of [histogram, scatter, bars, ranks, lines, model]) {
+    const original = structuredClone(figure);
+    const block = figureBoard(validateFigure(figure));
+    assert.equal(block.type, "Board");
+    assert.equal(block.id, figure.id);
+    const board = await context.addBoardFromSpec(block, { embedded: true, readAsset });
+    assert.equal(board.boxes.length, 1);
+    const plot = board.boxes[0].component;
+    assert.equal(plot.componentType, figure.type);
+    assert.deepEqual(plot.spec.data, figure.data);
+    for (const [key, value] of Object.entries(figure.layout ?? {})) {
+      assert.deepEqual(plot.layout[key], value);
+    }
+    assert.deepEqual(plot.toSpec().state, figure.state);
+    if (figure === histogram) {
+      assert.deepEqual(plot.filter.itemIdsInFilter.state.itemIds, [7]);
+    } else if (figure === bars) {
+      assert.deepEqual(plot.filter.getSelection("group", "selectedKeys"), [7, "7"]);
+    } else if (figure === model) {
+      assert.deepEqual(plot.layout.margin, { top: 0, right: 0, bottom: 0, left: 0 });
+    }
+    assert.deepEqual(figure, original);
+  }
+  assert.equal(readAsset.mock.callCount(), 1);
+  assert.deepEqual(context.toSpec().filters, []);
 });
 
 test("a GLB figure requests only a local attachment and a well-defined camera", () => {
@@ -140,6 +178,33 @@ test("reject malformed input, unknown fields, unsupported versions and unsupport
   }
 });
 
+test("a figure cannot opt into board bindings, hidden measurements or callbacks", () => {
+  const row = {
+    itemId: 1,
+    get loss() {
+      assert.fail("The measurement getter ran.");
+    },
+  };
+  const data = { property: "loss", items: [row] };
+  assert.throws(() => validateFigure({ ...histogram, data }), /JSON field.*items\[0\]\.loss/);
+  assert.throws(() => validateFigure({
+    ...histogram, data: { property: "loss", filterId: "cases" },
+  }), /data\.filterId/);
+  assert.throws(() => validateFigure({
+    ...lines, data: { url: "./assets/profiles.json" },
+  }), /data\.url/);
+  assert.throws(() => validateFigure({
+    ...model, data: { sourceId: "mesh", datasetId: "data", itemId: 7 },
+  }), /data\.sourceId/);
+  const items = scatter.data.items.map(item => ({ ...item, private: 1 }));
+  assert.throws(() => validateFigure({
+    ...scatter, data: { ...scatter.data, items },
+  }), /data\.items\[0\]\.private/);
+  assert.throws(() => validateFigure({
+    ...scatter, layout: { legendFormat: ".10f" },
+  }), /layout\.legendFormat/);
+});
+
 test("require one complete row per typed ID and finite measurements including zero", () => {
   const { data } = histogram;
   const withRows = items => validateFigure({ ...histogram, data: { ...data, items } });
@@ -153,7 +218,8 @@ test("require one complete row per typed ID and finite measurements including ze
   }
   assert.throws(() => withRows([{ itemId: 1 }]), /Hub loss/);
   assert.throws(() => withRows([{ ...data.items[0], private: 5 }]), /private/);
-  assert.throws(() => readFigure(JSON.stringify(histogram).replace("0.05", "1e999")), /finite/);
+  const overflow = JSON.stringify(histogram).replace("0.05", "1e999");
+  assert.throws(() => readFigure(overflow), /JSON value at plot\.data\.items\[1\]\.Hub loss/);
   for (const property of ["", "itemId", null]) {
     assert.throws(() => validateFigure({ ...histogram, data: { ...data, property } }), /property/);
   }
@@ -232,6 +298,6 @@ test("profiles carry typed IDs, optional labels and colour keys, and finite x,y 
     { cKey: false }, { label: 1 }, { data: [] }, { data: [{ x: 1 }] },
     { data: [{ x: null, y: 2 }] }, { data: [{ x: 1, y: 2, z: 3 }] },
   ]) {
-    assert.throws(() => withSeries([{ ...profile, ...change }]), /data.series\[0\]/);
+    assert.throws(() => withSeries([{ ...profile, ...change }]), /LineSeries\/data\/series\/0\//);
   }
 });

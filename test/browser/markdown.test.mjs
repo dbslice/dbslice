@@ -30,6 +30,7 @@ async function download(page, label) {
 }
 
 async function selectedCases(page) {
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   // The first histogram bin can be empty even when the selection is populated.
   await page.locator("#main .gbars .bar").first().waitFor({ state: "attached" });
   return page.locator("#main .gbars .bar").evaluateAll(bars =>
@@ -50,7 +51,8 @@ async function openOffline(page, path) {
 }
 
 async function checkModel(page) {
-  const canvas = page.locator("#main .figure-model canvas");
+  await page.getByRole("button", { name: "Reset view" }).waitFor();
+  const canvas = page.locator("body > canvas.dbslice-canvas");
   await canvas.waitFor();
   assert.equal(await canvas.count(), 1);
   assert.equal(await canvas.evaluate(el => !!el.getContext("webgl2")), true);
@@ -82,6 +84,15 @@ test("a note opens with six figures and keeps the selected cases on narrow scree
     return overlay.width.baseVal.value < 300;
   });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  const ticks = page.locator('[data-figure-id="hub-loss-29"] .axis-x .tick text');
+  const labels = await ticks.evaluateAll(nodes => nodes.map(node => {
+    const { left, right } = node.getBoundingClientRect();
+    return { left, right };
+  }));
+  assert.ok(labels.length >= 2);
+  for (let i = 1; i < labels.length; i++) {
+    assert.ok(labels[i].left > labels[i - 1].right + 4);
+  }
   assert.deepEqual(await selectedCases(page), firstSixteen);
   await page.getByRole("button", { name: "All cases", exact: true }).first().click();
   assert.equal((await selectedCases(page)).length, 29);
@@ -120,12 +131,12 @@ test("edit, save and reopen the source, then take the edited figures offline", a
   assert.equal(await source.inputValue(), edited);
 
   // Opening another note must never silently reuse a same-named model.
-  await page.locator(".figure-model[role=alert]").waitFor();
-  assert.equal(await page.locator(".figure-model canvas").count(), 0);
+  await page.locator(".dbslice-figure [role=alert]").filter({ hasText: "run_190.glb" }).waitFor();
+  assert.equal(await page.locator("canvas").count(), 0);
   await page.locator("#export").click();
   assert.match(await page.locator("#status").textContent(), /run_190.glb/);
   await page.locator("#attachment").setInputFiles(model);
-  await page.locator(".figure-model canvas").waitFor();
+  await page.locator("body > canvas.dbslice-canvas").waitFor();
   assert.equal(await page.locator("#choose").isVisible(), false);
 
   // A transient brush change should not replace the saved range in the export.

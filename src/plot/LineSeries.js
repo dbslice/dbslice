@@ -4,9 +4,9 @@
 // cut dimensions and highlights while keeping the source profiles intact.
 
 import * as d3 from "d3v7";
-import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
-import { axisMargins, drawAxes, svgMargin } from "../renderers/svgAxes.js";
-import { drawColourLegend } from "../renderers/svgLegend.js";
+import { captureMouseDrag } from "./rendering/captureMouseDrag.js";
+import { axisMargins, drawAxes, svgMargin } from "./rendering/svgAxes.js";
+import { drawColourLegend } from "./rendering/svgLegend.js";
 
 import { bindLineCuts } from "./bindLineCuts.js";
 import { checkJson, checkSchema } from "../core/model/checkJson.js";
@@ -395,6 +395,17 @@ export class Renderer {
     }
     this.drawCuts();
     return axes;
+  }
+
+  resetZoom() {
+    if (!this.root) {
+      return;
+    }
+    this.xScale.domain(this.xRange);
+    this.yScale.domain(this.yRange);
+    this.area.property("__zoom", d3.zoomIdentity);
+    this.axes.selectAll(".axis-x, .axis-y").property("__zoom", d3.zoomIdentity);
+    this.drawView();
   }
 
   bindZoom(target, axis) {
@@ -802,6 +813,10 @@ export class Component extends SvgPlotBase {
       this.boundCuts = layout.cuts;
       renderer.setCuts(this.cuts);
     }
+  }
+
+  resetZoom() {
+    this.lineRenderer?.resetZoom();
   }
 
   setCutLinePosition(dimensionName) {

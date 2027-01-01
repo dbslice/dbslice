@@ -1,70 +1,46 @@
-// Keep selections alive while Obsidian recycles Markdown sections.
+// Keep a note's selection while Obsidian recycles its Markdown sections.
 //
-// BoardDocument owns a context per open view. BoardDocuments shares one lazy
-// WebGL manager across that window's views and releases it after they close.
+// BoardDocuments owns a NoteSession per open view and source file.
+// Each Obsidian window shares one lazy WebGL manager across its views.
 
-import { Context } from "../../src/core/Context.js";
-import { Dataset } from "../../src/core/model/Dataset.js";
-import { WebGLManager } from "../../src/core/services/WebGLManager.js";
-import { readCases } from "./boardSpec.js";
+import { WebGLManager } from "dbslice";
+import { blockSources, MAX_ATTACHMENT_BYTES, NoteSession } from "dbslice/markdown";
 
-let nextDocument = 0;
-
-async function loadTable(vault, path) {
+// The note reader restricts URLs to ./assets/<filename>. Resolve each one
+// beside the source note, which can be embedded in a different file.
+async function readAttachment(vault, folder, url, signal) {
+  signal.throwIfAborted();
+  const path = folder + url.slice(2);
   const file = vault.getAbstractFileByPath(path);
+  const binary = /\.glb$/i.test(url);
+  const kind = binary ? "model" : "dataset";
   if (!file?.stat) {
-    throw new Error("Missing dataset in the vault at " + path + ".");
+    throw new Error(`Missing ${kind} in the vault at ${path}.`);
   }
-  if (file.stat.size > 8 * 1024 * 1024) {
-    throw new Error("The dataset exceeds 8 MiB.");
+  const tooLarge = `The ${kind} exceeds 8 MiB.`;
+  if (file.stat.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error(tooLarge);
   }
-  return readCases(await vault.read(file));
+  const content = binary ? await vault.readBinary(file) : await vault.read(file);
+  signal.throwIfAborted();
+  // The file can change while the vault read is pending.
+  const bytes = binary ? content.byteLength : new TextEncoder().encode(content).byteLength;
+  if (bytes > MAX_ATTACHMENT_BYTES) {
+    throw new Error(tooLarge);
+  }
+  return content;
 }
 
-class BoardDocument {
-  constructor(view, path, vault, host) {
-    this.view = view;
-    this.file = view?.file;
-    this.host = host;
-    this.path = path;
-    this.table = loadTable(vault, path);
-    this.blocks = new Set();
-  }
-
-  start(items) {
-    if (this.context) {
-      return;
-    }
-    const dataset = new Dataset({ data: items });
-    dataset.applyOptions();
-    this.context = new Context({
-      idPrefix: "dbslice" + nextDocument++,
-      webgl: this.host.webgl,
-    });
-    this.context.addDataset(dataset, "cases");
-  }
-
-  filterFor({ id, data }) {
-    // An unnamed filter belongs only to its own board, even if another
-    // board's explicit filterId happens to match this board's id.
-    const key = data.filterId === undefined ? "board:" + id : "filter:" + data.filterId;
-    return this.context.getOrCreateFilter(key, "cases");
-  }
-
-  destroy() {
-    for (const block of this.blocks) {
-      block.destroy();
-    }
-    this.context?.dispose();
-  }
+function closeNote(note) {
+  note.host.notes.delete(note);
+  note.groups.clear();
+  note.session.dispose();
 }
 
 export class BoardDocuments {
   constructor(plugin) {
     this.plugin = plugin;
-    this.notes = new Map();
     this.windows = new Map();
-    this.nextWindowId = 0;
     const workspace = plugin.app?.workspace;
     if (workspace) {
       for (const event of ["layout-change", "file-open", "active-leaf-change"]) {
@@ -78,8 +54,8 @@ export class BoardDocuments {
     let host = this.windows.get(win);
     if (!host) {
       host = {
-        id: this.nextWindowId++,
-        groups: new Map(),
+        notes: new Set(),
+        blocks: new Set(),
         webgl: new WebGLManager({ window: win }),
         close: () => this.closeWindow(win),
       };
@@ -89,58 +65,76 @@ export class BoardDocuments {
     return host;
   }
 
-  attach(block) {
-    const { workspace, vault } = this.plugin.app;
-    const { element, sourcePath, spec, docId } = block;
+  attach(host, element, context) {
+    const { workspace, vault } = this.plugin.app ?? {};
+    const { sourcePath, docId } = context;
     const view = workspace?.getLeavesOfType("markdown")
       .find(leaf => leaf.view.containerEl.contains(element))?.view;
-    const host = this.forWindow(element.ownerDocument.defaultView);
-    const key = view ?? JSON.stringify([host.id, docId]);
-    const folder = sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1);
-    const path = folder + spec.data.url.slice(2);
-    let note = this.notes.get(key);
-    const moved = note && (note.host !== host || note.file !== view?.file);
-    const replaced = note && !note.blocks.size && note.path !== path;
-    if (moved || replaced) {
-      this.close(key);
-      note = null;
-    }
+    // The pane survives a switch to Source mode, even if the docId changes.
+    const owner = view ?? docId;
+    let note = [...host.notes].find(entry => entry.owner === owner && entry.path === sourcePath);
     if (!note) {
-      note = new BoardDocument(view, path, vault, host);
-      this.notes.set(key, note);
+      note = { host, owner, view, file: view?.file, path: sourcePath, groups: new Map() };
     }
-    if (note.path !== path) {
-      throw new Error("Boards in this note must use the same dataset.");
+
+    const text = view?.file?.path === sourcePath ? view?.getViewData?.() : undefined;
+    const markdown = text ?? context.getSectionInfo?.(element)?.text;
+    if (note.session && (markdown == null || markdown === note.markdown)) {
+      return note;
     }
-    note.blocks.add(block);
-    block.detach = () => {
-      note.blocks.delete(block);
-      // Detached previews without a Markdown view live only as long as
-      // their blocks. A real pane may temporarily have no rendered sections.
-      if (!note.blocks.size && (!view || !note.context) && this.notes.get(key) === note) {
-        this.close(key);
+    const sources = markdown == null ? [] : blockSources(markdown);
+    if (note.session?.matchesSources(sources)) {
+      note.markdown = markdown;
+      return note;
+    }
+
+    const folder = sourcePath.slice(0, sourcePath.lastIndexOf("/") + 1);
+    const session = new NoteSession({
+      webgl: host.webgl,
+      readAsset: (url, signal) => readAttachment(vault, folder, url, signal),
+      sources,
+    });
+    note.session?.dispose();
+    note.session = session;
+    note.markdown = markdown;
+    host.notes.add(note);
+    if (!note.groups.size) {
+      return note;
+    }
+
+    // An edit to a declaration can leave neighbouring sections mounted.
+    // Rebind those sections, skipping old blocks awaiting replacement.
+    const current = new Set(sources.map(source => source.trim()));
+    for (const [block] of note.groups.values()) {
+      if (current.has(block.source.trim())) {
+        block.mount();
       }
-    };
+    }
     return note;
+  }
+
+  detach(note, key) {
+    note.groups.delete(key);
+    // A pane may temporarily have no rendered sections. A standalone preview
+    // keeps its session until its last child unloads, including while hidden.
+    if (!note.view && !note.groups.size) {
+      closeNote(note);
+    }
   }
 
   updateViews() {
     const leaves = this.plugin.app.workspace.getLeavesOfType("markdown");
-    for (const [key, note] of this.notes) {
-      if (note.view && (note.view.file !== note.file || !leaves.some(l => l.view === note.view))) {
-        this.close(key);
-      }
-    }
-    // Switching tabs can hide or reveal a model without resizing its board.
+    const views = new Set(leaves.map(leaf => leaf.view));
     for (const host of this.windows.values()) {
+      for (const note of host.notes) {
+        const { view, file } = note;
+        if (view && (view.file !== file || !views.has(view))) {
+          closeNote(note);
+        }
+      }
+      // Switching tabs can hide or reveal a model without resizing its board.
       host.webgl.requestRender();
     }
-  }
-
-  close(key) {
-    const note = this.notes.get(key);
-    this.notes.delete(key);
-    note.destroy();
   }
 
   closeWindow(win) {
@@ -150,19 +144,11 @@ export class BoardDocuments {
     }
     this.windows.delete(win);
     win.removeEventListener("pagehide", host.close);
-
-    // Prevent pending replacements from mounting while the window closes.
-    const groups = [...host.groups.values()];
-    host.groups.clear();
-    for (const group of groups) {
-      for (const block of group) {
-        block.unload();
-      }
+    for (const note of host.notes) {
+      closeNote(note);
     }
-    for (const [key, note] of this.notes) {
-      if (note.host === host) {
-        this.close(key);
-      }
+    for (const block of host.blocks) {
+      block.unload();
     }
     host.webgl.dispose();
   }

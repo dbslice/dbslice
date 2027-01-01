@@ -4,6 +4,10 @@ A `dbslice` fence in Markdown holds one JSON object. A compatible reader draws a
 interactive figure. A plain Markdown viewer shows the JSON. The same object can
 also travel as a JSON file without the fence.
 
+This guide covers the original independent figures. For new notes with shared
+datasets or selections, use [Board and Context fences](../README.md#linking-plots-across-a-note).
+Both formats open on embedded boards. Hold Shift while scrolling to zoom.
+
 ## A complete example
 
 Copy this block into a note. The histogram opens with two cases selected.
@@ -145,8 +149,8 @@ glTF 2.0 triangle scene with an embedded binary buffer, floating-point positions
 and optional normals and vertex colours. The model can use simple materials.
 The current limits are 8 MiB per file, 500,000 vertices and one million triangles.
 Textures, animations, extensions, custom attributes and external dependencies
-are outside this subset. These rules apply to document attachments and
-`createGLBView`. Board URLs continue through the board's glTF loader.
+are outside this subset. Document attachments, session assets and
+`createGLBView` use the same GLB checks.
 
 ## SVG layout
 
@@ -178,9 +182,9 @@ stator example uses values rounded to eight decimal places. At the lower
 bound `0.03307509`, the embedded value of `run_194` falls inside the selection.
 The source value `0.033075085970883364` falls outside.
 
-1. The [JSON Schema](../src/figures/figure-v1.schema.json) describes the structure
+1. The [JSON Schema](../integrations/figure-v1.schema.json) describes the structure
    of one block using Draft 2020-12. Unknown fields and types are errors.
-2. The [reader](../src/figures/readFigure.js) accepts a fence body through
+2. The [reader](../integrations/figure-v1.js) accepts a fence body through
    `readFigure(text)` or an already parsed object through `validateFigure(figure)`.
    It checks column names against rows, typed IDs, finite numbers, variation,
    range order and selection membership. Both functions return a validated

@@ -8,8 +8,8 @@ import * as d3 from "d3v7";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { captureMouseDrag } from "../renderers/captureMouseDrag.js";
-import { axisMargins, drawAxes } from "../renderers/svgAxes.js";
+import { captureMouseDrag } from "./rendering/captureMouseDrag.js";
+import { axisMargins, drawAxes } from "./rendering/svgAxes.js";
 import { bindLineCuts } from "./bindLineCuts.js";
 import { disposeMesh } from "./disposeMesh.js";
 import {

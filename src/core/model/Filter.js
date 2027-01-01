@@ -70,6 +70,7 @@ class Filter {
     this.categoricalFilterSelected = [];
     this.continuousFilterSelectedRanges = [];
 
+    this.allItemIds = options.allItemIds ?? [];
     this.itemIdsInFilter = new Observable({
       flag: false,
       state: { itemIds: options.allItemIds, brushing: false },
@@ -178,8 +179,8 @@ class Filter {
     return this[selections][index]?.slice();
   }
 
-  /** Check all opening constraints now. Publish only once the whole session is ready. */
-  prepareState(state) {
+  /** Opening constraints respect a live selection. An explicit preset can replace it. */
+  prepareState(state, { replace = false } = {}) {
     const pending = new Map();
     for (const { property, ...entry } of state) {
       const key = entry.range ? "range" : "selectedKeys";
@@ -197,7 +198,7 @@ class Filter {
       }
 
       // A live selection, including an explicit clear, wins on a later mount.
-      if (this[binding.selections][dimId] !== undefined) {
+      if (!replace && this[binding.selections][dimId] !== undefined) {
         continue;
       }
 
@@ -219,7 +220,7 @@ class Filter {
     return signal => {
       for (const { binding, dimId, key, values } of pending.values()) {
         signal?.throwIfAborted();
-        if (this[binding.selections][dimId] === undefined) {
+        if (replace || this[binding.selections][dimId] === undefined) {
           this[binding.request].state = { dimId, [key]: values, brushing: false };
         }
       }

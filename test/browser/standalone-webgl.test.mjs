@@ -136,7 +136,7 @@ test("orbit, zoom, reset, resize and dispose the independent canvas", async t =>
   assert.deepEqual(disposed, { geometry: 1, material: 1, detached: true });
 });
 
-test("the public figure module loads WebGL only on request and handles a lost context", async t => {
+test("public figures allocate a canvas on demand and recover a shared context", async t => {
   const page = await openPage(t, "/build/obsidian/manifest.json");
   await page.setContent("<!doctype html><main></main>");
   const requests = [];
@@ -144,12 +144,13 @@ test("the public figure module loads WebGL only on request and handles a lost co
   await page.evaluate(async () => {
     const { mountFigure } = await import("/build/figures.js");
     const main = document.querySelector("main");
-    mountFigure(main, {
+    window.histogram = mountFigure(main, {
       version: 1, id: "value", type: "MetaDataHistogram",
       data: { property: "x", items: [{ itemId: 0, x: 1 }] },
     });
   });
-  assert.deepEqual(requests, ["/build/figures.js"]);
+  assert.deepEqual(requests, ["/build/figures.js", "/build/dbslice.js"]);
+  assert.equal(await page.locator("canvas").count(), 0);
   await page.evaluate(async () => {
     const { mountFigure } = await import("/build/figures.js");
     const view = mountFigure(document.querySelector("main"), {
@@ -161,13 +162,22 @@ test("the public figure module loads WebGL only on request and handles a lost co
       },
     });
     await view.ready;
+    window.model = view;
   });
-  assert.ok(requests.includes("/build/webgl.js"));
-  const canvas = page.locator("main canvas");
+  const canvas = page.locator("body > canvas.dbslice-canvas");
   await canvas.evaluate(el => {
-    el.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext();
+    window.extension = el.getContext("webgl2").getExtension("WEBGL_lose_context");
+    extension.loseContext();
   });
-  await page.getByText(/WebGL context was lost/).first().waitFor();
-  assert.equal(await canvas.count(), 0);
+  const alert = page.getByRole("alert").filter({ hasText: "WebGL context was lost" });
+  await alert.waitFor();
   assert.equal(await page.locator("main output").textContent(), "1 of 1 cases");
+  await page.evaluate(() => extension.restoreContext());
+  await alert.waitFor({ state: "detached" });
+  assert.equal(await canvas.evaluate(el => el.getContext("webgl2").isContextLost()), false);
+  await page.evaluate(() => {
+    model.destroy();
+    histogram.destroy();
+  });
+  assert.equal(await page.locator("canvas, .board").count(), 0);
 });

@@ -40,7 +40,11 @@ function countTicks(axis, scale, ticks) {
 
 export function drawHorizontalAxis(group, { x, height, xLabel, layout, counts = false }) {
   const width = x.range()[1];
-  const ticks = layout.xTickNumber ?? Math.max(1, Math.floor(width / 68));
+  // A requested tick count is a hint. Leave room for numeric labels as the plot narrows.
+  const capacity = Math.max(1, Math.floor(width / 58));
+  const ticks = layout.xTickNumber === undefined
+    ? Math.max(1, Math.floor(width / 68))
+    : Math.min(layout.xTickNumber, capacity);
   const bottom = d3.axisBottom(x).ticks(ticks).tickSizeOuter(0);
   const [start, end] = x.domain();
   if (counts) {

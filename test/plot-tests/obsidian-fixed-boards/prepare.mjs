@@ -40,6 +40,7 @@ export async function prepareVault(directory) {
   await mkdir(assets);
   await mkdir(plugin, { recursive: true });
   await copyFile(local("Stator.md"), join(directory, "Stator.md"));
+  await copyFile(local("Linked.md"), join(directory, "Linked.md"));
   await writeFile(join(assets, "stator.json"), JSON.stringify({ items, series }));
   await copyFile(local("../markdown/assets/run_190.glb"), join(assets, "run_190.glb"));
   for (const name of pluginFiles) {

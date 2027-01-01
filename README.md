@@ -34,17 +34,18 @@ work offline. The same note opens in [Obsidian with the local plugin](integratio
 
 1. Choose **All cases** to reveal the second group in the histogram. Drag across
    the gap, then choose **Saved range** to recover the author's 16 cases.
-2. Select a category or zoom a profile. In Figure 6, drag to turn the stator,
-   right-drag to pan, scroll to zoom and choose **Reset view** to restore the
-   opening camera. Each figure is independent.
+2. Select a category or zoom a profile. Hold Shift while scrolling to zoom
+   an embedded plot. In Figure 6, drag to turn the stator and choose
+   **Reset view** to restore the opening camera. Each figure in this example
+   is independent.
 3. Choose **Edit Markdown** to change the prose or a figure's opening state.
    Use **Preview** to check the result. **Save Markdown** downloads a copy you
    can reopen with **Open**. The Markdown stores a relative path to the GLB.
    Keep the [assets directory](test/plot-tests/markdown/assets/) beside the note.
-   When reopening in the browser use **Choose GLB** to select `run_190.glb`.
+   When reopening in the browser use **Choose attachments** to select `run_190.glb`.
    Obsidian reads it from the vault automatically.
 4. **Export HTML** downloads a single interactive file with the current Markdown,
-   drawing code, styles and model bytes. The model requires WebGL 2. Temporary
+   drawing code, styles and referenced files. The model requires WebGL 2. Temporary
    selections and camera changes leave the source and both downloads unchanged.
 
 To export from the repository root after building, run
@@ -52,18 +53,78 @@ To export from the repository root after building, run
 The viewer renders Markdown with raw HTML and image loading disabled.
 Both files contain **all embedded measurements**, including deselected cases.
 
+### Linking plots across a note
+
+Each `dbslice` fence with `"type": "Board"` places an embedded board in the
+prose. The note uses the [same session declarations](#one-session-for-a-dashboard-or-an-embedded-page)
+as a dashboard. Put shared datasets, filters and dimensions on any board or
+in a `Context` fence, which stays hidden in the rendered note.
+
+Copy both blocks into the editor to try it. The histogram opens on two cases.
+Choose **All cases** and the third point appears in the scatter plot.
+
+````markdown
+```dbslice
+{
+  "type": "Board",
+  "id": "distribution",
+  "datasets": [{
+    "id": "designs",
+    "items": [
+      { "itemId": "a", "lean": 5, "loss": 0.03 },
+      { "itemId": "b", "lean": 8, "loss": 0.04 },
+      { "itemId": "c", "lean": 3, "loss": 0.05 }
+    ]
+  }],
+  "filters": [{ "id": "cases", "datasetId": "designs" }],
+  "plots": [{
+    "type": "MetaDataHistogram",
+    "data": { "filterId": "cases", "property": "loss" },
+    "state": { "range": [0.02, 0.04] }
+  }]
+}
+```
+
+How does loss vary with lean?
+
+```dbslice
+{
+  "type": "Board",
+  "id": "comparison",
+  "plots": [{
+    "type": "MetaDataScatter",
+    "data": { "filterId": "cases", "xProperty": "lean", "yProperty": "loss" },
+    "layout": { "noAxesAutoScale": true }
+  }]
+}
+```
+````
+
+For a larger example, [prepare the linked stator note](integrations/obsidian/README.md#try-linked-boards-in-a-separate-vault).
+Its [Context fence](test/plot-tests/obsidian-fixed-boards/Linked.md) comes last.
+Each pane has its own selection even if the notes share an attachment.
+The browser, exported HTML and Obsidian all use the same note reader.
+
+Replace `items` with `"url": "./assets/cases.json"` to read a local table.
+The JSON can contain `items` and matching `series`. Keep attachments in the
+note's `assets` folder, up to 8 MiB per file. The offline readers accept direct
+JSON and GLB paths. Network URLs, file templates and derived stores require
+a different host. Share the folder alongside the Markdown or export one HTML file.
+
 ### Using the figure reader
 
-A fenced code block with the language identifier `dbslice` contains one
-[version 1 JSON definition](docs/FIGURE_FORMAT.md). A regular Markdown reader
-shows the JSON. A compatible host checks IDs across the document and passes
-each fence body to the reader.
+The [version 1 JSON format](docs/FIGURE_FORMAT.md) remains available for
+existing, independent figures. Each one opens on a single-plot board.
+For a full Markdown view, `dbslice/markdown` exports `blockSources(text)`,
+`readBlock(source)` and `NoteSession`. For a single version 1 figure, use
+the original public API.
 
 ```js
 import { readFigure, mountFigure } from "dbslice/figures";
 
 const definition = readFigure(text);
 const view = mountFigure(element, definition);
+await view.ready;
 // Restore the opening selection or zoom.
 view.reset();
 // Release the drawing and resize observer when the host closes.
@@ -71,18 +132,18 @@ view.destroy();
 ```
 
 Use `validateFigure(object)` for parsed JSON. The
-[schema](src/figures/figure-v1.schema.json) is available at
+[schema](integrations/figure-v1.schema.json) is available at
 `dbslice/figure-v1.schema.json`. The reader also checks the supplied data
 against the requested columns and selections. For direct browser imports,
-use `build/figures.js`. It includes the SVG renderers and needs no board,
-Markdown parser or editor.
+serve `build/figures.js` beside `build/dbslice.js`. For standalone rendering
+without a board, use [the SVG renderers](#standalone-svg-plots) or
+[the WebGL renderers](#standalone-webgl-models).
 
 A `GLTFViewer` block also needs a host-supplied attachment reader. Pass
 `mountFigure(element, definition, { readAsset })`, where `readAsset(url, signal)`
 returns an `ArrayBuffer` or a promise for one. Wait for `view.ready` to inspect
 the mounted canvas or a local error message. Destroying the view aborts the
-pending request. Serve `build/webgl.js` beside `build/figures.js` for these
-figures. The browser imports it on demand.
+pending request. Models share a canvas that the host creates on first use.
 
 ## Standalone WebGL models
 
@@ -181,7 +242,7 @@ when opening a board. The host controls access to URLs. Use `readFigure` or
 
 ## Standalone SVG plots
 
-Five board components share four [renderers](src/renderers/index.js) with independent
+Five board components share four [renderers](src/svg.js) with independent
 pages. Import them from
 `dbslice/renderers` in a bundled application or load `build/renderers.js` directly
 in a browser. The standalone module includes D3 and works without a board, WebGL
@@ -328,7 +389,7 @@ reopening an older board. The views share these `layout` settings.
 | Setting | Behaviour |
 | --- | --- |
 | `xLabel`, `yLabel` | Override the axis titles, for example with units. Arrows follow the direction of increasing values. An empty string hides a title. |
-| `xTickNumber`, `yTickNumber` | Request a tick count. Otherwise ticks adapt to the available space. Counts use integer positions. Tick settings leave bin edges unchanged. |
+| `xTickNumber`, `yTickNumber` | Request a tick count. The horizontal axis reduces the count on narrow plots. Counts use integer positions. Tick settings leave bin edges unchanged. |
 | `xTickFormat`, `yTickFormat` | Supply a D3 number format such as `".3f"`. Time axes take a D3 time format. |
 | `grid` | Set to `false` to hide the gridlines. |
 | `colour`, `fillOpacity` | Single-colour marks default to steel blue (`#4682b4`). Bars use 70% fill opacity and points use 50% with a solid outline. |
@@ -665,7 +726,7 @@ and dimension values to request the files again from the new host.
 `board.toSpec()` and a session board's download button save one board.
 Its destination context supplies the named resources. Use the trusted
 JavaScript API below for custom components, callbacks and `fetchData`.
-The Markdown viewer and Obsidian trial still use their existing readers.
+The Markdown viewer and Obsidian use [the same declarations in fences](#linking-plots-across-a-note).
 
 ### Embedding boards in a document
 

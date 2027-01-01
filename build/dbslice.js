@@ -9280,6 +9280,227 @@ function sourceTransform({ type, transform, derivedDataName }) {
   };
 }
 
+// Check the portable subset of binary glTF before a view passes it to a loader.
+//
+// validateGLB accepts a self-contained, static triangle scene. Limit decoded work
+// as well as file size because multiple views and meshes may reuse the same bytes.
+
+const MAX_GLB_BYTES = 8 * 1024 * 1024;
+
+function check(ok, message) {
+  if (!ok) {
+    throw new TypeError("Invalid GLB. " + message);
+  }
+}
+
+function list$1(value, limit, name) {
+  check(Array.isArray(value) && value.length <= limit, "Invalid or too many " + name + ".");
+  return value;
+}
+
+function natural(n) {
+  return Number.isSafeInteger(n) && n >= 0;
+}
+
+function at(items, index, name) {
+  check(natural(index) && items[index], "Invalid " + name + " index.");
+  return items[index];
+}
+
+function validateGLB(buffer) {
+  check(buffer instanceof ArrayBuffer && buffer.byteLength >= 32, "Expected binary model data.");
+  check(buffer.byteLength <= MAX_GLB_BYTES, "The model exceeds 8 MiB.");
+  const file = new DataView(buffer);
+  const word = offset => file.getUint32(offset, true);
+  check(word(0) === 0x46546c67 && word(4) === 2 && word(8) === buffer.byteLength,
+    "Expected a GLB 2.0 header with the correct file length.");
+
+  const jsonLength = word(12);
+  const binStart = 20 + jsonLength + 8;
+  check(word(16) === 0x4e4f534a && jsonLength % 4 === 0 &&
+    jsonLength <= 1024 * 1024 && binStart <= buffer.byteLength, "Invalid JSON chunk.");
+  const binLength = word(binStart - 8);
+  check(word(binStart - 4) === 0x004e4942 && binLength % 4 === 0 &&
+    binStart + binLength === buffer.byteLength, "Expected one embedded binary chunk.");
+
+  let model;
+  try {
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    model = JSON.parse(decoder.decode(new Uint8Array(buffer, 20, jsonLength)));
+  } catch {
+    throw new TypeError("Invalid GLB. Cannot read the model JSON.");
+  }
+  check(model?.asset?.version === "2.0", "Expected a glTF 2.0 asset.");
+  checkFeatures(model);
+  const size = list$1(model.buffers, 1, "buffers")[0]?.byteLength;
+  check(natural(size) && size > 0 && binLength >= size && binLength - size <= 3,
+    "The binary chunk does not match the declared buffer size.");
+  const binary = new DataView(buffer, binStart, size);
+  const attributes = readAccessors(model, binary);
+  const meshes = checkMeshes(model, attributes);
+  checkScene(model, meshes);
+  return buffer;
+}
+
+// Even an undeclared extension on an individual object could activate a loader.
+const unsupported = new Set([
+  "uri", "images", "textures", "samplers", "extensions", "extensionsUsed", "extensionsRequired",
+  "animations", "skins", "skin", "weights", "targets", "sparse", "cameras", "camera", "__proto__",
+]);
+
+function checkFeatures(value, depth = 0) {
+  if (typeof value === "number") {
+    check(Number.isFinite(value), "Non-finite model metadata.");
+  }
+  if (!value || typeof value !== "object") {
+    return;
+  }
+  check(depth <= 32, "Model metadata is too deeply nested.");
+  for (const [key, child] of Object.entries(value)) {
+    check(!unsupported.has(key) && !key.endsWith("Texture"), "Unsupported feature " + key + ".");
+    checkFeatures(child, depth + 1);
+  }
+}
+
+const bytesByType = new Map([[5121, 1], [5123, 2], [5125, 4], [5126, 4]]);
+const widths = new Map([["SCALAR", 1], ["VEC3", 3], ["VEC4", 4]]);
+
+function readAccessors(model, binary) {
+  let viewBytes = 0;
+  for (const view of list$1(model.bufferViews, 1024, "buffer views")) {
+    const start = view?.byteOffset ?? 0;
+    check(view?.buffer === 0 && natural(start) && natural(view.byteLength) &&
+      view.byteLength > 0 && start + view.byteLength <= binary.byteLength, "Invalid buffer view.");
+    viewBytes += view.byteLength;
+  }
+  check(viewBytes <= 32 * 1024 * 1024, "Buffer views exceed 32 MiB.");
+
+  let attributeBytes = 0;
+  return list$1(model.accessors, 1024, "accessors").map(accessor => {
+    const view = at(model.bufferViews, accessor?.bufferView, "buffer view");
+    const { type, componentType, count, byteOffset = 0, normalized = false } = accessor;
+    const width = widths.get(type);
+    const index = type === "SCALAR";
+    const float = componentType === 5126;
+    const componentBytes = bytesByType.get(componentType);
+    const validAccessor = natural(count) && count > 0 && width && componentBytes &&
+      typeof normalized === "boolean";
+    check(validAccessor, "Invalid accessor.");
+
+    const packed = componentBytes * width;
+    const stride = view.byteStride ?? packed;
+    const start = (view.byteOffset ?? 0) + byteOffset;
+    const boundsError = "Invalid accessor bounds.";
+    const aligned = natural(byteOffset) && byteOffset % componentBytes === 0 &&
+      start % componentBytes === 0;
+    check(aligned, boundsError);
+
+    const validStride = natural(stride) && stride >= packed && stride <= 252 &&
+      (index ? stride === packed : stride % 4 === 0);
+    check(validStride, boundsError);
+
+    // The last element needs only its packed bytes, without trailing stride padding.
+    const endInView = byteOffset + (count - 1) * stride + packed;
+    check(endInView <= view.byteLength, boundsError);
+
+    attributeBytes += count * packed;
+    check(attributeBytes <= 32 * 1024 * 1024, "Decoded attributes exceed 32 MiB.");
+
+    let largest = 0;
+    if (index) {
+      check(!float && !normalized, "Expected integer triangle indices.");
+      const read = { 1: "getUint8", 2: "getUint16", 4: "getUint32" }[componentBytes];
+      for (let i = 0; i < count; i++) {
+        largest = Math.max(largest, binary[read](start + i * stride, true));
+      }
+    } else if (float) {
+      for (let i = 0; i < count; i++) {
+        for (let k = 0; k < packed; k += 4) {
+          check(Number.isFinite(binary.getFloat32(start + i * stride + k, true)),
+            "Non-finite vertex data.");
+        }
+      }
+    }
+    return { count, width, largest, float, normalized, componentType };
+  });
+}
+
+function checkMeshes(model, accessors) {
+  const materials = list$1(model.materials ?? [], 256, "materials");
+  let primitives = 0;
+  return list$1(model.meshes, 256, "meshes").map(mesh => {
+    let vertices = 0;
+    let triangles = 0;
+    for (const part of list$1(mesh?.primitives, 256, "mesh primitives")) {
+      check(++primitives <= 256 && (part?.mode ?? 4) === 4, "Expected up to 256 triangle meshes.");
+      if (part?.material !== undefined) {
+        at(materials, part.material, "material");
+      }
+      const position = at(accessors, part?.attributes?.POSITION, "position accessor");
+      vertices += position.count;
+      for (const [name, id] of Object.entries(part.attributes)) {
+        const field = at(accessors, id, "attribute");
+        const colour = name === "COLOR_0";
+        const shape = field.width === 3 || (colour && field.width === 4);
+        const float = field.float && !field.normalized;
+        const packedColour = colour && field.normalized && [5121, 5123].includes(field.componentType);
+        check(["POSITION", "NORMAL", "COLOR_0"].includes(name) &&
+          shape && (float || packedColour) && field.count === position.count,
+          "Invalid vertex attribute " + name + ".");
+      }
+      let count = position.count;
+      if (part.indices !== undefined) {
+        const indices = at(accessors, part.indices, "index accessor");
+        check(indices.width === 1 && indices.largest < count, "Invalid triangle index.");
+        count = indices.count;
+      }
+      check(count % 3 === 0, "Incomplete triangle.");
+      triangles += count / 3;
+    }
+    check(vertices > 0, "Empty mesh.");
+    return { vertices, triangles, primitives: mesh.primitives.length };
+  });
+}
+
+function checkScene(model, meshes) {
+  const scene = list$1(model.scenes, 1, "scenes")[0];
+  const nodes = list$1(model.nodes, 1024, "scene nodes");
+  const seen = new Set();
+  let triangles = 0;
+  let vertices = 0;
+  let draws = 0;
+
+  function visit(id, depth) {
+    const node = at(nodes, id, "scene node");
+    check(!seen.has(id) && depth <= 64, "Repeated or deeply nested scene node.");
+    seen.add(id);
+    for (const [key, size] of [["translation", 3], ["scale", 3], ["rotation", 4], ["matrix", 16]]) {
+      const vector = node[key];
+      if (vector !== undefined) {
+        check(Array.isArray(vector) && vector.length === size && vector.every(Number.isFinite),
+          "Invalid node " + key + ".");
+      }
+    }
+    if (node.mesh !== undefined) {
+      const mesh = at(meshes, node.mesh, "mesh");
+      vertices += mesh.vertices;
+      triangles += mesh.triangles;
+      draws += mesh.primitives;
+      check(vertices <= 500000 && triangles <= 1000000 && draws <= 1024,
+        "Too much geometry in the scene.");
+    }
+    for (const child of list$1(node.children ?? [], 1024, "children")) {
+      visit(child, depth + 1);
+    }
+  }
+
+  check((model.scene ?? 0) === 0, "Invalid default scene.");
+  for (const id of list$1(scene?.nodes, 1024, "scene roots")) {
+    visit(id, 0);
+  }
+  check(vertices && seen.size === nodes.length, "Expected one scene containing all model nodes.");
+}
+
 var xhtml = "http://www.w3.org/1999/xhtml";
 
 var namespaces = {
@@ -62104,7 +62325,11 @@ function countTicks(axis, scale, ticks) {
 
 function drawHorizontalAxis(group, { x, height, xLabel, layout, counts = false }) {
   const width = x.range()[1];
-  const ticks = layout.xTickNumber ?? Math.max(1, Math.floor(width / 68));
+  // A requested tick count is a hint. Leave room for numeric labels as the plot narrows.
+  const capacity = Math.max(1, Math.floor(width / 58));
+  const ticks = layout.xTickNumber === undefined
+    ? Math.max(1, Math.floor(width / 68))
+    : Math.min(layout.xTickNumber, capacity);
   const bottom = axisBottom(x).ticks(ticks).tickSizeOuter(0);
   const [start, end] = x.domain();
   if (counts) {
@@ -69275,265 +69500,6 @@ function addPrimitiveAttributes( geometry, primitiveDef, parser ) {
 
 }
 
-// Check the portable subset of binary glTF before a view passes it to a loader.
-//
-// validateGLB accepts a self-contained, static triangle scene. Limit decoded work
-// as well as file size because multiple views and meshes may reuse the same bytes.
-
-const MAX_GLB_BYTES = 8 * 1024 * 1024;
-
-function check(ok, message) {
-  if (!ok) {
-    throw new TypeError("Invalid GLB. " + message);
-  }
-}
-
-function list$1(value, limit, name) {
-  check(Array.isArray(value) && value.length <= limit, "Invalid or too many " + name + ".");
-  return value;
-}
-
-function natural(n) {
-  return Number.isSafeInteger(n) && n >= 0;
-}
-
-function at(items, index, name) {
-  check(natural(index) && items[index], "Invalid " + name + " index.");
-  return items[index];
-}
-
-function validateGLB(buffer) {
-  check(buffer instanceof ArrayBuffer && buffer.byteLength >= 32, "Expected binary model data.");
-  check(buffer.byteLength <= MAX_GLB_BYTES, "The model exceeds 8 MiB.");
-  const file = new DataView(buffer);
-  const word = offset => file.getUint32(offset, true);
-  check(word(0) === 0x46546c67 && word(4) === 2 && word(8) === buffer.byteLength,
-    "Expected a GLB 2.0 header with the correct file length.");
-
-  const jsonLength = word(12);
-  const binStart = 20 + jsonLength + 8;
-  check(word(16) === 0x4e4f534a && jsonLength % 4 === 0 &&
-    jsonLength <= 1024 * 1024 && binStart <= buffer.byteLength, "Invalid JSON chunk.");
-  const binLength = word(binStart - 8);
-  check(word(binStart - 4) === 0x004e4942 && binLength % 4 === 0 &&
-    binStart + binLength === buffer.byteLength, "Expected one embedded binary chunk.");
-
-  let model;
-  try {
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    model = JSON.parse(decoder.decode(new Uint8Array(buffer, 20, jsonLength)));
-  } catch {
-    throw new TypeError("Invalid GLB. Cannot read the model JSON.");
-  }
-  check(model?.asset?.version === "2.0", "Expected a glTF 2.0 asset.");
-  checkFeatures(model);
-  const size = list$1(model.buffers, 1, "buffers")[0]?.byteLength;
-  check(natural(size) && size > 0 && binLength >= size && binLength - size <= 3,
-    "The binary chunk does not match the declared buffer size.");
-  const binary = new DataView(buffer, binStart, size);
-  const attributes = readAccessors(model, binary);
-  const meshes = checkMeshes(model, attributes);
-  checkScene(model, meshes);
-  return buffer;
-}
-
-// Even an undeclared extension on an individual object could activate a loader.
-const unsupported = new Set([
-  "uri", "images", "textures", "samplers", "extensions", "extensionsUsed", "extensionsRequired",
-  "animations", "skins", "skin", "weights", "targets", "sparse", "cameras", "camera", "__proto__",
-]);
-
-function checkFeatures(value, depth = 0) {
-  if (typeof value === "number") {
-    check(Number.isFinite(value), "Non-finite model metadata.");
-  }
-  if (!value || typeof value !== "object") {
-    return;
-  }
-  check(depth <= 32, "Model metadata is too deeply nested.");
-  for (const [key, child] of Object.entries(value)) {
-    check(!unsupported.has(key) && !key.endsWith("Texture"), "Unsupported feature " + key + ".");
-    checkFeatures(child, depth + 1);
-  }
-}
-
-const bytesByType = new Map([[5121, 1], [5123, 2], [5125, 4], [5126, 4]]);
-const widths = new Map([["SCALAR", 1], ["VEC3", 3], ["VEC4", 4]]);
-
-function readAccessors(model, binary) {
-  let viewBytes = 0;
-  for (const view of list$1(model.bufferViews, 1024, "buffer views")) {
-    const start = view?.byteOffset ?? 0;
-    check(view?.buffer === 0 && natural(start) && natural(view.byteLength) &&
-      view.byteLength > 0 && start + view.byteLength <= binary.byteLength, "Invalid buffer view.");
-    viewBytes += view.byteLength;
-  }
-  check(viewBytes <= 32 * 1024 * 1024, "Buffer views exceed 32 MiB.");
-
-  let attributeBytes = 0;
-  return list$1(model.accessors, 1024, "accessors").map(accessor => {
-    const view = at(model.bufferViews, accessor?.bufferView, "buffer view");
-    const { type, componentType, count, byteOffset = 0, normalized = false } = accessor;
-    const width = widths.get(type);
-    const index = type === "SCALAR";
-    const float = componentType === 5126;
-    const componentBytes = bytesByType.get(componentType);
-    const validAccessor = natural(count) && count > 0 && width && componentBytes &&
-      typeof normalized === "boolean";
-    check(validAccessor, "Invalid accessor.");
-
-    const packed = componentBytes * width;
-    const stride = view.byteStride ?? packed;
-    const start = (view.byteOffset ?? 0) + byteOffset;
-    const boundsError = "Invalid accessor bounds.";
-    const aligned = natural(byteOffset) && byteOffset % componentBytes === 0 &&
-      start % componentBytes === 0;
-    check(aligned, boundsError);
-
-    const validStride = natural(stride) && stride >= packed && stride <= 252 &&
-      (index ? stride === packed : stride % 4 === 0);
-    check(validStride, boundsError);
-
-    // The last element needs only its packed bytes, without trailing stride padding.
-    const endInView = byteOffset + (count - 1) * stride + packed;
-    check(endInView <= view.byteLength, boundsError);
-
-    attributeBytes += count * packed;
-    check(attributeBytes <= 32 * 1024 * 1024, "Decoded attributes exceed 32 MiB.");
-
-    let largest = 0;
-    if (index) {
-      check(!float && !normalized, "Expected integer triangle indices.");
-      const read = { 1: "getUint8", 2: "getUint16", 4: "getUint32" }[componentBytes];
-      for (let i = 0; i < count; i++) {
-        largest = Math.max(largest, binary[read](start + i * stride, true));
-      }
-    } else if (float) {
-      for (let i = 0; i < count; i++) {
-        for (let k = 0; k < packed; k += 4) {
-          check(Number.isFinite(binary.getFloat32(start + i * stride + k, true)),
-            "Non-finite vertex data.");
-        }
-      }
-    }
-    return { count, width, largest, float, normalized, componentType };
-  });
-}
-
-function checkMeshes(model, accessors) {
-  const materials = list$1(model.materials ?? [], 256, "materials");
-  let primitives = 0;
-  return list$1(model.meshes, 256, "meshes").map(mesh => {
-    let vertices = 0;
-    let triangles = 0;
-    for (const part of list$1(mesh?.primitives, 256, "mesh primitives")) {
-      check(++primitives <= 256 && (part?.mode ?? 4) === 4, "Expected up to 256 triangle meshes.");
-      if (part?.material !== undefined) {
-        at(materials, part.material, "material");
-      }
-      const position = at(accessors, part?.attributes?.POSITION, "position accessor");
-      vertices += position.count;
-      for (const [name, id] of Object.entries(part.attributes)) {
-        const field = at(accessors, id, "attribute");
-        const colour = name === "COLOR_0";
-        const shape = field.width === 3 || (colour && field.width === 4);
-        const float = field.float && !field.normalized;
-        const packedColour = colour && field.normalized && [5121, 5123].includes(field.componentType);
-        check(["POSITION", "NORMAL", "COLOR_0"].includes(name) &&
-          shape && (float || packedColour) && field.count === position.count,
-          "Invalid vertex attribute " + name + ".");
-      }
-      let count = position.count;
-      if (part.indices !== undefined) {
-        const indices = at(accessors, part.indices, "index accessor");
-        check(indices.width === 1 && indices.largest < count, "Invalid triangle index.");
-        count = indices.count;
-      }
-      check(count % 3 === 0, "Incomplete triangle.");
-      triangles += count / 3;
-    }
-    check(vertices > 0, "Empty mesh.");
-    return { vertices, triangles, primitives: mesh.primitives.length };
-  });
-}
-
-function checkScene(model, meshes) {
-  const scene = list$1(model.scenes, 1, "scenes")[0];
-  const nodes = list$1(model.nodes, 1024, "scene nodes");
-  const seen = new Set();
-  let triangles = 0;
-  let vertices = 0;
-  let draws = 0;
-
-  function visit(id, depth) {
-    const node = at(nodes, id, "scene node");
-    check(!seen.has(id) && depth <= 64, "Repeated or deeply nested scene node.");
-    seen.add(id);
-    for (const [key, size] of [["translation", 3], ["scale", 3], ["rotation", 4], ["matrix", 16]]) {
-      const vector = node[key];
-      if (vector !== undefined) {
-        check(Array.isArray(vector) && vector.length === size && vector.every(Number.isFinite),
-          "Invalid node " + key + ".");
-      }
-    }
-    if (node.mesh !== undefined) {
-      const mesh = at(meshes, node.mesh, "mesh");
-      vertices += mesh.vertices;
-      triangles += mesh.triangles;
-      draws += mesh.primitives;
-      check(vertices <= 500000 && triangles <= 1000000 && draws <= 1024,
-        "Too much geometry in the scene.");
-    }
-    for (const child of list$1(node.children ?? [], 1024, "children")) {
-      visit(child, depth + 1);
-    }
-  }
-
-  check((model.scene ?? 0) === 0, "Invalid default scene.");
-  for (const id of list$1(scene?.nodes, 1024, "scene roots")) {
-    visit(id, 0);
-  }
-  check(vertices && seen.size === nodes.length, "Expected one scene containing all model nodes.");
-}
-
-// Apply the same lighting to whole glTF models and individual tiles.
-
-function shadeGltfMesh(node, onReplace) {
-  if (!node.isMesh || !node.material) {
-    return;
-  }
-
-  const materials = Array.isArray(node.material) ? node.material : [node.material];
-  const shadedMaterials = materials.map((material) => {
-    if (!material) {
-      return material;
-    }
-
-    const hasVertexColors = !!material.vertexColors;
-    const baseColor = material.color ? material.color.clone() : new Color(0.8, 0.8, 0.8);
-    const specularColor = baseColor.clone().lerp(new Color(1, 1, 1), 0.5);
-    const phong = new MeshPhongMaterial({
-      color: baseColor,
-      vertexColors: hasVertexColors,
-      side: DoubleSide,
-      shininess: 60,
-      specular: specularColor,
-    });
-    if (onReplace) {
-      onReplace(material, phong);
-    } else {
-      material.dispose?.();
-    }
-    return phong;
-  });
-  node.material = Array.isArray(node.material) ? shadedMaterials : shadedMaterials[0];
-
-  const geometry = node.geometry;
-  if (geometry && !geometry.attributes?.normal) {
-    geometry.computeVertexNormals?.();
-  }
-}
-
 // Display one glTF model on a standalone or shared WebGL canvas.
 
 const type$8 = "GLTFViewer";
@@ -69629,21 +69595,48 @@ class Renderer$5 {
       return;
     }
 
-    // Keep the base-colour map when applying the board's Phong shading.
-    // Multiple primitives and scenes can share the original material and maps.
-    const replaceMaterial = (original, shaded) => {
-      shaded.map = original.map ?? null;
-      this.importedMaterials.add(original);
-    };
     this.modelRoot = gltf.scene;
     this.scenes = gltf.scenes;
-    this.modelRoot.traverse(node => shadeGltfMesh(node, replaceMaterial));
+    this.modelRoot.traverse(node => shadeMesh(node, this.importedMaterials));
     this.scene.add(this.modelRoot);
   }
 
   destroy() {
     this.update({ gltf: null });
     this.scene = null;
+  }
+}
+
+// Apply Phong shading to whole models and tiles. Keep the original materials
+// until disposal because primitives and scenes can share materials and maps.
+function shadeMesh(node, importedMaterials) {
+  if (!node.isMesh || !node.material) {
+    return;
+  }
+
+  const multiple = Array.isArray(node.material);
+  const materials = multiple ? node.material : [node.material];
+  const shaded = materials.map(material => {
+    if (!material) {
+      return material;
+    }
+    importedMaterials.add(material);
+    const baseColor = material.color?.clone() ?? new Color(0.8, 0.8, 0.8);
+    const specular = baseColor.clone().lerp(new Color(1, 1, 1), 0.5);
+    return new MeshPhongMaterial({
+      color: baseColor,
+      map: material.map ?? null,
+      vertexColors: !!material.vertexColors,
+      side: DoubleSide,
+      shininess: 60,
+      specular,
+    });
+  });
+  node.material = multiple ? shaded : shaded[0];
+
+  const geometry = node.geometry;
+  if (geometry && !geometry.attributes?.normal) {
+    geometry.computeVertexNormals?.();
   }
 }
 
@@ -70497,6 +70490,17 @@ class Renderer$4 {
     return axes;
   }
 
+  resetZoom() {
+    if (!this.root) {
+      return;
+    }
+    this.xScale.domain(this.xRange);
+    this.yScale.domain(this.yRange);
+    this.area.property("__zoom", identity$2);
+    this.axes.selectAll(".axis-x, .axis-y").property("__zoom", identity$2);
+    this.drawView();
+  }
+
   bindZoom(target, axis) {
     const zoom = this.zoom[axis];
     let start = transform(target.node());
@@ -70902,6 +70906,10 @@ class Component$6 extends SvgPlotBase {
       this.boundCuts = layout.cuts;
       renderer.setCuts(this.cuts);
     }
+  }
+
+  resetZoom() {
+    this.lineRenderer?.resetZoom();
   }
 
   setCutLinePosition(dimensionName) {
@@ -73764,6 +73772,7 @@ class Filter {
     this.categoricalFilterSelected = [];
     this.continuousFilterSelectedRanges = [];
 
+    this.allItemIds = options.allItemIds ?? [];
     this.itemIdsInFilter = new Observable({
       flag: false,
       state: { itemIds: options.allItemIds, brushing: false },
@@ -73872,8 +73881,8 @@ class Filter {
     return this[selections][index]?.slice();
   }
 
-  /** Check all opening constraints now. Publish only once the whole session is ready. */
-  prepareState(state) {
+  /** Opening constraints respect a live selection. An explicit preset can replace it. */
+  prepareState(state, { replace = false } = {}) {
     const pending = new Map();
     for (const { property, ...entry } of state) {
       const key = entry.range ? "range" : "selectedKeys";
@@ -73891,7 +73900,7 @@ class Filter {
       }
 
       // A live selection, including an explicit clear, wins on a later mount.
-      if (this[binding.selections][dimId] !== undefined) {
+      if (!replace && this[binding.selections][dimId] !== undefined) {
         continue;
       }
 
@@ -73913,7 +73922,7 @@ class Filter {
     return signal => {
       for (const { binding, dimId, key, values } of pending.values()) {
         signal?.throwIfAborted();
-        if (this[binding.selections][dimId] === undefined) {
+        if (replace || this[binding.selections][dimId] === undefined) {
           this[binding.request].state = { dimId, [key]: values, brushing: false };
         }
       }
@@ -74461,6 +74470,7 @@ function filterSelection$1({ data, state }) {
 
 class Component$4 extends SvgPlotBase {
   static componentType = type$4;
+  static selectionKey = "selectedKeys";
 
   constructor(options = {}) {
     super(metadataOptions(type$4, options, { margin: { left: 24 }, highlightItems: true }));
@@ -74931,8 +74941,17 @@ class Component$3 extends SvgPlotBase {
   updateContent() {
     const { inputProperties, outputProperty } = this.data ?? {};
     this.dimId = this.filter?.continuousProperties.indexOf(outputProperty);
-    const dimension = this.filter?.continuousDims?.[this.dimId];
-    const rows = dimension?.top(Infinity);
+    let rows;
+    if (this.inlineFilter && this.filter === this.inlineFilter) {
+      // Rank ties depend on row order. Keep the author's order for equal outputs
+      // in an inline table, even though Crossfilter's top() can reverse them.
+      const selected = new Set(this.filter.itemIdsInFilter.state.itemIds);
+      rows = this.data.items.filter(row => selected.has(row.itemId));
+      rows.sort((a, b) => b[outputProperty] - a[outputProperty]);
+    } else {
+      const dimension = this.filter?.continuousDims?.[this.dimId];
+      rows = dimension?.top(Infinity);
+    }
 
     // A sample rank correlation requires at least two selected observations.
     if (!inputProperties?.length || !rows || rows.length < 2) {
@@ -75198,6 +75217,10 @@ class Renderer$2 {
     this.area.call(this.zoom);
   }
 
+  resetZoom() {
+    this.area?.call(this.zoom.transform, identity$2);
+  }
+
   drawView(transform) {
     this.transform = transform;
     const x = transform.rescaleX(this.baseX);
@@ -75389,6 +75412,10 @@ class Component$2 extends SvgPlotBase {
     });
   }
 
+  resetZoom() {
+    this.scatterRenderer?.resetZoom();
+  }
+
   highlightItems(ids = this.highlightedItemIds) {
     this.scatterRenderer?.highlightItems(ids);
   }
@@ -75568,6 +75595,7 @@ class Renderer$1 {
 
 class Component$1 extends SvgPlotBase {
   static componentType = type$1;
+  static selectionKey = "range";
 
   constructor(options = {}) {
     super(metadataOptions(type$1, options, { highlightItems: true }));
@@ -77962,12 +77990,12 @@ function checkPlot(plot, resources, path, parentData) {
   const { type, position, ...inputs } = plot;
   const { data, layout, plots = [], ctrl } = inputs;
   for (const id of [data?.filterId, layout?.filterId]) {
-    if (id !== undefined && !resources.getFilter(id)) {
+    if (resources && id !== undefined && !resources.getFilter(id)) {
       throw new TypeError(`Unknown filter "${id}" at ${path}.`);
     }
   }
   try {
-    if (data?.sourceId) {
+    if (resources && data?.sourceId) {
       lookupSource(data, resources, parentData);
     }
     getPlotDefinition(type).prepareInputs?.(inputs);
@@ -77989,6 +78017,34 @@ function readSessionSpec(input, lookups) {
   const session = collect(isText ? value : structuredClone(value));
   checkSession(session, lookups);
   return session;
+}
+
+/** Check one declaration before the host has discovered its neighbouring blocks. */
+function checkSessionBlock(block) {
+  checkJson(block, "block");
+  const session = collect([block]);
+  checkSchema(session, sessionSchema, "session");
+  checkPlots(session.boards);
+}
+
+/** Gather shared constraints even when the plot that declares them is off screen. */
+function filterSelections(boards) {
+  const selections = new Map();
+  function visit(plot) {
+    const selection = getPlotDefinition(plot.type)?.filterSelection?.(plot);
+    const filterId = plot.data?.filterId;
+    if (filterId && selection) {
+      if (!selections.has(filterId)) {
+        selections.set(filterId, []);
+      }
+      selections.get(filterId).push(selection);
+    }
+    plot.plots?.forEach(visit);
+  }
+  for (const board of boards) {
+    board.plots.forEach(visit);
+  }
+  return selections;
 }
 
 // Both readers and writers supply normalised JSON. Saving must resolve all
@@ -78014,7 +78070,11 @@ function checkSession(session, lookups) {
     }
     Filter.checkState(filter.state);
   }
-  for (const board of session.boards) {
+  checkPlots(session.boards, resources);
+}
+
+function checkPlots(boards, resources) {
+  for (const board of boards) {
     for (const [i, plot] of board.plots.entries()) {
       checkPlot(plot, resources, `Board "${board.id}".plots[${i}]`);
     }
@@ -78023,31 +78083,13 @@ function checkSession(session, lookups) {
 
 // Collect the declarations needed to reopen a session.
 
-function filterSpecs(filters, boards) {
-  const covered = new Map();
-  function visit(plot) {
-    const selection = getPlotDefinition(plot.type)?.filterSelection?.(plot);
-    const filterId = plot.data?.filterId;
-    if (filterId && selection) {
-      if (!covered.has(filterId)) {
-        covered.set(filterId, []);
-      }
-      covered.get(filterId).push(selection);
-    }
-    plot.plots?.forEach(visit);
-  }
-  for (const board of boards) {
-    board.plots.forEach(visit);
-  }
-  return filters.map(filter => filter.toSpec(covered.get(filter.id)));
-}
-
 function sessionSpec({ datasets, filters, dimensions, boards }) {
   const savedBoards = boards.map(board => board.toSpec());
+  const covered = filterSelections(savedBoards);
   const session = {
     version: 1,
     datasets: datasets.map(dataset => dataset.toSpec()),
-    filters: filterSpecs(filters, savedBoards),
+    filters: filters.map(filter => filter.toSpec(covered.get(filter.id))),
     dimensions,
     boards: savedBoards,
   };
@@ -78655,4 +78697,4 @@ async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = 
   });
 }
 
-export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$1 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$4 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup$1 as PlotGroup, Renderer$2 as ScatterRenderer, Source$1 as Source, TriMesh3D, WebGLManager, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validatePlot };
+export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$1 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$4 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, Plot, PlotGroup$1 as PlotGroup, Renderer$2 as ScatterRenderer, Source$1 as Source, TriMesh3D, WebGLManager, checkSessionBlock, filterSelections, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validateGLB, validatePlot };
