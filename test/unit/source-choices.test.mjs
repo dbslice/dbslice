@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Context, Dataset, validatePlot } from "dbslice";
 import { Source, sourceData, sourceDimensionRange } from "../../src/core/model/Source.js";
-import { sourcePlots } from "../../src/plot/getComponentFromType.js";
+import { sourcePlots, sourcePlotSpec } from "../../src/plot/getComponentFromType.js";
 
 const items = [{ itemId: 0, region: "hub" }];
 const series = [{ itemId: 0, data: [{ x: 0, y: 1 }] }];
@@ -14,6 +14,11 @@ const field = {
   type: "triMesh",
   urlTemplate: "./${itemId}/${time}.tm3",
   dimensions: { time: { min: 2, max: 8, step: 1, offset: 1, multiplier: 10 } },
+};
+const snapshots = {
+  ...field,
+  urlTemplate: "./${itemId}/${time}_${station}.tm3",
+  dimensions: { ...field.dimensions, station: { min: 0, max: 1, step: 1 } },
 };
 
 function types(source, dataset) {
@@ -47,12 +52,7 @@ test("a viewer binding can refer to live or pending controls and rejects unknown
     ["station", { state: { value: 0 } }],
     ["timeA", { name: "timeA", value: -0.8 }],
   ]);
-  const spec = {
-    ...field,
-    urlTemplate: "./${itemId}/${time}_${station}.tm3",
-    dimensions: { ...field.dimensions, station: { min: 0, max: 1, step: 1 } },
-  };
-  const check = dimensions => Source.checkBinding(spec, {
+  const check = dimensions => Source.checkBinding(snapshots, {
     dimensions,
     getDimension: name => controls.get(name),
     loadData() {},
@@ -85,6 +85,34 @@ test("single files preserve the transform in the declaration and need no case bi
   }
 });
 
+test("viewer groups reserve room only for the controls requested by the user", () => {
+  const [viewer] = sourcePlots(field);
+  const fixed = sourcePlotSpec(viewer, field, "cases");
+  assert.equal(fixed.plots, undefined);
+  assert.equal(fixed.ctrl.position, undefined);
+  assert.equal(fixed.ctrl.layout.margin, undefined);
+
+  const sliders = [{ dimensionName: "clock" }];
+  const group = sourcePlotSpec(viewer, field, "cases", {
+    bindings: { time: "clock" },
+    sliders,
+  });
+  assert.deepEqual(group.plots, [{
+    type: "DimensionSliders",
+    position: { width: 224, height: 58 },
+    data: { sliders },
+  }]);
+  assert.deepEqual(group.ctrl.position, { width: 166, height: 202 });
+  assert.deepEqual(group.ctrl.layout.margin, { top: 4, right: 0, bottom: 0, left: 0 });
+  assert.deepEqual(group.ctrl.data.dimensions, { time: "clock" });
+
+  const pair = sourcePlotSpec(viewer, snapshots, "cases", {
+    bindings: { time: "clock", station: "station" },
+    sliders: [...sliders, { dimensionName: "station" }],
+  });
+  assert.deepEqual(pair.plots[0].position, { width: 224, height: 84 });
+});
+
 test("resident profiles, named results and generated viewers open without case reads", async t => {
   const sources = [
     { id: "memory", type: "lineSeries", data: { series } },
@@ -113,13 +141,7 @@ test("resident profiles, named results and generated viewers open without case r
   ]);
   for (const source of results) {
     for (const definition of sourcePlots(source, dataset)) {
-      const { type, templateSchema } = definition;
-      const data = { filterId: "cases" };
-      if (templateSchema) {
-        plots.push({ type: "PlotGroup", data, ctrl: { type, data: sourceData(source) } });
-      } else {
-        plots.push({ type, data: { ...data, ...sourceData(source) } });
-      }
+      plots.push(sourcePlotSpec(definition, source, "cases"));
     }
   }
   assert.deepEqual(context.toSpec(), snapshot);

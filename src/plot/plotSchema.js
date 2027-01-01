@@ -163,6 +163,11 @@ export const lineLayout = {
   cuts: lineCuts,
 };
 
+// A pin can resume a different filter from the one used for highlighting.
+export const selectionFields = {
+  filterId: nonblank, datasetId: nonblank, itemIds, followFilterId: nonblank,
+};
+
 const lineSelection = {
   type: "object",
   additionalProperties: false,
@@ -172,14 +177,13 @@ const lineSelection = {
   dependentRequired: {
     datasetId: ["itemIds"],
     itemIds: ["datasetId"],
+    followFilterId: ["itemIds"],
     maxItems: ["sourceId"],
   },
   properties: {
-    filterId: nonblank,
+    ...selectionFields,
     series: seriesSchema,
     sourceId: nonblank,
-    datasetId: nonblank,
-    itemIds,
     maxItems: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
 };

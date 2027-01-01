@@ -8,6 +8,14 @@ import { commonLayout, emptyState, margin, nonblank } from "./plotSchema.js";
 
 export const type = "DimensionSliders";
 
+export function sliderSpec(sliders) {
+  return {
+    type,
+    position: { width: 224, height: 32 + 26 * sliders.length },
+    data: { sliders },
+  };
+}
+
 const slider = {
   type: "object",
   additionalProperties: false,

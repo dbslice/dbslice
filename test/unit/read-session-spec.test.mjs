@@ -86,6 +86,19 @@ test("resident pins resolve the dataset and check known case IDs before loading"
   assert.throws(() => read("study", ["7"]), /Unknown itemId/);
 });
 
+test("a pin can only resume a declared filter on its own dataset", () => {
+  const tables = [...datasets, { id: "other", url: "other.json" }];
+  function read(data) {
+    const line = { type: "LineSeries", data };
+    return readSessionSpec({ datasets: tables, filters, boards: [{ id: "detail", plots: [line] }] });
+  }
+  const pin = { datasetId: "stator", itemIds: [], followFilterId: "cases" };
+  assert.doesNotThrow(() => read(pin));
+  assert.throws(() => read({ ...pin, followFilterId: "missing" }), /Unknown filter.*missing/);
+  assert.throws(() => read({ ...pin, datasetId: "other" }), /cases.*dataset.*other/);
+  assert.throws(() => read({ filterId: "cases", followFilterId: "cases" }), TypeError);
+});
+
 function readGroup(group) {
   const plot = { type: "PlotGroup", ...group };
   return readSessionSpec({ datasets, filters, boards: [{ id: "detail", plots: [plot] }] });

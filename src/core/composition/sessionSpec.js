@@ -82,11 +82,21 @@ function indexById(entries, kind, field = "id") {
 function checkPlot(plot, resources, path, parentData) {
   const { type, position, ...inputs } = plot;
   const { data, layout, plots = [], ctrl } = inputs;
-  for (const id of [data?.filterId, layout?.filterId]) {
-    if (resources && id !== undefined && !resources.getFilter(id)) {
+  function checkFilter(id, datasetId) {
+    if (!resources || id === undefined) {
+      return;
+    }
+    const filter = resources.getFilter(id);
+    if (!filter) {
       throw new TypeError(`Unknown filter "${id}" at ${path}.`);
     }
+    if (datasetId !== undefined && filter.datasetId !== datasetId) {
+      throw new TypeError(`Filter "${id}" does not belong to dataset "${datasetId}" at ${path}.`);
+    }
   }
+  checkFilter(data?.filterId ?? data?.followFilterId, data?.datasetId);
+  checkFilter(layout?.filterId);
+
   try {
     if (resources && data?.sourceId) {
       lookupSource(data, resources, parentData);

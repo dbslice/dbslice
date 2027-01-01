@@ -73,6 +73,7 @@ test("viewer templates must resolve one dataset, its cases and all dimension nam
     "invalid group brush setting": { ...groupSpec, layout: { updateDuringBrushing: "false" } },
     "invalid viewer brush setting": { ...selected, layout: { updateDuringBrushing: 1 } },
     "pinned group without dataset": { ...groupSpec, data: { itemIds: [0] } },
+    "resume filter without a pin": { ...groupSpec, data: { filterId: "visible", followFilterId: "visible" } },
     "group pins numeric ID as text": { ...groupSpec, data: { datasetId: "cases", itemIds: ["0"] } },
     "dataset alongside filter": { ...groupSpec, data: { datasetId: "cases", filterId: "visible" } },
     "template specifies its own case": { ...groupSpec, ctrl: selected },
@@ -249,17 +250,22 @@ test("decimal stations round consistently at midpoints and use a clean zero in p
   ]);
 });
 
-test("pinning a named group keeps dataset identity, empty membership and the child template", async t => {
+async function openGroup(t, spec, readAsset) {
   const context = createContext(t);
+  const [board] = await context.addSessionFromSpec(spec, { readAsset });
+  const [box] = board.boxes;
+  const group = box.component;
+  group.requestUpdate = () => {};
+  group.initBindings();
+  return { context, box, group };
+}
+
+test("pinning a named group keeps dataset identity, empty membership and the child template", async t => {
   const spec = study(groupSpec);
   spec.datasets.push({ ...spec.datasets[0], id: "elsewhere" });
   spec.filters.push({ id: "foreign", datasetId: "elsewhere" });
   const readAsset = t.mock.fn(() => mesh);
-  const [board] = await context.addSessionFromSpec(spec, { readAsset });
-  const box = board.boxes[0];
-  const group = box.component;
-  group.requestUpdate = () => {};
-  group.initBindings();
+  const { context, box } = await openGroup(t, spec, readAsset);
   assert.throws(() => box.fetchDataByFilter({ filterId: "foreign" }), /Cannot bind/);
   assert.throws(() => box.fetchDataByItemIds({ itemIds: ["0"] }), /itemId/);
   box.fetchDataByItemIds({ itemIds: [] });
@@ -267,13 +273,28 @@ test("pinning a named group keeps dataset identity, empty membership and the chi
   const [pinned] = saved.boards[0].plots;
   assert.deepEqual(pinned.data, { datasetId: "cases", itemIds: [] });
   assert.deepEqual(pinned.ctrl, groupSpec.ctrl);
-  const [copy] = await createContext(t).addSessionFromSpec(saved, { readAsset });
-  const restored = copy.boxes[0].component;
-  restored.requestUpdate = () => {};
-  restored.initBindings();
-  assert.deepEqual(restored.itemSelection.itemIds, []);
-  copy.boxes[0].fetchDataByFilter({ filterId: "visible" });
-  assert.deepEqual(restored.toSpec().data, groupSpec.data);
+  const copy = await openGroup(t, saved, readAsset);
+  assert.deepEqual(copy.group.itemSelection.itemIds, []);
+  copy.box.fetchDataByFilter({ filterId: "visible" });
+  assert.deepEqual(copy.group.toSpec().data, groupSpec.data);
+  assert.equal(readAsset.mock.callCount(), 0);
+});
+
+test("a pinned viewer group resumes membership independently of its template's highlights", async t => {
+  const ctrl = { ...groupSpec.ctrl, layout: { filterId: "hover" } };
+  const input = study({ ...groupSpec, ctrl });
+  input.filters.push({ id: "hover", datasetId: "cases" });
+  const readAsset = t.mock.fn();
+  const { context, box } = await openGroup(t, input, readAsset);
+  box.fetchDataByItemIds({ itemIds: [0] });
+
+  const copy = await openGroup(t, context.toSpec(), readAsset);
+  const selection = copy.group.itemSelection;
+  assert.deepEqual(selection.itemIds, [0]);
+  copy.box.fetchDataByFilter({ filterId: selection.followFilterId });
+  assert.equal(copy.group.filter.id, "visible");
+  assert.equal(copy.group.highlightFilter.id, "hover");
+  assert.deepEqual(copy.group.toSpec().data, groupSpec.data);
   assert.equal(readAsset.mock.callCount(), 0);
 });
 

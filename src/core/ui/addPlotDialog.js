@@ -3,9 +3,9 @@
 // openAddPlotDialog reads the current catalogue without resolving any files.
 // Only submission sends the declaration and any new filters or controls to Context.
 
-import { sourceData, sourceDimensionRange } from "../model/Source.js";
+import { sourceDimensionRange } from "../model/Source.js";
 import { filterPlotSpec, metadataChoices } from "../../plot/filterPlots.js";
-import { sourcePlots } from "../../plot/getComponentFromType.js";
+import { sourcePlots, sourcePlotSpec } from "../../plot/getComponentFromType.js";
 import { metadataFields } from "./metadataFields.js";
 import { dimensionFields } from "./dimensionFields.js";
 
@@ -43,38 +43,6 @@ function describeSource(source) {
     parts.push(`${name} ${min}–${max} (step ${step})`);
   }
   return parts.join(" · ");
-}
-
-function sourcePlotSpec(definition, source, filterId, dimensions) {
-  const { type, templateSchema } = definition;
-  const data = sourceData(source, dimensions?.bindings);
-  const title = source?.title ?? source?.id ?? definition.title;
-  const icons = source?.url ? ["remove"] : ["pin", "remove"];
-  const layout = { title, icons };
-  if (source?.url) {
-    return { type, data, layout };
-  }
-  if (templateSchema) {
-    const group = {
-      type: "PlotGroup",
-      data: { filterId },
-      layout,
-      ctrl: { type, data, layout: { title: "${itemId}" } },
-    };
-    const sliders = dimensions?.sliders;
-    if (sliders?.length) {
-      // Controls persist in the group even when the case selection is empty.
-      group.plots = [{
-        type: "DimensionSliders",
-        position: { width: 224, height: 32 + 26 * sliders.length },
-        data: { sliders },
-      }];
-      group.ctrl.position = { width: 166, height: 202 };
-      group.ctrl.layout.margin = { top: 4, right: 0, bottom: 0, left: 0 };
-    }
-    return group;
-  }
-  return { type, data: { filterId, ...data }, layout };
 }
 
 export function openAddPlotDialog(board, host) {

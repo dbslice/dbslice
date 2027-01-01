@@ -12,12 +12,11 @@ class ItemSelection {
     this.onChange = onChange;
     this.selectionChanged = false;
 
-    const sourceFilterId = binding.filterId ?? plot.layout.filterId ?? plot.ctrl?.layout?.filterId;
-    const filter = plot.getFilterById(sourceFilterId);
-    this.datasetId = binding.datasetId ?? filter?.datasetId;
     this.highlightFilterId = plot.ctrl?.layout?.filterId
       ?? plot.layout.filterId ?? binding.filterId;
-    this.lastFilterId = binding.filterId ?? this.highlightFilterId;
+    this.lastFilterId = binding.filterId ?? binding.followFilterId ?? this.highlightFilterId;
+    const filter = plot.getFilterById(this.lastFilterId);
+    this.datasetId = binding.datasetId ?? filter?.datasetId;
     this.resident = binding.series != null;
 
     // Resident profiles already subscribe through bindFilterFromData. Keep the
@@ -89,6 +88,8 @@ class ItemSelection {
       return spec;
     }
     const data = spec.data;
+    const highlightFilterId = this.plot.highlightFilter?.id ?? this.highlightFilterId;
+    delete data.followFilterId;
     if (filter) {
       data.filterId = filter.id;
       delete data.itemIds;
@@ -99,9 +100,12 @@ class ItemSelection {
       if (this.binding.sourceId || this.resident) {
         data.datasetId = this.datasetId;
       }
+      // The hover binding usually identifies the filter to resume, but it can be independent.
+      if (this.followFilterId != null && this.followFilterId !== highlightFilterId) {
+        data.followFilterId = this.followFilterId;
+      }
     }
-    // Pinned cases still share hover with their original filter.
-    const highlightFilterId = this.plot.highlightFilter?.id ?? this.highlightFilterId;
+
     if (highlightFilterId != null &&
       (spec.layout?.filterId !== undefined || highlightFilterId !== data.filterId)) {
       spec.layout = { ...spec.layout, filterId: highlightFilterId };
@@ -128,7 +132,7 @@ class ItemSelection {
       binding.autoFetchOnFilterChange = true;
       delete binding.itemIds;
     } else {
-      binding.filterId = this.highlightFilterId;
+      binding.filterId = this.followFilterId;
       binding.getItemIdsFromFilter = false;
       binding.itemIds = this.itemIds.slice();
       delete binding.autoFetchOnFilterChange;

@@ -1,7 +1,7 @@
 // Resolve saved plot types, generated children and choices for a dataset.
 //
-// sourcePlots checks whether a definition can bind a result before any plot
-// is constructed. An omitted source selects profiles held on the dataset.
+// sourcePlots finds compatible definitions without loading any data.
+// sourcePlotSpec builds a declaration for the chosen result and controls.
 
 import { Source, sourceData } from "../core/model/Source.js";
 import * as Group from "./PlotGroup.js";
@@ -54,6 +54,23 @@ export function sourcePlots(source, dataset) {
       throw error;
     }
   });
+}
+
+export function sourcePlotSpec(definition, source, filterId, dimensions) {
+  const { type, templateSchema } = definition;
+  const data = sourceData(source, dimensions?.bindings);
+  const title = source?.title ?? source?.id ?? definition.title;
+  const icons = source?.url ? ["remove"] : ["pin", "remove"];
+  const layout = { title, icons };
+  if (source?.url) {
+    return { type, data, layout };
+  }
+  if (templateSchema) {
+    const sliders = dimensions?.sliders;
+    const controls = sliders?.length ? Sliders.sliderSpec(sliders) : undefined;
+    return Group.viewerGroupSpec({ viewer: { type, data }, filterId, layout, controls });
+  }
+  return { type, data: { filterId, ...data }, layout };
 }
 
 export function getPlotClasses() {

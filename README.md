@@ -631,6 +631,10 @@ The filter identifies the dataset. To pin a comparison, use
 An empty list shows no profiles. Set `data.maxItems` to limit reads to the
 first cases in selection order. `layout.filterId` can link highlights separately.
 
+For a pinned line plot or viewer group, `data.followFilterId` names the filter
+to resume when you unpin. Saving a session adds this field when selection and
+highlighting use different filters. Unpinning uses the filter's current cases.
+
 For file sources, the host receives one URL per requested case with
 `${itemId}` encoded as a path component. The host can read from disk,
 an in-memory cache or HTTP through `readAsset(url, signal)`.

@@ -4,20 +4,29 @@
 
 import { ItemSelection } from "./ItemSelection.js";
 import { Plot } from "./Plot.js";
-import { commonLayout, emptyState, itemIds, margin, nonblank } from "./plotSchema.js";
+import { commonLayout, emptyState, margin, nonblank, selectionFields } from "./plotSchema.js";
 
 export const type = "PlotGroup";
 export const container = true;
+
+export function viewerGroupSpec({ viewer, filterId, layout, controls }) {
+  const ctrl = { ...viewer, layout: { title: "${itemId}" } };
+  const group = { type, data: { filterId }, layout, ctrl };
+  if (controls) {
+    // A static child keeps the controls available even when no cases match.
+    group.plots = [controls];
+    ctrl.position = { width: 166, height: 202 };
+    ctrl.layout.margin = { top: 4, right: 0, bottom: 0, left: 0 };
+  }
+  return group;
+}
 
 export const schema = {
   data: {
     type: "object",
     additionalProperties: false,
-    properties: {
-      filterId: nonblank,
-      datasetId: nonblank,
-      itemIds,
-    },
+    properties: selectionFields,
+    dependentRequired: { followFilterId: ["itemIds"] },
   },
   layout: {
     type: "object",

@@ -33,6 +33,17 @@ function population() {
   };
 }
 
+async function openLines(t, spec) {
+  const context = new Context();
+  t.after(() => context.dispose());
+  const [board] = await context.addSessionFromSpec(spec);
+  const [box] = board.boxes;
+  const plot = box.component;
+  plot.requestUpdate = () => {};
+  initLineSelection(plot);
+  return { context, box, plot, filter: context.getFilter("cases") };
+}
+
 for (const definition of [LineSeries, LineSeriesGL]) {
   test(`${definition.type} can pin the displayed profiles during a deferred brush`, () => {
     const resources = population();
@@ -61,18 +72,7 @@ for (const definition of [LineSeries, LineSeriesGL]) {
       filters: [{ id: "cases", datasetId: "A" }, { id: "other", datasetId: "B" }],
       boards: [{ id: "lines", plots: [{ type: definition.type, data: { filterId: "cases" } }] }],
     };
-    async function open(spec) {
-      const context = new Context();
-      t.after(() => context.dispose());
-      const [board] = await context.addSessionFromSpec(spec);
-      const [box] = board.boxes;
-      const plot = box.component;
-      plot.requestUpdate = () => {};
-      initLineSelection(plot);
-      return { context, box, plot, filter: context.getFilter("cases") };
-    }
-
-    const { context, box, plot, filter } = await open(session);
+    const { context, box, plot, filter } = await openLines(t, session);
     filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [1, 1], brushing: true };
     assert.deepEqual(plot.itemSelection.itemIds, ["7"]);
     assert.throws(() => box.fetchDataByItemIds({ itemIds: [8] }), /itemId/);
@@ -89,7 +89,7 @@ for (const definition of [LineSeries, LineSeriesGL]) {
     assert.deepEqual(line.data, { datasetId: "A", itemIds: ["7"] });
     assert.equal(line.layout.filterId, "cases");
 
-    const reopened = await open(saved);
+    const reopened = await openLines(t, saved);
     const selection = reopened.plot.itemSelection;
     assert.equal(reopened.plot.filter, null);
     assert.equal(reopened.plot.highlightFilter, reopened.filter);
@@ -99,10 +99,33 @@ for (const definition of [LineSeries, LineSeriesGL]) {
     assert.deepEqual(selectedLineSeries(reopened.plot), [series[0]]);
     assert.deepEqual(reopened.plot.toSpec().data, { filterId: "cases" });
     reopened.box.fetchDataByItemIds({ itemIds: [] });
-    const empty = await open(reopened.context.toSpec());
+    const empty = await openLines(t, reopened.context.toSpec());
     assert.deepEqual(empty.plot.itemSelection.itemIds, []);
     assert.deepEqual(selectedLineSeries(empty.plot), []);
     assert.deepEqual(lineColourDomain(empty.plot), [0, 1]);
+  });
+
+  test(`${definition.type} resumes the original filter after reopening a pin with separate hover`, async t => {
+    const series = items.map(({ itemId, x }) => ({ itemId, data: [{ x, y: 5 }] }));
+    const filters = ["cases", "hover"].map(id => ({ id, datasetId: "A" }));
+    const line = { type: definition.type, data: { filterId: "cases" }, layout: { filterId: "hover" } };
+    const { context, box, plot, filter } = await openLines(t, {
+      datasets: [{ id: "A", items, series }],
+      filters,
+      boards: [{ id: "lines", plots: [line] }],
+    });
+    box.fetchDataByItemIds({ itemIds: plot.itemSelection.itemIds });
+    filter.requestSetContinuousFilterRange.state = { dimId: 0, range: [1, 1] };
+
+    const reopened = await openLines(t, context.toSpec());
+    const selection = reopened.plot.itemSelection;
+    assert.deepEqual(selection.itemIds, [7, "7"]);
+    assert.equal(reopened.plot.filter, null);
+    assert.equal(selection.followFilterId, "cases");
+    reopened.box.fetchDataByFilter({ filterId: selection.followFilterId });
+    assert.deepEqual(selection.itemIds, ["7"]);
+    assert.equal(reopened.plot.highlightFilter.id, "hover");
+    assert.deepEqual(reopened.plot.toSpec(), line);
   });
 
   test(`${definition.type} checks resident pins and retains authored series`, () => {

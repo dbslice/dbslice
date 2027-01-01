@@ -21578,12 +21578,11 @@ class ItemSelection {
     this.onChange = onChange;
     this.selectionChanged = false;
 
-    const sourceFilterId = binding.filterId ?? plot.layout.filterId ?? plot.ctrl?.layout?.filterId;
-    const filter = plot.getFilterById(sourceFilterId);
-    this.datasetId = binding.datasetId ?? filter?.datasetId;
     this.highlightFilterId = plot.ctrl?.layout?.filterId
       ?? plot.layout.filterId ?? binding.filterId;
-    this.lastFilterId = binding.filterId ?? this.highlightFilterId;
+    this.lastFilterId = binding.filterId ?? binding.followFilterId ?? this.highlightFilterId;
+    const filter = plot.getFilterById(this.lastFilterId);
+    this.datasetId = binding.datasetId ?? filter?.datasetId;
     this.resident = binding.series != null;
 
     // Resident profiles already subscribe through bindFilterFromData. Keep the
@@ -21655,6 +21654,8 @@ class ItemSelection {
       return spec;
     }
     const data = spec.data;
+    const highlightFilterId = this.plot.highlightFilter?.id ?? this.highlightFilterId;
+    delete data.followFilterId;
     if (filter) {
       data.filterId = filter.id;
       delete data.itemIds;
@@ -21665,9 +21666,12 @@ class ItemSelection {
       if (this.binding.sourceId || this.resident) {
         data.datasetId = this.datasetId;
       }
+      // The hover binding usually identifies the filter to resume, but it can be independent.
+      if (this.followFilterId != null && this.followFilterId !== highlightFilterId) {
+        data.followFilterId = this.followFilterId;
+      }
     }
-    // Pinned cases still share hover with their original filter.
-    const highlightFilterId = this.plot.highlightFilter?.id ?? this.highlightFilterId;
+
     if (highlightFilterId != null &&
       (spec.layout?.filterId !== undefined || highlightFilterId !== data.filterId)) {
       spec.layout = { ...spec.layout, filterId: highlightFilterId };
@@ -21694,7 +21698,7 @@ class ItemSelection {
       binding.autoFetchOnFilterChange = true;
       delete binding.itemIds;
     } else {
-      binding.filterId = this.highlightFilterId;
+      binding.filterId = this.followFilterId;
       binding.getItemIdsFromFilter = false;
       binding.itemIds = this.itemIds.slice();
       delete binding.autoFetchOnFilterChange;
@@ -21867,6 +21871,11 @@ const lineLayout = {
   cuts: lineCuts,
 };
 
+// A pin can resume a different filter from the one used for highlighting.
+const selectionFields = {
+  filterId: nonblank, datasetId: nonblank, itemIds, followFilterId: nonblank,
+};
+
 const lineSelection = {
   type: "object",
   additionalProperties: false,
@@ -21876,14 +21885,13 @@ const lineSelection = {
   dependentRequired: {
     datasetId: ["itemIds"],
     itemIds: ["datasetId"],
+    followFilterId: ["itemIds"],
     maxItems: ["sourceId"],
   },
   properties: {
-    filterId: nonblank,
+    ...selectionFields,
     series: seriesSchema,
     sourceId: nonblank,
-    datasetId: nonblank,
-    itemIds,
     maxItems: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
 };
@@ -21938,15 +21946,24 @@ function validateLineData(data, layout = {}, multiplePerItem = false) {
 const type$b = "PlotGroup";
 const container = true;
 
+function viewerGroupSpec({ viewer, filterId, layout, controls }) {
+  const ctrl = { ...viewer, layout: { title: "${itemId}" } };
+  const group = { type: type$b, data: { filterId }, layout, ctrl };
+  if (controls) {
+    // A static child keeps the controls available even when no cases match.
+    group.plots = [controls];
+    ctrl.position = { width: 166, height: 202 };
+    ctrl.layout.margin = { top: 4, right: 0, bottom: 0, left: 0 };
+  }
+  return group;
+}
+
 const schema$b = {
   data: {
     type: "object",
     additionalProperties: false,
-    properties: {
-      filterId: nonblank,
-      datasetId: nonblank,
-      itemIds,
-    },
+    properties: selectionFields,
+    dependentRequired: { followFilterId: ["itemIds"] },
   },
   layout: {
     type: "object",
@@ -22156,6 +22173,7 @@ var Group$1 = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$b,
   container: container,
+  viewerGroupSpec: viewerGroupSpec,
   schema: schema$b,
   prepareInputs: prepareInputs$b,
   PlotGroup: PlotGroup$1,
@@ -71513,6 +71531,14 @@ var LineSeriesGL = /*#__PURE__*/Object.freeze({
 
 const type$6 = "DimensionSliders";
 
+function sliderSpec(sliders) {
+  return {
+    type: type$6,
+    position: { width: 224, height: 32 + 26 * sliders.length },
+    data: { sliders },
+  };
+}
+
 const slider = {
   type: "object",
   additionalProperties: false,
@@ -71716,6 +71742,7 @@ class DimensionSliders extends Plot {
 var Sliders = /*#__PURE__*/Object.freeze({
   __proto__: null,
   type: type$6,
+  sliderSpec: sliderSpec,
   schema: schema$6,
   prepareInputs: prepareInputs$6,
   DimensionSliders: DimensionSliders,
@@ -77081,6 +77108,23 @@ function sourcePlots(source, dataset) {
   });
 }
 
+function sourcePlotSpec(definition, source, filterId, dimensions) {
+  const { type, templateSchema } = definition;
+  const data = sourceData(source, dimensions?.bindings);
+  const title = source?.title ?? source?.id ?? definition.title;
+  const icons = source?.url ? ["remove"] : ["pin", "remove"];
+  const layout = { title, icons };
+  if (source?.url) {
+    return { type, data, layout };
+  }
+  if (templateSchema) {
+    const sliders = dimensions?.sliders;
+    const controls = sliders?.length ? sliderSpec(sliders) : undefined;
+    return viewerGroupSpec({ viewer: { type, data }, filterId, layout, controls });
+  }
+  return { type, data: { filterId, ...data }, layout };
+}
+
 function getComponentFromType(type) {
   return getPlotDefinition(type)?.Component;
 }
@@ -77876,38 +77920,6 @@ function describeSource(source) {
     parts.push(`${name} ${min}–${max} (step ${step})`);
   }
   return parts.join(" · ");
-}
-
-function sourcePlotSpec(definition, source, filterId, dimensions) {
-  const { type, templateSchema } = definition;
-  const data = sourceData(source, dimensions?.bindings);
-  const title = source?.title ?? source?.id ?? definition.title;
-  const icons = source?.url ? ["remove"] : ["pin", "remove"];
-  const layout = { title, icons };
-  if (source?.url) {
-    return { type, data, layout };
-  }
-  if (templateSchema) {
-    const group = {
-      type: "PlotGroup",
-      data: { filterId },
-      layout,
-      ctrl: { type, data, layout: { title: "${itemId}" } },
-    };
-    const sliders = dimensions?.sliders;
-    if (sliders?.length) {
-      // Controls persist in the group even when the case selection is empty.
-      group.plots = [{
-        type: "DimensionSliders",
-        position: { width: 224, height: 32 + 26 * sliders.length },
-        data: { sliders },
-      }];
-      group.ctrl.position = { width: 166, height: 202 };
-      group.ctrl.layout.margin = { top: 4, right: 0, bottom: 0, left: 0 };
-    }
-    return group;
-  }
-  return { type, data: { filterId, ...data }, layout };
 }
 
 function openAddPlotDialog(board, host) {
@@ -78938,11 +78950,21 @@ function indexById(entries, kind, field = "id") {
 function checkPlot(plot, resources, path, parentData) {
   const { type, position, ...inputs } = plot;
   const { data, layout, plots = [], ctrl } = inputs;
-  for (const id of [data?.filterId, layout?.filterId]) {
-    if (resources && id !== undefined && !resources.getFilter(id)) {
+  function checkFilter(id, datasetId) {
+    if (!resources || id === undefined) {
+      return;
+    }
+    const filter = resources.getFilter(id);
+    if (!filter) {
       throw new TypeError(`Unknown filter "${id}" at ${path}.`);
     }
+    if (datasetId !== undefined && filter.datasetId !== datasetId) {
+      throw new TypeError(`Filter "${id}" does not belong to dataset "${datasetId}" at ${path}.`);
+    }
   }
+  checkFilter(data?.filterId ?? data?.followFilterId, data?.datasetId);
+  checkFilter(layout?.filterId);
+
   try {
     if (resources && data?.sourceId) {
       lookupSource(data, resources, parentData);
