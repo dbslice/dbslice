@@ -11,6 +11,7 @@ import * as LineSeries from "./LineSeries.js";
 import * as LineSeriesGL from "./LineSeriesGL.js";
 import * as Sliders from "./DimensionSliders.js";
 import * as MetaDataBarChart from "./MetaDataBarChart.js";
+import * as MetaDataButtons from "./MetaDataButtons.js";
 import * as MetaDataRankCorrBarChart from "./MetaDataRankCorrBarChart.js";
 import * as MetaDataScatter from "./MetaDataScatter.js";
 import * as MetaDataHistogram from "./MetaDataHistogram.js";
@@ -20,6 +21,7 @@ import * as ExtractTilesViewer from "./ExtractTilesViewer.js";
 export const plotDefinitions = Object.freeze([
   Group, TriMesh3D, GLTFViewer, LineSeries, LineSeriesGL, Sliders, ExtractTilesViewer,
   MetaDataHistogram, MetaDataBarChart, MetaDataScatter, MetaDataRankCorrBarChart, MetaDataTable,
+  MetaDataButtons,
 ]);
 
 const byType = new Map(plotDefinitions.map(definition => [definition.type, definition]));

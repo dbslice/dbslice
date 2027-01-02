@@ -25,6 +25,29 @@ The converter test reports a skip if the interpreter or NumPy is missing.
 Run `npm run test:browser` to exercise an existing build. To try the dashboard
 manually, serve the repository root over HTTP and open `/test/index.html`.
 
+## Explore the 61-case compressor sample
+
+Serve the repository root over HTTP and open the
+[compressor example](test/plot-tests/compressor/index.html). Select the extracted
+`dbslice-ai-sample-data-1.1.0` folder from the
+[public release](https://github.com/dbslice/dbslice-ai-sample-data/releases/tag/v1.1.0).
+The browser reads the selected files locally. The example can also read the same
+study over HTTP when the host serves its contents at `./sample/` next to the
+page and the address ends in `index.html?sample`.
+
+At 128 kPa the nine selected cases share a histogram, scatter plot, exit
+profiles, 3D models and metadata table. Brush the histogram to narrow the
+selection. Pin the profiles or models, then select 144 kPa to compare against
+the five cases at that pressure.
+
+The [study reader](integrations/dbsliceAI.js) reads the configuration and
+metadata once. It returns a dataset declaration and a host reader for per-case
+JSON lines and GLBs. The [session](test/plot-tests/compressor/session.js)
+chooses the plots and initial pressure. The [pressure buttons](#metadata-buttons),
+charts, models and table occupy four boards that share one Context and filter.
+The host controls access to the study directory, including when
+reopening a saved session.
+
 ## Interactive figures in Markdown
 
 Run `npm run build` after installing the dependencies. Open
@@ -240,6 +263,45 @@ or prepares a private filter for inline rows. `histogram.toSpec()` returns
 the current binding and brush range. The session loader handles these steps
 when opening a board. The host controls access to URLs. Use `readFigure` or
 `validateFigure` for version 1 Markdown blocks and their local attachment rules.
+
+## Metadata buttons
+
+Choose **+**, **Metadata**, **Buttons** and a categorical property. Each
+button toggles one value. The buttons and a bar chart on the same property
+share their selection when they use the same filter. Brushing a histogram
+disables unselected choices with no matching cases.
+
+The compressor example selects one exit pressure at a time.
+
+```json
+{
+  "type": "MetaDataButtons",
+  "data": { "filterId": "cases", "property": "pexit" },
+  "layout": { "selection": "single", "allLabel": "All", "valueScale": 0.001 },
+  "state": { "selectedKeys": [128000] }
+}
+```
+
+Include `pexit` in the dataset's `categoricalProperties` to select individual
+pressures. It can also remain in `continuousProperties` for use on a numeric
+axis. The buttons display kPa and save the original keys in Pa. For a private
+control, supply `data.items` in place of `data.filterId`.
+
+- `layout.selection` defaults to `"multiple"`. With `"single"`, choosing a value
+  replaces the previous selection.
+- `layout.allLabel` adds a button that clears this property alone. Without
+  it, press the selected value again to clear a single choice.
+- Buttons wrap to fit the available width. Set `layout.numCols` for a fixed
+  number of columns. Extra rows scroll within the plot.
+- `layout.valueScale` multiplies numeric labels before applying the optional
+  D3 `layout.valueFormat`. String labels keep their original text.
+
+For a standalone control, load [dbslice.css](src/style/dbslice.css) and create
+`new MetaDataButtons.Renderer({ element, onSelect })` on an HTML element.
+Call `update({ categories, selectedKeys, layout })` with a `{ key, value }` pair
+per category, where `value` is its count before filtering on this property.
+`onSelect` receives the clicked key or `null` for the clear button. The host
+supplies the new selection on the next update and calls `destroy()` on removal.
 
 ## Metadata tables
 

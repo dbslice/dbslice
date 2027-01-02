@@ -133,6 +133,23 @@ test("adding a plot creates a missing filter and linked profiles reopen on it", 
   assert.deepEqual(await ids(), selected);
 });
 
+test("buttons added alongside bars share the same categorical selection", async t => {
+  const { page, fixture, open, field, add } = await openEditor(t);
+  for (const type of ["MetaDataBarChart", "MetaDataButtons"]) {
+    await open.click();
+    await field("dataset").selectOption("simulations");
+    await field("plot").selectOption(type);
+    await field("property").selectOption("Model type");
+    await add.click();
+  }
+  await page.locator(".bar-row rect").first().click();
+  const buttons = page.locator(".dbslice-metadata-buttons");
+  await buttons.getByRole("button", { name: "Baseline", pressed: true }).click();
+  await page.locator('.bar-row[aria-pressed="false"]').filter({ hasText: "Baseline" }).waitFor();
+  const plots = await fixture.evaluate(({ context }) => context.toSpec().boards[0].plots);
+  assert.deepEqual(plots.map(plot => plot.state.selectedKeys), [[], []]);
+});
+
 test("the chosen filter selects resident profiles and scatter colour is optional", async t => {
   const { page, fixture, open, field, add } = await openEditor(t);
   await open.click();

@@ -9,6 +9,7 @@ import * as svg from "dbslice/renderers";
 import * as gl from "dbslice/webgl";
 import { readFigure, validateFigure } from "dbslice/figures";
 import * as MetaDataHistogram from "dbslice/plot/MetaDataHistogram.js";
+import * as MetaDataButtons from "dbslice/plot/MetaDataButtons.js";
 import * as MetaDataTable from "dbslice/plot/MetaDataTable.js";
 import * as GLTFViewer from "dbslice/plot/GLTFViewer.js";
 import { validatePlot } from "dbslice/plot/validatePlot.js";
@@ -22,6 +23,7 @@ test("the registry and the public renderer entry points use the same plot defini
   const bases = { html: dbslice.Plot, svg: SvgPlotBase, webgl: WebGLPlotBase };
   for (const [definition, surface, Renderer] of [
     [MetaDataTable, "html", MetaDataTable.Renderer],
+    [MetaDataButtons, "html", MetaDataButtons.Renderer],
     [MetaDataHistogram, "svg", svg.HistogramRenderer],
     [dbslice.MetaDataScatter, "svg", svg.ScatterRenderer],
     [dbslice.MetaDataBarChart, "svg", svg.BarChartRenderer],
@@ -225,6 +227,22 @@ test("scatter checks coordinates, categories and fields used for grouping and ti
   assert.throws(() => validatePlot(dbslice.MetaDataScatter, {
     data: { ...data, yProperty: "colour" },
   }), /finite number/);
+});
+
+test("buttons validate display options and preserve numeric keys in data units", () => {
+  const layout = {
+    selection: "single", allLabel: "All", numCols: 3, valueScale: 100, valueFormat: ".1f",
+  };
+  const check = (layout, selectedKeys = [0]) =>
+    validatePlot(MetaDataButtons, { data: inline, layout, state: { selectedKeys } });
+  check(layout);
+  check({ selection: "multiple" }, [0, 0.05]);
+  assert.throws(() => check(layout, ["0"]), /Unknown category/);
+  assert.throws(() => check(layout, [5]), /Unknown category/);
+  assert.throws(() => check({ selection: "many" }), /selection/);
+  assert.throws(() => check({ numCols: 0 }), /numCols/);
+  assert.throws(() => check({ valueScale: 0 }), /valueScale/);
+  assert.throws(() => check({ valueFormat: "invalid" }), /valueFormat/);
 });
 
 test("the two bar plots share drawing but check different data and state", () => {

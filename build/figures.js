@@ -386,7 +386,16 @@ const boardStyle = `
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
-.dbslice-board-controls button[aria-pressed=true] {
+.dbslice-board .dbslice-metadata-buttons {
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 4px;
+  overflow-y: auto;
+}
+.dbslice-board .dbslice-category.highlighted { box-shadow: inset 0 0 0 2px #2457a6; }
+.dbslice-board .dbslice-category:disabled { opacity: .45; cursor: default; }
+.dbslice-board-controls button[aria-pressed=true],
+.dbslice-board .dbslice-category[aria-pressed=true] {
   background: #e9f1f8;
   color: #224f71;
 }
@@ -413,7 +422,8 @@ const boardStyle = `
 .dbslice-board .dbslice-model .plot-area { cursor: grab; }
 .dbslice-board .dbslice-model .plot-area:active { cursor: grabbing; }
 .dbslice-board-controls:empty { display: none; }
-.dbslice-board-controls button {
+.dbslice-board-controls button,
+.dbslice-board button.dbslice-category {
   padding: 4px 8px;
   font: 500 12px/1.35 system-ui, sans-serif;
   border-radius: 4px;
@@ -424,7 +434,8 @@ const boardStyle = `
   box-shadow: none;
   height: auto;
 }
-.dbslice-board-controls button:hover { border-color: #8ca6ba; }
+.dbslice-board-controls button:hover,
+.dbslice-board .dbslice-category:enabled:hover { border-color: #8ca6ba; }
 .dbslice-board-controls details { margin-left: auto; font-size: 13px; }
 .dbslice-board-controls summary { cursor: pointer; }
 .dbslice-board-controls .figure-ids {

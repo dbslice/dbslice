@@ -3,6 +3,7 @@
 // Each definition specifies its required dimensions and any extra row checks.
 // A colour key needs values but does not require a filter dimension.
 
+import { rollups } from "d3v7";
 import { Dataset } from "../core/model/Dataset.js";
 import { axisMargins } from "./rendering/svgAxes.js";
 import { validateFormats, validateRows } from "./plotSchema.js";
@@ -83,6 +84,64 @@ export function prepareMetadata(inputs, resources, fields, checkItems) {
   dataset.applyOptions();
   const inlineFilter = dataset.createFilter();
   return { ...inputs, filter: inlineFilter, inlineFilter };
+}
+
+export function prepareCategories(inputs, resources, fields) {
+  const { property } = inputs.data;
+  return prepareMetadata(inputs, resources, fields, items => {
+    if (!inputs.state?.selectedKeys?.length) {
+      return;
+    }
+    const keys = new Set(items.map(row => row[property]));
+    for (const [i, key] of inputs.state.selectedKeys.entries()) {
+      if (!keys.has(key)) {
+        throw new TypeError(`Unknown category at state.selectedKeys[${i}].`);
+      }
+    }
+  });
+}
+
+export function categorySelection({ data, state }) {
+  if (state?.selectedKeys) {
+    return { property: data.property, selectedKeys: state.selectedKeys };
+  }
+}
+
+/** A component constructed directly can have opening state without a session. */
+export function restoreCategories(plot) {
+  const selection = categorySelection(plot.spec);
+  if (plot.filter && selection &&
+    plot.filter.getSelection(selection.property, "selectedKeys") === undefined) {
+    const restore = plot.filter.prepareState([selection]);
+    restore();
+  }
+}
+
+/** Counts ignore this dimension's own selection but include every other constraint. */
+export function categoryGroup(plot, dimension) {
+  if (plot.filter !== plot.inlineFilter || !plot.data.items) {
+    return dimension.group();
+  }
+  // A private filter has no other constraints. Count once by typed key because
+  // Crossfilter groups the number 7 with the string "7".
+  const { items, property } = plot.data;
+  const counts = rollups(items, rows => rows.length, row => row[property]);
+  const categories = counts.map(([key, value]) => ({ key, value }));
+  return { all: () => categories };
+}
+
+/** Unlike counts, highlights include this dimension's constraint. */
+export function highlightedCategories(dimension, property, ids) {
+  const highlighted = new Set(ids);
+  const keys = new Set();
+  if (highlighted.size) {
+    for (const row of dimension.top(Infinity)) {
+      if (highlighted.has(row.itemId)) {
+        keys.add(row[property]);
+      }
+    }
+  }
+  return keys;
 }
 
 export function metadataOptions(type, options) {

@@ -99,6 +99,33 @@ test("a Markdown board shares its filter with an HTML table in another block", a
   assert.equal(await page.locator("canvas").count(), 0);
 });
 
+test("a short Markdown button grid scrolls and can restore its saved keys", async t => {
+  const page = await openPage(t, "/build/markdown-viewer.html");
+  const block = {
+    type: "Board",
+    id: "buttons",
+    layout: { height: 90 },
+    plots: [{
+      type: "MetaDataButtons",
+      data: { property: "tag", items: Array.from({ length: 12 }, (_, tag) => ({ itemId: tag, tag })) },
+      layout: { numCols: 2 },
+      state: { selectedKeys: [0] },
+    }],
+  };
+  await page.getByRole("button", { name: "Edit Markdown" }).click();
+  await page.locator("#source").fill(fence(block));
+  await page.getByRole("button", { name: "Preview" }).click();
+  const area = page.locator(".dbslice-metadata-buttons");
+  assert.ok(await area.evaluate(node =>
+    getComputedStyle(node).overflowY === "auto" && node.scrollHeight > node.clientHeight));
+  const last = page.getByRole("button", { name: "11", exact: true });
+  await last.click();
+  await page.getByRole("button", { name: "11", pressed: true }).waitFor();
+  await page.getByRole("button", { name: "Saved categories" }).click();
+  await page.getByRole("button", { name: "11", pressed: false }).waitFor();
+  assert.ok(await page.getByRole("button", { name: "0", pressed: true }).isVisible());
+});
+
 async function checkCases(page, expected) {
   for (const mark of [".plot-series", ".point"]) {
     const selector = ".dbslice-board " + mark;

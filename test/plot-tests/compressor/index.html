@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Axial compressor stators · dbslice</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../../../src/style/dbslice.css">
+  <link rel="stylesheet" href="study.css">
+</head>
+<body>
+  <main>
+    <header>
+      <strong><img src="../../../img/dbslice-logo.svg" width="23" height="23" alt="">d<span>b</span>slice</strong>
+      <span>dbsliceAI sample · v1.1.0</span>
+    </header>
+    <h1>Axial compressor stators</h1>
+    <p id="error" role="alert"></p>
+    <section id="open">
+      <label>Open the extracted sample folder
+        <input type="file" id="folder" webkitdirectory multiple>
+      </label>
+    </section>
+    <section id="study" hidden>
+      <div class="toolbar">
+        <span>Exit pressure (kPa)</span>
+        <div id="pressures" class="pressures" role="group" aria-label="Exit pressure in kilopascals"></div>
+        <output id="count" aria-live="polite"></output>
+        <button type="button" id="clear" title="Clear filters" aria-label="Clear filters">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+            <path d="M3 4h18l-7 8v6l-4 2v-8L3 4ZM17 16l5 5m0-5-5 5"/>
+          </svg>
+        </button>
+      </div>
+      <div id="charts"></div>
+      <div id="models"></div>
+      <details open>
+        <summary>Metadata</summary>
+        <div id="metadata"></div>
+      </details>
+    </section>
+    <footer>
+      <a href="https://github.com/dbslice/dbslice-ai-sample-data/releases/tag/v1.1.0">dbsliceAI sample data</a>
+      · © 2026 Graham Pullan · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+    </footer>
+  </main>
+  <script type="module" src="study.js"></script>
+</body>
+</html>

@@ -7,6 +7,52 @@
   box-shadow: inset 0 0 0 1px #869eaa;
 }
 
+.dbslice-metadata-buttons {
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 4px;
+  overflow-y: auto;
+  font: 14px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+button.dbslice-category {
+  min-width: 0;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: #f5f2ec;
+  color: #514e49;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+button.dbslice-category[aria-pressed="false"]:enabled:hover {
+  background: #efede7;
+  color: #171717;
+}
+
+button.dbslice-category[aria-pressed="true"] {
+  background: #e4eef6;
+  color: #185c96;
+  font-weight: 600;
+}
+
+button.dbslice-category:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+button.dbslice-category.highlighted {
+  box-shadow: inset 0 0 0 2px #2457a6;
+}
+
+button.dbslice-category:focus-visible {
+  outline: 2px solid #185c96;
+  outline-offset: -2px;
+}
+
 .dbslice-metadata-table {
   font: 14px/1.5 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;

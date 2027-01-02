@@ -9,6 +9,7 @@ import { Dataset } from "../../src/core/model/Dataset.js";
 import { metadataChoices } from "../../src/plot/filterPlots.js";
 import * as Histogram from "../../src/plot/MetaDataHistogram.js";
 import * as Bars from "../../src/plot/MetaDataBarChart.js";
+import * as Buttons from "../../src/plot/MetaDataButtons.js";
 import * as Scatter from "../../src/plot/MetaDataScatter.js";
 import * as Rank from "../../src/plot/MetaDataRankCorrBarChart.js";
 import * as Table from "../../src/plot/MetaDataTable.js";
@@ -47,6 +48,7 @@ test("private dimensions only cover the requested fields and keep sparse rows in
   for (const [definition, fields, continuous, categorical] of [
     [Histogram, { property: "x" }, ["x"], []],
     [Bars, { property: "group" }, [], ["group"]],
+    [Buttons, { property: "group" }, [], ["group"]],
     [Scatter, { xProperty: "x", yProperty: "y", cProperty: "group" }, ["x", "y"], []],
     [Scatter, { xProperty: "x", yProperty: "x" }, ["x"], []],
     [Rank, { inputProperties: ["x"], outputProperty: "y" }, ["x", "y"], []],

@@ -20,6 +20,7 @@ export * as MetaDataHistogram from './plot/MetaDataHistogram.js';
 export * as MetaDataTable from './plot/MetaDataTable.js';
 export * as GLTFViewer from './plot/GLTFViewer.js';
 export * as MetaDataBarChart from './plot/MetaDataBarChart.js';
+export * as MetaDataButtons from './plot/MetaDataButtons.js';
 export * as MetaDataRankCorrBarChart from './plot/MetaDataRankCorrBarChart.js';
 export * as ExtractTilesViewer from './plot/ExtractTilesViewer.js';
 export { validatePlot } from './plot/validatePlot.js';

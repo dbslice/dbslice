@@ -3,7 +3,9 @@
 // Each plot chooses its own inputs and adds its own display options.
 
 import { formatSpecifier } from "d3v7";
-import { category, checkItemIds, itemId, itemIds, nonblank, seriesSchema } from "../core/model/dataSchema.js";
+import {
+  category, checkItemIds, itemId, itemIds, nonblank, selectedKeys, seriesSchema,
+} from "../core/model/dataSchema.js";
 
 export { category, checkItemIds, itemId, itemIds, nonblank, property } from "../core/model/dataSchema.js";
 
@@ -19,6 +21,12 @@ export const commonLayout = {
   icons: { type: "array", items: { enum: ["remove", "filter", "add", "pin"] } },
   highlightItems: { type: "boolean" },
   updateDuringBrushing: { type: "boolean" },
+};
+
+export const categoryState = {
+  type: "object",
+  additionalProperties: false,
+  properties: { selectedKeys },
 };
 
 export const emptyState = { type: "object", additionalProperties: false, properties: {} };

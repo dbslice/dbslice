@@ -4821,14 +4821,14 @@ function number2(e) {
 
 var X = {
   name: "x",
-  handles: ["w", "e"].map(type$c),
+  handles: ["w", "e"].map(type$d),
   input: function(x, e) { return x == null ? null : [[+x[0], e[0][1]], [+x[1], e[1][1]]]; },
   output: function(xy) { return xy && [xy[0][0], xy[1][0]]; }
 };
 
 var Y = {
   name: "y",
-  handles: ["n", "s"].map(type$c),
+  handles: ["n", "s"].map(type$d),
   input: function(y, e) { return y == null ? null : [[e[0][0], +y[0]], [e[1][0], +y[1]]]; },
   output: function(xy) { return xy && [xy[0][1], xy[1][1]]; }
 };
@@ -4890,7 +4890,7 @@ var signsY = {
   sw: +1
 };
 
-function type$c(t) {
+function type$d(t) {
   return {type: t};
 }
 
@@ -4940,7 +4940,7 @@ function brush(dim) {
     var overlay = group
         .property("__brush", initialize)
       .selectAll(".overlay")
-      .data([type$c("overlay")]);
+      .data([type$d("overlay")]);
 
     overlay.enter().append("rect")
         .attr("class", "overlay")
@@ -4957,7 +4957,7 @@ function brush(dim) {
         });
 
     group.selectAll(".selection")
-      .data([type$c("selection")])
+      .data([type$d("selection")])
       .enter().append("rect")
         .attr("class", "selection")
         .attr("cursor", cursors.selection)
@@ -14961,7 +14961,7 @@ class Context$1 {
 //
 // Component exposes client dimensions and viewport-relative positions in CSS pixels.
 
-class Component$a {
+class Component$b {
   // Keep the options argument for subclasses. The base reads all geometry from the DOM.
   constructor(_options) {}
 
@@ -18290,7 +18290,7 @@ function plotSpec(plot, data) {
   return structuredClone(spec);
 }
 
-class Plot extends Component$a {
+class Plot extends Component$b {
   constructor(options = {}) {
     super(options);
 
@@ -21729,6 +21729,12 @@ const commonLayout = {
   updateDuringBrushing: { type: "boolean" },
 };
 
+const categoryState = {
+  type: "object",
+  additionalProperties: false,
+  properties: { selectedKeys },
+};
+
 const emptyState = { type: "object", additionalProperties: false, properties: {} };
 const modelSource = {
   sourceId: nonblank,
@@ -21943,12 +21949,12 @@ function validateLineData(data, layout = {}, multiplePerItem = false) {
 
 // Coordinate the child plots and shared camera inside a scrollable box.
 
-const type$b = "PlotGroup";
+const type$c = "PlotGroup";
 const container = true;
 
 function viewerGroupSpec({ viewer, filterId, layout, controls }) {
   const ctrl = { ...viewer, layout: { title: "${itemId}" } };
-  const group = { type: type$b, data: { filterId }, layout, ctrl };
+  const group = { type: type$c, data: { filterId }, layout, ctrl };
   if (controls) {
     // A static child keeps the controls available even when no cases match.
     group.plots = [controls];
@@ -21958,7 +21964,7 @@ function viewerGroupSpec({ viewer, filterId, layout, controls }) {
   return group;
 }
 
-const schema$b = {
+const schema$c = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -21973,7 +21979,7 @@ const schema$b = {
   state: emptyState,
 };
 
-function prepareInputs$b(inputs, resources, template) {
+function prepareInputs$c(inputs, resources, template) {
   const { data = {}, plots = [], ctrl } = inputs;
   const follows = data.filterId !== undefined;
   const pinned = data.itemIds !== undefined;
@@ -22058,7 +22064,7 @@ function directController({ fetchData, layout }) {
 }
 
 class PlotGroup$1 extends Plot {
-  static componentType = type$b;
+  static componentType = type$c;
 
   constructor(options = {}) {
     super(options);
@@ -22171,11 +22177,11 @@ class PlotGroup$1 extends Plot {
 
 var Group$1 = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$b,
+  type: type$c,
   container: container,
   viewerGroupSpec: viewerGroupSpec,
-  schema: schema$b,
-  prepareInputs: prepareInputs$b,
+  schema: schema$c,
+  prepareInputs: prepareInputs$c,
   PlotGroup: PlotGroup$1,
   Component: PlotGroup$1
 });
@@ -64002,14 +64008,14 @@ function bindMeshCutDrag(plot) {
 
 // Display the first timestep of a TM3 mesh in a supplied WebGL scene.
 
-const type$a = "TriMesh3D";
-const title$8 = "3D mesh viewer";
+const type$b = "TriMesh3D";
+const title$9 = "3D mesh viewer";
 const sourceType$2 = "triMesh";
-const surface$9 = "webgl";
+const surface$a = "webgl";
 
 const flag = { type: "boolean" };
 const ticks = { type: "integer", minimum: 1, maximum: 50 };
-const schema$a = {
+const schema$b = {
   data: modelData,
   layout: {
     type: "object",
@@ -64050,7 +64056,7 @@ const schema$a = {
   state: emptyState,
 };
 
-function prepareInputs$a(inputs, resources) {
+function prepareInputs$b(inputs, resources) {
   const cuts = inputs.layout?.cuts ?? [];
   const names = new Set(cuts.map(cut => cut.dimensionName ?? "dim1"));
   if (names.size !== cuts.length) {
@@ -64220,7 +64226,7 @@ function readTM3(buffer) {
   return { data: buffer, nSteps, nSurfs, offsets, getSurface };
 }
 
-class Renderer$7 {
+class Renderer$8 {
   constructor({ scene, element }) {
     this.scene = scene;
     this.overlay = element ? select$1(element).append("g").attr("class", "tri-mesh") : null;
@@ -64477,8 +64483,8 @@ class Renderer$7 {
   }
 }
 
-class Component$9 extends WebGLPlotBase {
-  static componentType = type$a;
+class Component$a extends WebGLPlotBase {
+  static componentType = type$b;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -64516,7 +64522,7 @@ class Component$9 extends WebGLPlotBase {
 
   initBindings() {
     super.initBindings();
-    this.meshRenderer = new Renderer$7({ scene: this.scene, element: this.overlay?.node() });
+    this.meshRenderer = new Renderer$8({ scene: this.scene, element: this.overlay?.node() });
 
     // The first and last axis labels can extend beyond the overlay by half a tick label.
     this.overlay?.style("overflow", "visible");
@@ -64820,16 +64826,16 @@ class Component$9 extends WebGLPlotBase {
 
 var TriMesh3D = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$a,
-  title: title$8,
+  type: type$b,
+  title: title$9,
   sourceType: sourceType$2,
-  surface: surface$9,
-  schema: schema$a,
-  prepareInputs: prepareInputs$a,
+  surface: surface$a,
+  schema: schema$b,
+  prepareInputs: prepareInputs$b,
   loadData: loadData$2,
   readTM3: readTM3,
-  Renderer: Renderer$7,
-  Component: Component$9,
+  Renderer: Renderer$8,
+  Component: Component$a,
   templateSchema: modelTemplate
 });
 
@@ -69596,10 +69602,10 @@ function addPrimitiveAttributes( geometry, primitiveDef, parser ) {
 
 // Display one glTF model on a standalone or shared WebGL canvas.
 
-const type$9 = "GLTFViewer";
-const title$7 = "3D model viewer";
+const type$a = "GLTFViewer";
+const title$8 = "3D model viewer";
 const sourceType$1 = "gltf";
-const surface$8 = "webgl";
+const surface$9 = "webgl";
 
 const vector$1 = {
   type: "array",
@@ -69607,7 +69613,7 @@ const vector$1 = {
   maxItems: 3,
   items: { type: "number" },
 };
-const schema$9 = {
+const schema$a = {
   data: modelData,
   layout: {
     type: "object",
@@ -69624,7 +69630,7 @@ const schema$9 = {
   state: emptyState,
 };
 
-function prepareInputs$9(inputs, resources) {
+function prepareInputs$a(inputs, resources) {
   const { layout = {} } = inputs;
   const { cameraDirection = [0, 0, 1], cameraUp = [0, 1, 0] } = layout;
   for (const [name, axis] of Object.entries({ cameraDirection, cameraUp })) {
@@ -69659,7 +69665,7 @@ function parseGLB(buffer) {
   return new GLTFLoader(manager).parseAsync(buffer, "");
 }
 
-class Renderer$6 {
+class Renderer$7 {
   constructor({ scene }) {
     this.scene = scene;
     this.modelRoot = null;
@@ -69825,8 +69831,8 @@ function frameGLTF(camera, controls, modelRoot, direction = [0, 0, 1]) {
   camera.updateMatrixWorld();
 }
 
-class Component$8 extends WebGLPlotBase {
-  static componentType = type$9;
+class Component$9 extends WebGLPlotBase {
+  static componentType = type$a;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -69935,7 +69941,7 @@ class Component$8 extends WebGLPlotBase {
         return;
       }
 
-      this.modelRenderer ??= new Renderer$6({ scene: this.scene });
+      this.modelRenderer ??= new Renderer$7({ scene: this.scene });
       this.modelRenderer.update({ gltf });
       const shared = this.layout.cameraSync && this.plotGroupState?.sharedCamera?.position;
       if (!shared && (!this._lastSource || this._autoFit)) {
@@ -69964,18 +69970,18 @@ class Component$8 extends WebGLPlotBase {
 
 var GLTFViewer = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$9,
-  title: title$7,
+  type: type$a,
+  title: title$8,
   sourceType: sourceType$1,
-  surface: surface$8,
-  schema: schema$9,
-  prepareInputs: prepareInputs$9,
+  surface: surface$9,
+  schema: schema$a,
+  prepareInputs: prepareInputs$a,
   loadData: loadData$1,
   parseGLB: parseGLB,
-  Renderer: Renderer$6,
+  Renderer: Renderer$7,
   disposeGLTF: disposeGLTF,
   frameGLTF: frameGLTF,
-  Component: Component$8,
+  Component: Component$9,
   templateSchema: modelTemplate
 });
 
@@ -70209,12 +70215,12 @@ class SvgPlotBase extends Plot {
 
 // Draw profiles, sample statistics and movable cuts.
 
-const type$8 = "LineSeries";
-const title$6 = "Line plot · SVG";
+const type$9 = "LineSeries";
+const title$7 = "Line plot · SVG";
 const sourceType = "lineSeries";
-const surface$7 = "svg";
+const surface$8 = "svg";
 
-const schema$8 = {
+const schema$9 = {
   data: lineData,
   layout: {
     type: "object",
@@ -70232,8 +70238,8 @@ const schema$8 = {
   state: emptyState,
 };
 
-function prepareInputs$8(inputs, resources) {
-  return prepareLineInputs(type$8, inputs, resources);
+function prepareInputs$9(inputs, resources) {
+  return prepareLineInputs(type$9, inputs, resources);
 }
 
 // Both surfaces accept the same profiles. A source supplies selected samples
@@ -70337,7 +70343,7 @@ function checkMean(data, layout = {}) {
 
 let nextClipId$1 = 0;
 
-class Renderer$5 {
+class Renderer$6 {
   constructor({ element, tooltip, onHighlight, onCut }) {
     this.element = element;
     this.tooltip = select$1(tooltip);
@@ -70943,8 +70949,8 @@ function lineColourDomain(plot) {
   return [...new Set(definedKeys)];
 }
 
-class Component$7 extends SvgPlotBase {
-  static componentType = type$8;
+class Component$8 extends SvgPlotBase {
+  static componentType = type$9;
 
   constructor(options = {}) {
     const { layout = {} } = options;
@@ -70979,7 +70985,7 @@ class Component$7 extends SvgPlotBase {
   updateContent() {
     if (!this.lineRenderer) {
       const element = this.plotAreaSel.node();
-      this.lineRenderer = new Renderer$5({
+      this.lineRenderer = new Renderer$6({
         element,
         tooltip: element.parentElement.querySelector(".tool-tip"),
         onHighlight: (ids) => this.publishHighlight(ids),
@@ -71044,28 +71050,28 @@ class Component$7 extends SvgPlotBase {
 
 var LineSeries = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$8,
-  title: title$6,
+  type: type$9,
+  title: title$7,
   sourceType: sourceType,
-  surface: surface$7,
-  schema: schema$8,
-  prepareInputs: prepareInputs$8,
+  surface: surface$8,
+  schema: schema$9,
+  prepareInputs: prepareInputs$9,
   prepareLineInputs: prepareLineInputs,
-  Renderer: Renderer$5,
+  Renderer: Renderer$6,
   canBindLineFilter: canBindLineFilter,
   initLineSelection: initLineSelection,
   selectedLineSeries: selectedLineSeries,
   lineColourDomain: lineColourDomain,
-  Component: Component$7
+  Component: Component$8
 });
 
 // Draw profiles and dimension cuts in data coordinates on a supplied scene.
 
-const type$7 = "LineSeriesGL";
-const title$5 = "Line plot · WebGL";
-const surface$6 = "webgl";
+const type$8 = "LineSeriesGL";
+const title$6 = "Line plot · WebGL";
+const surface$7 = "webgl";
 
-const schema$7 = {
+const schema$8 = {
   data: lineData,
   layout: {
     type: "object",
@@ -71078,8 +71084,8 @@ const schema$7 = {
   state: emptyState,
 };
 
-function prepareInputs$7(inputs, resources) {
-  return prepareLineInputs(type$7, inputs, resources);
+function prepareInputs$8(inputs, resources) {
+  return prepareLineInputs(type$8, inputs, resources);
 }
 
 function lineMargins(layout) {
@@ -71114,7 +71120,7 @@ function createLine(positions, width, height, colour, lineWidth) {
   return new Line2(geometry, material);
 }
 
-class Renderer$4 {
+class Renderer$5 {
   constructor({ scene, camera, controls, element, onViewChange }) {
     this.scene = scene;
     this.camera = camera;
@@ -71409,8 +71415,8 @@ class Renderer$4 {
   }
 }
 
-class Component$6 extends WebGLPlotBase {
-  static componentType = type$7;
+class Component$7 extends WebGLPlotBase {
+  static componentType = type$8;
 
   constructor(options = {}) {
     const { layout = {} } = options;
@@ -71464,7 +71470,7 @@ class Component$6 extends WebGLPlotBase {
 
   updateContent() {
     if (!this.lineRenderer) {
-      this.lineRenderer = new Renderer$4({
+      this.lineRenderer = new Renderer$5({
         scene: this.scene,
         camera: this.camera,
         controls: this.controls,
@@ -71517,23 +71523,23 @@ class Component$6 extends WebGLPlotBase {
 
 var LineSeriesGL = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$7,
-  title: title$5,
-  surface: surface$6,
-  schema: schema$7,
-  prepareInputs: prepareInputs$7,
-  Renderer: Renderer$4,
-  Component: Component$6,
+  type: type$8,
+  title: title$6,
+  surface: surface$7,
+  schema: schema$8,
+  prepareInputs: prepareInputs$8,
+  Renderer: Renderer$5,
+  Component: Component$7,
   sourceType: sourceType
 });
 
 // Display one range input for each configured shared dimension.
 
-const type$6 = "DimensionSliders";
+const type$7 = "DimensionSliders";
 
 function sliderSpec(sliders) {
   return {
-    type: type$6,
+    type: type$7,
     position: { width: 224, height: 32 + 26 * sliders.length },
     data: { sliders },
   };
@@ -71552,7 +71558,7 @@ const slider = {
   },
 };
 
-const schema$6 = {
+const schema$7 = {
   data: {
     type: "object",
     additionalProperties: false,
@@ -71567,7 +71573,7 @@ const schema$6 = {
   state: emptyState,
 };
 
-function prepareInputs$6(inputs) {
+function prepareInputs$7(inputs) {
   const { data } = inputs;
   const names = new Set();
   for (const { dimensionName, min = 0, max = 1, value = min } of data.sliders) {
@@ -71580,7 +71586,7 @@ function prepareInputs$6(inputs) {
 }
 
 class DimensionSliders extends Plot {
-  static componentType = type$6;
+  static componentType = type$7;
 
   constructor(options = {}) {
     options.layout ??= {};
@@ -71741,10 +71747,10 @@ class DimensionSliders extends Plot {
 
 var Sliders = /*#__PURE__*/Object.freeze({
   __proto__: null,
-  type: type$6,
+  type: type$7,
   sliderSpec: sliderSpec,
-  schema: schema$6,
-  prepareInputs: prepareInputs$6,
+  schema: schema$7,
+  prepareInputs: prepareInputs$7,
   DimensionSliders: DimensionSliders,
   Component: DimensionSliders
 });
@@ -74536,6 +74542,64 @@ function prepareMetadata(inputs, resources, fields, checkItems) {
   return { ...inputs, filter: inlineFilter, inlineFilter };
 }
 
+function prepareCategories(inputs, resources, fields) {
+  const { property } = inputs.data;
+  return prepareMetadata(inputs, resources, fields, items => {
+    if (!inputs.state?.selectedKeys?.length) {
+      return;
+    }
+    const keys = new Set(items.map(row => row[property]));
+    for (const [i, key] of inputs.state.selectedKeys.entries()) {
+      if (!keys.has(key)) {
+        throw new TypeError(`Unknown category at state.selectedKeys[${i}].`);
+      }
+    }
+  });
+}
+
+function categorySelection({ data, state }) {
+  if (state?.selectedKeys) {
+    return { property: data.property, selectedKeys: state.selectedKeys };
+  }
+}
+
+/** A component constructed directly can have opening state without a session. */
+function restoreCategories(plot) {
+  const selection = categorySelection(plot.spec);
+  if (plot.filter && selection &&
+    plot.filter.getSelection(selection.property, "selectedKeys") === undefined) {
+    const restore = plot.filter.prepareState([selection]);
+    restore();
+  }
+}
+
+/** Counts ignore this dimension's own selection but include every other constraint. */
+function categoryGroup(plot, dimension) {
+  if (plot.filter !== plot.inlineFilter || !plot.data.items) {
+    return dimension.group();
+  }
+  // A private filter has no other constraints. Count once by typed key because
+  // Crossfilter groups the number 7 with the string "7".
+  const { items, property } = plot.data;
+  const counts = rollups(items, rows => rows.length, row => row[property]);
+  const categories = counts.map(([key, value]) => ({ key, value }));
+  return { all: () => categories };
+}
+
+/** Unlike counts, highlights include this dimension's constraint. */
+function highlightedCategories(dimension, property, ids) {
+  const highlighted = new Set(ids);
+  const keys = new Set();
+  if (highlighted.size) {
+    for (const row of dimension.top(Infinity)) {
+      if (highlighted.has(row.itemId)) {
+        keys.add(row[property]);
+      }
+    }
+  }
+  return keys;
+}
+
 function metadataOptions(type, options) {
   const { data, layout, state } = options;
   const spec = options.spec ?? { type, data };
@@ -74585,55 +74649,33 @@ function metadataSpec(plot, key) {
 
 // Connect the board's categorical filter to a horizontal bar chart.
 
-const type$5 = "MetaDataBarChart";
-const surface$5 = "svg";
-const title$4 = "Bar chart";
-const fields$4 = { property: "categorical" };
+const type$6 = "MetaDataBarChart";
+const surface$6 = "svg";
+const title$5 = "Bar chart";
+const fields$5 = { property: "categorical" };
 
-const schema$5 = {
+const schema$6 = {
   data: metadataData({ property: { ...property, title: "Property" } }),
   layout: barLayout,
-  state: {
-    type: "object",
-    additionalProperties: false,
-    properties: { selectedKeys },
-  },
+  state: categoryState,
 };
 
-function getTitle$4({ property }) {
+function getTitle$5({ property }) {
   return property;
 }
 
-function prepareInputs$5(inputs, resources) {
-  const { property } = inputs.data;
-  return prepareMetadata(inputs, resources, fields$4, items => {
-    if (!inputs.state?.selectedKeys?.length) {
-      return;
-    }
-    const keys = new Set(items.map(row => row[property]));
-    for (const [i, key] of inputs.state.selectedKeys.entries()) {
-      if (!keys.has(key)) {
-        throw new TypeError(`Unknown category at state.selectedKeys[${i}].`);
-      }
-    }
-  });
+function prepareInputs$6(inputs, resources) {
+  return prepareCategories(inputs, resources, fields$5);
 }
 
-function filterSelection$1({ data, state }) {
-  if (state?.selectedKeys) {
-    return { property: data.property, selectedKeys: state.selectedKeys };
-  }
-}
-
-class Component$5 extends SvgPlotBase {
-  static componentType = type$5;
+class Component$6 extends SvgPlotBase {
+  static componentType = type$6;
   static selectionKey = "selectedKeys";
 
   constructor(options = {}) {
-    super(metadataChartOptions(type$5, options, { margin: { left: 24 }, highlightItems: true }));
+    super(metadataChartOptions(type$6, options, { margin: { left: 24 }, highlightItems: true }));
     this.groupDimension = null;
     this.group = null;
-    this.inlineBars = null;
     this.barRenderer = null;
   }
 
@@ -74642,18 +74684,13 @@ class Component$5 extends SvgPlotBase {
   }
 
   canBindFilter(filter) {
-    return canBindMetadata(this, filter, fields$4);
+    return canBindMetadata(this, filter, fields$5);
   }
 
   initBindings() {
     super.initBindings();
     this.bindFilterFromData();
-    const selection = filterSelection$1(this.spec);
-    if (this.filter && selection &&
-      this.filter.getSelection(selection.property, "selectedKeys") === undefined) {
-      const restore = this.filter.prepareState([selection]);
-      restore();
-    }
+    restoreCategories(this);
   }
 
   bindFilter(options) {
@@ -74679,14 +74716,7 @@ class Component$5 extends SvgPlotBase {
 
     if (!this.barRenderer) {
       this.groupDimension = dimension;
-      if (filter === this.inlineFilter && this.data.items) {
-        // The only private constraint is this chart's own selection. Count once
-        // by typed key because Crossfilter groups the number 7 with the string "7".
-        const counts = rollups(this.data.items, rows => rows.length, row => row[property]);
-        this.inlineBars = counts.map(([key, value]) => ({ key, value }));
-      } else {
-        this.group = dimension.group();
-      }
+      this.group = categoryGroup(this, dimension);
       this.barRenderer = new BarChartRenderer({
         element: this.plotAreaSel.node(),
         onSelect: (value) => {
@@ -74695,10 +74725,8 @@ class Component$5 extends SvgPlotBase {
       });
     }
 
-    // The counts ignore this control's own constraint. A click changes opacity while counts
-    // continue to reflect every other dimension's selection.
     this.barRenderer.update({
-      bars: this.inlineBars ?? this.group.all(),
+      bars: this.group.all(),
       selectedKeys: filter.categoricalFilterSelected[dimId],
       colourDomain: filter.categoricalUniqueValues[property],
       width: this.plotAreaWidth,
@@ -74711,24 +74739,14 @@ class Component$5 extends SvgPlotBase {
     if (!this.groupDimension) {
       return;
     }
-    // Unlike the counts, linked highlights include this dimension's constraint.
-    const highlighted = new Set(ids);
-    const keys = new Set();
-    if (highlighted.size) {
-      for (const row of this.groupDimension.top(Infinity)) {
-        if (highlighted.has(row.itemId)) {
-          keys.add(row[this.data.property]);
-        }
-      }
-    }
+    const keys = highlightedCategories(this.groupDimension, this.data.property, ids);
     this.barRenderer.highlightItems(keys);
   }
 
   releaseGroup() {
     this.barRenderer?.destroy();
     this.barRenderer = null;
-    this.inlineBars = null;
-    this.group?.dispose();
+    this.group?.dispose?.();
     this.group = null;
     this.groupDimension = null;
   }
@@ -74741,6 +74759,207 @@ class Component$5 extends SvgPlotBase {
 
 var MetaDataBarChart = /*#__PURE__*/Object.freeze({
   __proto__: null,
+  type: type$6,
+  surface: surface$6,
+  title: title$5,
+  fields: fields$5,
+  schema: schema$6,
+  getTitle: getTitle$5,
+  prepareInputs: prepareInputs$6,
+  Renderer: BarChartRenderer,
+  filterSelection: categorySelection,
+  Component: Component$6
+});
+
+// Select discrete metadata values with native HTML buttons.
+
+const type$5 = "MetaDataButtons";
+const surface$5 = "html";
+const title$4 = "Buttons";
+const fields$4 = { property: "categorical" };
+
+const schema$5 = {
+  data: metadataData({ property: { ...property, title: "Property" } }),
+  layout: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...commonLayout,
+      selection: { enum: ["single", "multiple"] },
+      allLabel: nonblank,
+      numCols: { type: "integer", minimum: 1 },
+      valueScale: { type: "number", exclusiveMinimum: 0 },
+      valueFormat: { type: "string" },
+    },
+  },
+  state: categoryState,
+};
+
+function getTitle$4({ property }) {
+  return property;
+}
+
+function prepareInputs$5(inputs, resources) {
+  return prepareCategories(inputs, resources, fields$4);
+}
+
+class Renderer$4 {
+  constructor({ element, onSelect }) {
+    this.area = select$1(element).classed("dbslice-metadata-buttons", true);
+    this.onSelect = onSelect;
+    this.highlighted = new Set();
+  }
+
+  update({ categories, selectedKeys = [], layout = {} }) {
+    const { numCols, allLabel, valueScale = 1, valueFormat } = layout;
+    const format = valueFormat ? format$1(valueFormat) : String;
+    const selected = new Set(selectedKeys);
+    // Null represents the optional clear button. Category keys are strings or numbers.
+    const choices = allLabel ? [{ key: null }, ...categories] : categories;
+    this.area
+      .style("display", numCols ? "grid" : "flex")
+      .style("grid-template-columns", numCols ? `repeat(${numCols}, minmax(0, 1fr))` : null);
+    this.buttons = this.area.selectChildren("button.dbslice-category")
+      .data(choices, d => `${typeof d.key}:${d.key}`)
+      .join(
+        enter => enter.append("button")
+          .attr("class", "dbslice-category")
+          .attr("type", "button")
+          .on("click.buttons", (event, d) => this.onSelect?.(d.key)),
+        update => update,
+        exit => exit.on(".buttons", null).remove(),
+      )
+      .attr("aria-pressed", d => d.key === null ? !selected.size : selected.has(d.key))
+      .property("disabled", d => d.value === 0 && !selected.has(d.key))
+      .text(({ key }) => {
+        if (key === null) {
+          return allLabel;
+        }
+        return typeof key === "number" ? format(key * valueScale) : key;
+      });
+    this.highlightItems(this.highlighted);
+  }
+
+  highlightItems(keys) {
+    this.highlighted = new Set(keys);
+    this.buttons?.classed("highlighted", d => this.highlighted.has(d.key));
+  }
+
+  destroy() {
+    this.buttons?.on(".buttons", null).remove();
+    this.buttons = null;
+    this.onSelect = null;
+    this.area.classed("dbslice-metadata-buttons", false)
+      .style("display", null)
+      .style("grid-template-columns", null);
+  }
+}
+
+class Component$5 extends Plot {
+  static componentType = type$5;
+  static selectionKey = "selectedKeys";
+
+  constructor(options = {}) {
+    super(metadataOptions(type$5, options));
+  }
+
+  toSpec() {
+    return metadataSpec(this, "selectedKeys");
+  }
+
+  canBindFilter(filter) {
+    return canBindMetadata(this, filter, fields$4);
+  }
+
+  createPlotArea() {
+    this.addPlotAreaDiv();
+    this.area = this.plotAreaSel
+      .on("wheel.buttons mousedown.buttons dblclick.buttons touchstart.buttons", event => {
+        event.stopPropagation();
+      });
+  }
+
+  initBindings() {
+    super.initBindings();
+    this.bindFilterFromData();
+    restoreCategories(this);
+  }
+
+  bindFilter(options) {
+    const previous = this.filter;
+    const filter = super.bindFilter(options);
+    if (previous !== filter) {
+      this.releaseGroup();
+    }
+    return filter;
+  }
+
+  updateContent() {
+    const { filter } = this;
+    const dimId = filter?.categoricalProperties.indexOf(this.data?.property);
+    const dimension = filter?.categoricalDims?.[dimId];
+    if (dimension !== this.dimension) {
+      this.releaseGroup();
+    }
+    if (!dimension) {
+      return;
+    }
+    if (!this.group) {
+      this.dimension = dimension;
+      this.group = categoryGroup(this, dimension);
+      this.renderer = new Renderer$4({
+        element: this.area.node(),
+        onSelect: key => this.selectKey(dimId, key),
+      });
+    }
+    this.renderer.update({
+      categories: this.group.all(),
+      selectedKeys: filter.categoricalFilterSelected[dimId],
+      layout: this.layout,
+    });
+  }
+
+  selectKey(dimId, key) {
+    const request = this.filter.requestSetCategoricalFilter;
+    if (key === null) {
+      request.state = { dimId, selectedKeys: [], brushing: false };
+    } else if (this.layout.selection === "single") {
+      const current = this.filter.categoricalFilterSelected[dimId];
+      const repeated = current?.length === 1 && current[0] === key;
+      if (repeated && this.layout.allLabel) {
+        return;
+      }
+      request.state = { dimId, selectedKeys: repeated ? [] : [key], brushing: false };
+    } else {
+      request.state = { dimId, value: key, brushing: false };
+    }
+  }
+
+  highlightItems(ids = this.highlightedItemIds) {
+    if (this.dimension) {
+      const keys = highlightedCategories(this.dimension, this.data.property, ids);
+      this.renderer.highlightItems(keys);
+    }
+  }
+
+  releaseGroup() {
+    this.renderer?.destroy();
+    this.renderer = null;
+    this.group?.dispose?.();
+    this.group = null;
+    this.dimension = null;
+  }
+
+  remove() {
+    this.area?.on(".buttons", null);
+    this.area = null;
+    this.releaseGroup();
+    super.remove();
+  }
+}
+
+var MetaDataButtons = /*#__PURE__*/Object.freeze({
+  __proto__: null,
   type: type$5,
   surface: surface$5,
   title: title$4,
@@ -74748,8 +74967,8 @@ var MetaDataBarChart = /*#__PURE__*/Object.freeze({
   schema: schema$5,
   getTitle: getTitle$4,
   prepareInputs: prepareInputs$5,
-  filterSelection: filterSelection$1,
-  Renderer: BarChartRenderer,
+  filterSelection: categorySelection,
+  Renderer: Renderer$4,
   Component: Component$5
 });
 
@@ -76336,7 +76555,7 @@ class Renderer {
       return;
     }
 
-    const model = tile ?? new Renderer$6({ scene: this.scene });
+    const model = tile ?? new Renderer$7({ scene: this.scene });
     model.update({ gltf });
     model.modelRoot.userData.tileId = tileId;
     this.tiles.set(tileId, model);
@@ -77072,6 +77291,7 @@ var ExtractTilesViewer = /*#__PURE__*/Object.freeze({
 const plotDefinitions = Object.freeze([
   Group$1, TriMesh3D, GLTFViewer, LineSeries, LineSeriesGL, Sliders, ExtractTilesViewer,
   MetaDataHistogram, MetaDataBarChart, MetaDataScatter, MetaDataRankCorrBarChart, MetaDataTable,
+  MetaDataButtons,
 ]);
 
 const byType = new Map(plotDefinitions.map(definition => [definition.type, definition]));
@@ -79720,4 +79940,4 @@ async function svgToPng(svg, { scale = 2, background = "white", margin = {} } = 
   });
 }
 
-export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$2 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$5 as LineSeriesRenderer, MetaDataBarChart, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, MetaDataTable, Plot, PlotGroup$1 as PlotGroup, Renderer$3 as ScatterRenderer, Source$1 as Source, TriMesh3D, WebGLManager, checkSessionBlock, filterSelections, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validateGLB, validatePlot };
+export { BarChartRenderer, Board, Box, Context, Dataset, ExtractTilesViewer, Filter, GLTFViewer, Renderer$2 as HistogramRenderer, LineSeries, LineSeriesGL, Renderer$6 as LineSeriesRenderer, MetaDataBarChart, MetaDataButtons, MetaDataHistogram, MetaDataRankCorrBarChart, MetaDataScatter, MetaDataTable, Plot, PlotGroup$1 as PlotGroup, Renderer$3 as ScatterRenderer, Source$1 as Source, TriMesh3D, WebGLManager, checkSessionBlock, filterSelections, getDataFilterFunc, readSessionSpec, sessionSchema, svgToPng, validateGLB, validatePlot };
